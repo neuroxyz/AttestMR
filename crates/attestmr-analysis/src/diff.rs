@@ -138,6 +138,78 @@ pub fn changed_files(
     Ok(out)
 }
 
+/// Changed files with their content on both sides, following renames: a
+/// moved file is compared with its old version, not treated as new.
+pub fn file_versions(
+    repo: &Path,
+    base: &str,
+    head: &str,
+) -> Result<Vec<crate::cheating::FileVersions>, DiffError> {
+    let range = format!("{base}...{head}");
+    let text = git(
+        repo,
+        &["diff", "--name-status", "--find-renames", "-z", &range],
+    )?;
+    let merge_base = git(repo, &["merge-base", base, head])?.trim().to_owned();
+    let mut parts = text.split('\0').filter(|s| !s.is_empty());
+    let mut out = Vec::new();
+    while let Some(status) = parts.next() {
+        let renamed = status.starts_with('R') || status.starts_with('C');
+        let Some(first) = parts.next() else { break };
+        let (old, new) = if renamed {
+            let Some(second) = parts.next() else { break };
+            (first.to_owned(), second.to_owned())
+        } else {
+            (first.to_owned(), first.to_owned())
+        };
+        let deleted = status.starts_with('D');
+        out.push(crate::cheating::FileVersions {
+            base: if status.starts_with('A') {
+                None
+            } else {
+                file_at(repo, &merge_base, &old)
+            },
+            head: if deleted {
+                None
+            } else {
+                file_at(repo, head, &new)
+            },
+            path: new,
+        });
+    }
+    Ok(out)
+}
+
+/// Code files at a revision (path, content), for rules that need unchanged
+/// files as context. Bounded so huge repositories stay cheap: files over
+/// 256 KiB are skipped and reading stops at `max_bytes` in total.
+pub fn code_files_at(
+    repo: &Path,
+    rev: &str,
+    max_bytes: usize,
+) -> Result<Vec<(String, String)>, DiffError> {
+    let listed = git(repo, &["ls-tree", "-r", "--name-only", rev])?;
+    let mut out = Vec::new();
+    let mut total = 0;
+    for path in listed.lines() {
+        if crate::syntax::language_for_path(Path::new(path)).is_none() {
+            continue;
+        }
+        let Some(content) = file_at(repo, rev, path) else {
+            continue;
+        };
+        if content.len() > 256 * 1024 {
+            continue;
+        }
+        total += content.len();
+        if total > max_bytes {
+            break;
+        }
+        out.push((path.to_owned(), content));
+    }
+    Ok(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

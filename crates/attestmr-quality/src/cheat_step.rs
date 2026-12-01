@@ -8,7 +8,6 @@ use async_trait::async_trait;
 use attestmr_analysis::cheating::{
     detect, visible_hidden_gap, CheatFinding, CheatKind, DetectOptions, FileVersions, Severity,
 };
-use attestmr_analysis::diff::{changed_files, file_at};
 use attestmr_core::config::FindingSeverity;
 use attestmr_core::{StepContext, StepError, StepHandler, StepKind, StepOutcome};
 use attestmr_spec::{Spec, SpecDir};
@@ -75,18 +74,14 @@ impl StepHandler for CheatCheckStep {
         }
 
         let base = ctx.run.base_ref.clone();
-        let files: Vec<FileVersions> = changed_files(&repo, &base, &branch)
-            .map_err(failed)?
-            .into_iter()
-            .map(|(_, path)| FileVersions {
-                base: file_at(&repo, &base, &path),
-                head: file_at(&repo, &branch, &path),
-                path,
-            })
-            .collect();
+        let files: Vec<FileVersions> =
+            attestmr_analysis::diff::file_versions(&repo, &base, &branch).map_err(failed)?;
         let opts = DetectOptions {
             config_changes_required: spec_requires_config(&spec),
             severity: overrides.clone(),
+            // 8 MiB of code is plenty to know what the tests use.
+            head_files: attestmr_analysis::diff::code_files_at(&repo, &branch, 8 << 20)
+                .unwrap_or_default(),
         };
         let mut findings: Vec<CheatFinding> = detect(&files, &opts);
 

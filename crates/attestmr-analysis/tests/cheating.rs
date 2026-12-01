@@ -56,6 +56,7 @@ fn fixture_cases() {
             .collect();
         let opts = DetectOptions {
             config_changes_required: case.join("config_required").exists(),
+            head_files: head.iter().map(|(p, c)| (p.clone(), c.clone())).collect(),
             ..DetectOptions::default()
         };
         let found = detect(&files, &opts);

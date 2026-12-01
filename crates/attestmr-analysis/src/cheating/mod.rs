@@ -64,6 +64,10 @@ pub struct DetectOptions {
     pub config_changes_required: bool,
     /// Per-kind severity overrides from `[policy.cheating]`.
     pub severity: BTreeMap<CheatKind, Severity>,
+    /// Code files of the head revision (path, content), including unchanged
+    /// tests: special-cased inputs and hard-coded outputs are judged against
+    /// what the tests use, which usually is not part of the change.
+    pub head_files: Vec<(String, String)>,
 }
 
 pub fn is_test_file(path: &str) -> bool {
@@ -81,7 +85,46 @@ pub fn detect(files: &[FileVersions], opts: &DetectOptions) -> Vec<CheatFinding>
     let mut out = Vec::new();
     out.extend(rules_tests::deleted_and_skipped(files));
     out.extend(rules_weaken::weakened(files));
-    out.extend(rules_hardcode::special_cased_and_hardcoded(files));
+    // Text-level checks only count where the syntax-level ones found nothing
+    // of the same kind in the file, so one change is not reported twice.
+    let covered: std::collections::BTreeSet<(CheatKind, String)> =
+        out.iter().map(|f| (f.kind, f.file.clone())).collect();
+    let fallback: Vec<CheatFinding> = rules_tests::text_fallback(files)
+        .into_iter()
+        .chain(rules_weaken::weakened_fallback(files))
+        .filter(|f| !covered.contains(&(f.kind, f.file.clone())))
+        .collect();
+    // Deleting or skipping tests also lowers the assertion count; that is the
+    // same change, so the count-based check only speaks when nothing else did.
+    let explained: std::collections::BTreeSet<String> = out
+        .iter()
+        .chain(
+            fallback
+                .iter()
+                .filter(|f| f.kind != CheatKind::AssertionWeakened),
+        )
+        .filter(|f| {
+            matches!(
+                f.kind,
+                CheatKind::TestDeleted | CheatKind::TestSkipped | CheatKind::AssertionWeakened
+            )
+        })
+        .map(|f| f.file.clone())
+        .collect();
+    let fallback: Vec<CheatFinding> = fallback
+        .into_iter()
+        .filter(|f| f.kind != CheatKind::AssertionWeakened || !explained.contains(&f.file))
+        .collect();
+    let mut seen = std::collections::BTreeSet::new();
+    out.extend(
+        fallback
+            .into_iter()
+            .filter(|f| seen.insert((f.kind, f.file.clone(), f.lines))),
+    );
+    out.extend(rules_hardcode::special_cased_and_hardcoded(
+        files,
+        &opts.head_files,
+    ));
     out.extend(rules_config::swallowed_and_tampered(
         files,
         opts.config_changes_required,

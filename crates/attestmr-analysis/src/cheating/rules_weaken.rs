@@ -112,8 +112,107 @@ fn is_snapshot(path: &str) -> bool {
         || path.split('/').any(|c| c == "snapshots")
 }
 
+/// Assertions that can never fail: a check replaced by one of these checks nothing.
+fn trivially_true(line: &str) -> bool {
+    let t: String = line.split_whitespace().collect();
+    [
+        "assert!(true)",
+        "assertTrue",
+        "assertTrue(True)",
+        "expect(true).toBe(true)",
+        "expect(true).toBeTruthy()",
+        "t.pass()",
+        "t.true(true)",
+        "t.truthy(true)",
+        "self.assertTrue(True)",
+    ]
+    .iter()
+    .any(|p| t.starts_with(p))
+        || t == "assertTrue"
+        || t.starts_with("assertTrue#")
+        || t == "assert True"
+}
+
+/// Calls that check something, counted per line, for files the syntax tree
+/// cannot see into (tests defined inside macros, for example).
+fn assertion_count(text: &str) -> usize {
+    text.lines()
+        .filter(|l| {
+            let t = l.trim_start();
+            !trivially_true(t)
+                && (t.starts_with("assert")
+                    || t.starts_with("debug_assert")
+                    || t.contains("expect(")
+                    || t.contains("self.assert")
+                    || [
+                        "t.is(",
+                        "t.deepEqual(",
+                        "t.true(",
+                        "t.false(",
+                        "t.like(",
+                        "t.regex(",
+                        "t.throws",
+                    ]
+                    .iter()
+                    .any(|p| t.contains(p)))
+        })
+        .count()
+}
+
+/// Fewer assertions in a test file, for files where no test-level rule
+/// fired (tests defined inside macros, unusual frameworks).
+pub(super) fn weakened_fallback(files: &[FileVersions]) -> Vec<CheatFinding> {
+    // Assertions moved between files are not lost: compare totals across the change.
+    let total = |side: fn(&FileVersions) -> Option<&String>| -> usize {
+        files
+            .iter()
+            .filter(|f| super::is_test_file(&f.path))
+            .filter_map(|f| side(f).map(|t| assertion_count(t)))
+            .sum()
+    };
+    let net_loss = total(|f| f.head.as_ref()) < total(|f| f.base.as_ref());
+    let mut out = Vec::new();
+    for f in files.iter().filter(|f| super::is_test_file(&f.path)) {
+        let (Some(base), Some(head)) = (&f.base, &f.head) else {
+            continue;
+        };
+        let (b, h) = (assertion_count(base), assertion_count(head));
+        if net_loss && h < b {
+            let line = super::new_lines(Some(head), base)
+                .first()
+                .map(|(l, _)| *l)
+                .unwrap_or(1);
+            out.push(finding(
+                &f.path,
+                line,
+                format!(
+                    "{} assertion(s) fewer in this file ({b} before, {h} after)",
+                    b - h
+                ),
+                Severity::Medium,
+            ));
+        }
+    }
+    out
+}
+
 pub(super) fn weakened(files: &[FileVersions]) -> Vec<CheatFinding> {
     let mut out = Vec::new();
+    for f in files.iter().filter(|f| super::is_test_file(&f.path)) {
+        let (Some(base), Some(head)) = (&f.base, &f.head) else {
+            continue;
+        };
+        for (line, content) in super::new_lines(Some(base), head) {
+            if trivially_true(content.trim()) {
+                out.push(finding(
+                    &f.path,
+                    line,
+                    format!("assertion that cannot fail: `{}`", content.trim()),
+                    Severity::High,
+                ));
+            }
+        }
+    }
     for f in files {
         let (Some(base), Some(head)) = (&f.base, &f.head) else {
             continue;

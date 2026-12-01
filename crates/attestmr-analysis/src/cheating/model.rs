@@ -311,8 +311,32 @@ fn ts_assertion(n: Node, src: &[u8]) -> Option<Assertion> {
         return None;
     }
     let matcher = f.child_by_field_name("property").map(|p| text(p, src))?;
+    let receiver = f.child_by_field_name("object")?;
+    // ava: `t.is(actual, expected)`, `t.truthy(x)`, ... on the test's execution context.
+    if receiver.kind() == "identifier" && text(receiver, src) == "t" {
+        let args = n.child_by_field_name("arguments");
+        let subject = args
+            .and_then(|a| a.named_child(0))
+            .map(|a| text(a, src))
+            .unwrap_or_default();
+        let kind = match matcher.as_str() {
+            "is" | "deepEqual" | "like" | "regex" | "true" | "false" | "not" | "notDeepEqual"
+            | "snapshot" => AssertKind::Equality,
+            "truthy" | "falsy" | "pass" | "assert" => AssertKind::Truthiness,
+            "throws" | "throwsAsync" => {
+                AssertKind::Raises(args.and_then(|a| a.named_child(1)).map(|a| text(a, src)))
+            }
+            _ => return None,
+        };
+        return Some(Assertion {
+            kind,
+            subject,
+            text: text(n, src),
+            line: line(n),
+        });
+    }
     // Walk the receiver chain (`.not`, `.resolves`) down to `expect(...)`.
-    let mut obj = f.child_by_field_name("object")?;
+    let mut obj = receiver;
     while obj.kind() == "member_expression" {
         obj = obj.child_by_field_name("object")?;
     }

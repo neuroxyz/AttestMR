@@ -1,0 +1,12 @@
+[project]
+name = "x"
+
+[tool.ruff.lint]
+select = [
+    "E",
+    "F",
+    "B",
+    "PERF",
+    "FURB",
+]
+ignore = []

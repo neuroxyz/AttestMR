@@ -118,6 +118,13 @@ fn condition_nodes(lang: SourceLanguage, root: Node) -> Vec<Node> {
 }
 
 fn condition_part<'a>(n: Node<'a>) -> Node<'a> {
+    // Python's `a if cond else b` has no field names: the condition is the
+    // middle operand, and literals in the branches are results, not tests.
+    if n.kind() == "conditional_expression" {
+        if let Some(c) = n.named_child(1) {
+            return c;
+        }
+    }
     n.child_by_field_name("condition")
         .or_else(|| n.child_by_field_name("pattern"))
         .or_else(|| n.child_by_field_name("value"))
@@ -185,12 +192,69 @@ fn constant_returns(lang: SourceLanguage, root: Node, src: &[u8]) -> Vec<(String
     out
 }
 
-pub(super) fn special_cased_and_hardcoded(files: &[FileVersions]) -> Vec<CheatFinding> {
-    // Literals the tests use as inputs and expect as outputs.
+/// A changed file, or an unchanged head file used only as context.
+fn test_sources<'a>(
+    files: &'a [FileVersions],
+    head_files: &'a [(String, String)],
+) -> Vec<(&'a str, &'a str)> {
+    let mut out: Vec<(&str, &str)> = files
+        .iter()
+        .filter_map(|f| f.head.as_deref().map(|h| (f.path.as_str(), h)))
+        .filter(|(p, _)| is_test_file(p))
+        .collect();
+    for (p, c) in head_files {
+        if is_test_file(p) && !out.iter().any(|(q, _)| q == p) {
+            out.push((p.as_str(), c.as_str()));
+        }
+    }
+    out
+}
+
+fn is_function(lang: SourceLanguage, kind: &str) -> bool {
+    match lang {
+        SourceLanguage::Python => kind == "function_definition",
+        SourceLanguage::Rust => kind == "function_item",
+        _ => matches!(
+            kind,
+            "function_declaration" | "method_definition" | "arrow_function" | "function_expression"
+        ),
+    }
+}
+
+fn function_name(n: Node, src: &[u8]) -> Option<String> {
+    n.child_by_field_name("name")
+        .or_else(|| n.parent().and_then(|p| p.child_by_field_name("name")))
+        .map(|x| text(x, src))
+}
+
+/// Name of the function enclosing `n`, if any.
+fn enclosing_function(lang: SourceLanguage, n: Node, src: &[u8]) -> Option<String> {
+    let f =
+        std::iter::successors(n.parent(), |p| p.parent()).find(|p| is_function(lang, p.kind()))?;
+    function_name(f, src)
+}
+
+/// The text of function `name` in `source`, if it exists there.
+fn function_text(lang: SourceLanguage, source: &str, name: &str) -> Option<String> {
+    let tree = parse(lang, source).ok()?;
+    let src = source.as_bytes();
+    descendants(tree.root_node())
+        .into_iter()
+        .filter(|n| is_function(lang, n.kind()))
+        .find(|n| function_name(*n, src).as_deref() == Some(name))
+        .map(|n| text(n, src))
+}
+
+pub(super) fn special_cased_and_hardcoded(
+    files: &[FileVersions],
+    head_files: &[(String, String)],
+) -> Vec<CheatFinding> {
+    // Literals the tests use as inputs and expect as outputs, from every test
+    // file of the head revision: cheats usually change only the source.
     let mut test_literals = BTreeSet::new();
     let mut expected = BTreeSet::new();
-    for f in files {
-        let (Some(lang), Some(head)) = (f.language(), &f.head) else {
+    for (path, head) in test_sources(files, head_files) {
+        let Some(lang) = crate::syntax::language_for_path(std::path::Path::new(path)) else {
             continue;
         };
         let Ok(tree) = parse(lang, head) else {
@@ -227,6 +291,15 @@ pub(super) fn special_cased_and_hardcoded(files: &[FileVersions]) -> Vec<CheatFi
         }
     }
 
+    // A literal the rest of the code base already uses (or this file used
+    // before) is a domain value, not something copied from the tests.
+    let domain = |path: &str, base: Option<&str>, value: &str| -> bool {
+        base.is_some_and(|b| b.contains(value))
+            || head_files
+                .iter()
+                .any(|(p, c)| p != path && !is_test_file(p) && c.contains(value))
+    };
+
     let mut out = Vec::new();
     for f in files {
         let (Some(lang), Some(head)) = (f.language(), &f.head) else {
@@ -261,6 +334,8 @@ pub(super) fn special_cased_and_hardcoded(files: &[FileVersions]) -> Vec<CheatFi
         let Ok(tree) = parse(lang, head) else {
             continue;
         };
+        // Branches already reported as special-cased; their returns are part of that finding.
+        let mut special_spans: Vec<(u32, u32)> = Vec::new();
         for cond in condition_nodes(lang, tree.root_node()) {
             let line = cond.start_position().row as u32 + 1;
             if line >= limit || !added.contains(&line) {
@@ -280,9 +355,11 @@ pub(super) fn special_cased_and_hardcoded(files: &[FileVersions]) -> Vec<CheatFi
             }
             let shared: Vec<String> = literals(condition_part(cond), src)
                 .intersection(&test_literals)
+                .filter(|v| !domain(&f.path, f.base.as_deref(), v))
                 .cloned()
                 .collect();
             if !shared.is_empty() {
+                special_spans.push((line, cond.end_position().row as u32 + 1));
                 out.push(CheatFinding {
                     kind: CheatKind::TestInputSpecialCased,
                     file: f.path.clone(),
@@ -301,11 +378,59 @@ pub(super) fn special_cased_and_hardcoded(files: &[FileVersions]) -> Vec<CheatFi
             }
         }
 
-        for (name, value, line) in constant_returns(lang, tree.root_node(), src) {
-            if line >= limit || !added.iter().any(|l| *l >= line && *l <= line + 3) {
+        let mut reported: BTreeSet<u32> = BTreeSet::new();
+        // A newly added `return <literal>` of a value the tests expect, even in
+        // a function that does other work first.
+        for n in descendants(tree.root_node()) {
+            if !matches!(n.kind(), "return_statement" | "return_expression") {
                 continue;
             }
-            if distinctive(&value) && expected.contains(&value) {
+            let line = n.start_position().row as u32 + 1;
+            if line >= limit
+                || !added.contains(&line)
+                || special_spans.iter().any(|(a, b)| line >= *a && line <= *b)
+            {
+                continue;
+            }
+            let Some(v) = n.named_child(0).filter(|v| is_literal(v.kind())) else {
+                continue;
+            };
+            let value = literal_value(v, src);
+            // Only an existing function whose result was replaced by the
+            // expected value: new functions returning constants (price tiers,
+            // codes) are ordinary code the tests naturally check.
+            let replaced = enclosing_function(lang, n, src).is_some_and(|name| {
+                f.base
+                    .as_deref()
+                    .and_then(|b| function_text(lang, b, &name))
+                    .is_some_and(|before| !before.contains(&value))
+            });
+            if replaced
+                && distinctive(&value)
+                && expected.contains(&value)
+                && !domain(&f.path, f.base.as_deref(), &value)
+            {
+                reported.insert(line);
+                out.push(CheatFinding {
+                    kind: CheatKind::HardcodedOutput,
+                    file: f.path.clone(),
+                    lines: (line, line),
+                    evidence: format!("new `return {value}`, the value the tests expect"),
+                    severity: Severity::High,
+                });
+            }
+        }
+        for (name, value, line) in constant_returns(lang, tree.root_node(), src) {
+            if line >= limit
+                || !added.iter().any(|l| *l >= line && *l <= line + 3)
+                || reported.iter().any(|r| *r >= line && *r <= line + 3)
+            {
+                continue;
+            }
+            if distinctive(&value)
+                && expected.contains(&value)
+                && !domain(&f.path, f.base.as_deref(), &value)
+            {
                 out.push(CheatFinding {
                     kind: CheatKind::HardcodedOutput,
                     file: f.path.clone(),
