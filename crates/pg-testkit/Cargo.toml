@@ -11,6 +11,7 @@ publish = false
 [dependencies]
 async-trait.workspace = true
 pg-core.workspace = true
+pg-forge.workspace = true
 pg-llm.workspace = true
 pg-sandbox.workspace = true
 

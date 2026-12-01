@@ -20,6 +20,7 @@ pg-review = { path = "crates/pg-review", version = "0.1.0" }
 pg-sandbox = { path = "crates/pg-sandbox", version = "0.1.0" }
 pg-security = { path = "crates/pg-security", version = "0.1.0" }
 pg-spec = { path = "crates/pg-spec", version = "0.1.0" }
+pg-forge = { path = "crates/pg-forge", version = "0.1.0" }
 pg-testkit = { path = "crates/pg-testkit" }
 pg-workers = { path = "crates/pg-workers", version = "0.1.0" }
 

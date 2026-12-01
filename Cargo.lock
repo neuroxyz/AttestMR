@@ -2993,6 +2993,7 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "pg-core",
+ "pg-forge",
  "pg-llm",
  "pg-sandbox",
 ]
