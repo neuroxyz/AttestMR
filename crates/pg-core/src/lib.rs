@@ -1,1 +1,21 @@
 //! Run model, configuration, pipeline state machine and event log.
+
+pub mod config;
+pub mod error;
+pub mod ledger;
+pub mod money;
+pub mod pipeline;
+pub mod redact;
+pub mod run;
+pub mod store;
+
+pub use config::{Config, Role};
+pub use error::CoreError;
+pub use ledger::{BudgetExceeded, CostLedger};
+pub use money::Usd;
+pub use pipeline::{
+    HumanDecision, Pipeline, StepContext, StepError, StepHandler, StepOutcome, StepRegistry,
+};
+pub use redact::Redactor;
+pub use run::{NewRun, Run, RunId, RunStatus, Step, StepKind, StepStatus};
+pub use store::{Event, Store, UsageRecord};

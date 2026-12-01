@@ -1,0 +1,695 @@
+{
+  "$defs": {
+    "AnthropicOptions": {
+      "additionalProperties": false,
+      "properties": {
+        "api_version": {
+          "default": null,
+          "description": "Value of the `anthropic-version` header.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "workspace_id": {
+          "default": null,
+          "description": "Required for organization-scoped keys.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "BudgetConfig": {
+      "additionalProperties": false,
+      "properties": {
+        "max_usd_per_run": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Usd"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Hard limit for all model calls in one run. `None` means unlimited."
+        },
+        "max_usd_per_step": {
+          "additionalProperties": false,
+          "default": {},
+          "description": "Optional tighter limits for single steps.",
+          "properties": {
+            "cheat_check": {
+              "$ref": "#/$defs/Usd"
+            },
+            "code": {
+              "$ref": "#/$defs/Usd"
+            },
+            "hidden_tests": {
+              "$ref": "#/$defs/Usd"
+            },
+            "ingest": {
+              "$ref": "#/$defs/Usd"
+            },
+            "learn": {
+              "$ref": "#/$defs/Usd"
+            },
+            "mutation": {
+              "$ref": "#/$defs/Usd"
+            },
+            "open_mr": {
+              "$ref": "#/$defs/Usd"
+            },
+            "review": {
+              "$ref": "#/$defs/Usd"
+            },
+            "risk": {
+              "$ref": "#/$defs/Usd"
+            },
+            "security": {
+              "$ref": "#/$defs/Usd"
+            },
+            "spec_approval": {
+              "$ref": "#/$defs/Usd"
+            },
+            "test": {
+              "$ref": "#/$defs/Usd"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "type": "object"
+    },
+    "ContainerRuntime": {
+      "oneOf": [
+        {
+          "enum": [
+            "docker",
+            "podman"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "auto",
+          "description": "Docker if present, otherwise Podman.",
+          "type": "string"
+        }
+      ]
+    },
+    "ForgeConfig": {
+      "additionalProperties": false,
+      "properties": {
+        "base_url": {
+          "default": null,
+          "description": "API base URL for self-hosted instances; defaults to the public service.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "kind": {
+          "$ref": "#/$defs/ForgeKind"
+        },
+        "project": {
+          "description": "`owner/repo` on GitHub, `group/project` on GitLab.",
+          "type": "string"
+        },
+        "token_env": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "kind",
+        "project"
+      ],
+      "type": "object"
+    },
+    "ForgeKind": {
+      "enum": [
+        "github",
+        "gitlab"
+      ],
+      "type": "string"
+    },
+    "Language": {
+      "enum": [
+        "python",
+        "typescript",
+        "javascript",
+        "rust"
+      ],
+      "type": "string"
+    },
+    "MaxTokensField": {
+      "enum": [
+        "max_completion_tokens",
+        "max_tokens"
+      ],
+      "type": "string"
+    },
+    "ModelPricing": {
+      "additionalProperties": false,
+      "description": "USD per million tokens.",
+      "properties": {
+        "cache_read_per_mtok": {
+          "default": null,
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "cache_write_per_mtok": {
+          "default": null,
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "input_per_mtok": {
+          "format": "double",
+          "type": "number"
+        },
+        "output_per_mtok": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "input_per_mtok",
+        "output_per_mtok"
+      ],
+      "type": "object"
+    },
+    "OpenAiOptions": {
+      "additionalProperties": false,
+      "properties": {
+        "max_tokens_field": {
+          "$ref": "#/$defs/MaxTokensField",
+          "default": "max_completion_tokens",
+          "description": "Which request field carries the output limit. OpenAI deprecated `max_tokens`,\nbut many local servers still only understand it."
+        },
+        "seed": {
+          "default": null,
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "system_role": {
+          "$ref": "#/$defs/SystemRole",
+          "default": "system",
+          "description": "Role used for the system prompt. Newer OpenAI models prefer `developer`."
+        },
+        "temperature": {
+          "default": null,
+          "format": "float",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "PathsConfig": {
+      "additionalProperties": false,
+      "properties": {
+        "allowed": {
+          "default": [
+            "**"
+          ],
+          "description": "Globs the coder may change. Anything else is rejected after the worker exits.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "sensitive": {
+          "default": [],
+          "description": "Globs that raise the risk score (auth, payments, migrations, ...).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "PolicyConfig": {
+      "additionalProperties": false,
+      "properties": {
+        "budgets": {
+          "$ref": "#/$defs/BudgetConfig",
+          "default": {
+            "max_usd_per_run": null,
+            "max_usd_per_step": {}
+          }
+        },
+        "required_approvers": {
+          "default": [],
+          "description": "Users or groups always requested as MR approvers.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "risk": {
+          "$ref": "#/$defs/RiskThresholds",
+          "default": {
+            "high": 70,
+            "medium": 30
+          }
+        },
+        "spec_approvers": {
+          "default": [],
+          "description": "Users or groups allowed to approve specs.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "ProjectConfig": {
+      "additionalProperties": false,
+      "properties": {
+        "build_commands": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "languages": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Language"
+          },
+          "type": "array"
+        },
+        "lint_commands": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "team_language": {
+          "$ref": "#/$defs/TeamLanguage",
+          "default": "en"
+        },
+        "test_commands": {
+          "default": [],
+          "description": "Shell commands run inside the sandbox, from the repository root.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "ProviderConfig": {
+      "additionalProperties": false,
+      "properties": {
+        "anthropic": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AnthropicOptions"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "api_key_env": {
+          "default": null,
+          "description": "Name of the environment variable holding the API key. Keys never live in this file.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "base_url": {
+          "default": null,
+          "description": "Overrides the provider's default endpoint, e.g. for a proxy or a local server.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "kind": {
+          "$ref": "#/$defs/ProviderKind"
+        },
+        "max_output_tokens": {
+          "default": 8192,
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "max_retries": {
+          "default": 2,
+          "description": "Retries for transient HTTP failures (rate limits, overload), not for bad output.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "model": {
+          "type": "string"
+        },
+        "native_structured_output": {
+          "default": false,
+          "description": "Ask the provider to enforce the JSON schema itself. Output is validated locally either way.",
+          "type": "boolean"
+        },
+        "openai": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/OpenAiOptions"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "roles": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Role"
+          },
+          "type": "array"
+        },
+        "timeout_secs": {
+          "default": 600,
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "kind",
+        "model"
+      ],
+      "type": "object"
+    },
+    "ProviderKind": {
+      "oneOf": [
+        {
+          "const": "anthropic",
+          "description": "Anthropic Messages API.",
+          "type": "string"
+        },
+        {
+          "const": "openai_compatible",
+          "description": "Any server speaking the OpenAI chat completions API (OpenAI, vLLM, Ollama, LM Studio, OpenRouter).",
+          "type": "string"
+        }
+      ]
+    },
+    "RiskThresholds": {
+      "additionalProperties": false,
+      "properties": {
+        "high": {
+          "default": 70,
+          "description": "Scores at or above this are high risk.",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "medium": {
+          "default": 30,
+          "description": "Scores below this are low risk.",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    },
+    "Role": {
+      "description": "The jobs a model can be given. Separate roles exist so that, for example,\nthe author of hidden tests can be required to differ from the coder.",
+      "enum": [
+        "coder",
+        "test_author",
+        "reviewer_a",
+        "reviewer_b",
+        "triage",
+        "summary"
+      ],
+      "type": "string"
+    },
+    "SandboxConfig": {
+      "additionalProperties": false,
+      "properties": {
+        "cpus": {
+          "default": 2.0,
+          "format": "double",
+          "type": "number"
+        },
+        "egress_proxy_image": {
+          "default": null,
+          "description": "Image that runs the egress proxy for allow-listed network steps.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "images": {
+          "additionalProperties": false,
+          "default": {
+            "javascript": "node:22-slim",
+            "python": "python:3.13-slim",
+            "rust": "rust:1-slim",
+            "typescript": "node:22-slim"
+          },
+          "description": "Base image per language.",
+          "properties": {
+            "javascript": {
+              "type": "string"
+            },
+            "python": {
+              "type": "string"
+            },
+            "rust": {
+              "type": "string"
+            },
+            "typescript": {
+              "type": "string"
+            }
+          },
+          "type": "object"
+        },
+        "memory_mb": {
+          "default": 4096,
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "output_limit_bytes": {
+          "default": 262144,
+          "description": "Bytes kept from each of stdout and stderr.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "pids_limit": {
+          "default": 512,
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "registries": {
+          "default": [
+            "pypi.org",
+            "files.pythonhosted.org",
+            "registry.npmjs.org",
+            "crates.io",
+            "index.crates.io",
+            "static.crates.io"
+          ],
+          "description": "Hosts reachable from dependency-installation steps. Everything else stays blocked.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "runtime": {
+          "$ref": "#/$defs/ContainerRuntime",
+          "default": "auto"
+        },
+        "timeout_secs": {
+          "default": 900,
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "tmpfs_mb": {
+          "default": 1024,
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    },
+    "StorageConfig": {
+      "additionalProperties": false,
+      "properties": {
+        "data_dir": {
+          "default": null,
+          "description": "Where events, hidden tests and transcripts live. Must be outside the repository.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "database_url": {
+          "default": null,
+          "description": "`sqlite://...` or `postgres://...`. Defaults to SQLite in the data directory.\nCan also be set with PROOFGATE_DATABASE_URL, which keeps credentials out of the file.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "SystemRole": {
+      "enum": [
+        "system",
+        "developer"
+      ],
+      "type": "string"
+    },
+    "TeamLanguage": {
+      "description": "Language used for human-facing text such as specs and summaries.",
+      "enum": [
+        "en",
+        "bn"
+      ],
+      "type": "string"
+    },
+    "Usd": {
+      "description": "Amount in US dollars",
+      "minimum": 0,
+      "type": "number"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "forge": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ForgeConfig"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "paths": {
+      "$ref": "#/$defs/PathsConfig",
+      "default": {
+        "allowed": [
+          "**"
+        ],
+        "sensitive": []
+      }
+    },
+    "policy": {
+      "$ref": "#/$defs/PolicyConfig",
+      "default": {
+        "budgets": {
+          "max_usd_per_run": null,
+          "max_usd_per_step": {}
+        },
+        "required_approvers": [],
+        "risk": {
+          "high": 70,
+          "medium": 30
+        },
+        "spec_approvers": []
+      }
+    },
+    "pricing": {
+      "additionalProperties": {
+        "$ref": "#/$defs/ModelPricing"
+      },
+      "default": {},
+      "description": "Prices per model id, used for cost tracking and budgets.",
+      "type": "object"
+    },
+    "project": {
+      "$ref": "#/$defs/ProjectConfig",
+      "default": {
+        "build_commands": [],
+        "languages": [],
+        "lint_commands": [],
+        "team_language": "en",
+        "test_commands": []
+      }
+    },
+    "providers": {
+      "additionalProperties": {
+        "$ref": "#/$defs/ProviderConfig"
+      },
+      "default": {},
+      "description": "Named LLM providers. The key is a free-form name used in reports.",
+      "type": "object"
+    },
+    "sandbox": {
+      "$ref": "#/$defs/SandboxConfig",
+      "default": {
+        "cpus": 2.0,
+        "egress_proxy_image": null,
+        "images": {
+          "javascript": "node:22-slim",
+          "python": "python:3.13-slim",
+          "rust": "rust:1-slim",
+          "typescript": "node:22-slim"
+        },
+        "memory_mb": 4096,
+        "output_limit_bytes": 262144,
+        "pids_limit": 512,
+        "registries": [
+          "pypi.org",
+          "files.pythonhosted.org",
+          "registry.npmjs.org",
+          "crates.io",
+          "index.crates.io",
+          "static.crates.io"
+        ],
+        "runtime": "auto",
+        "timeout_secs": 900,
+        "tmpfs_mb": 1024
+      }
+    },
+    "storage": {
+      "$ref": "#/$defs/StorageConfig",
+      "default": {
+        "data_dir": null,
+        "database_url": null
+      }
+    }
+  },
+  "title": "Config",
+  "type": "object"
+}

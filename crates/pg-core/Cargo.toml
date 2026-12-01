@@ -8,6 +8,8 @@ license.workspace = true
 authors.workspace = true
 
 [dependencies]
+async-trait.workspace = true
+regex.workspace = true
 schemars.workspace = true
 serde.workspace = true
 serde_json.workspace = true
@@ -19,13 +21,8 @@ toml.workspace = true
 tracing.workspace = true
 uuid.workspace = true
 
-[lints.rust]
-unsafe_code = "forbid"
+[dev-dependencies]
+tempfile.workspace = true
 
-[lints.clippy]
-unwrap_used = "deny"
-expect_used = "deny"
-
-# Dependencies are declared ahead of the code that uses them; drop this once the crate has content.
-[lints.cargo]
-unused_dependencies = "allow"
+[lints]
+workspace = true

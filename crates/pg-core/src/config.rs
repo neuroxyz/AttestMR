@@ -1,0 +1,580 @@
+//! Typed `proofgate.toml`.
+//!
+//! Every section rejects unknown keys so a typo fails loudly instead of silently
+//! falling back to a default, which matters for security-relevant settings such
+//! as network allow-lists and budgets.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+
+use crate::error::CoreError;
+use crate::money::Usd;
+use crate::run::StepKind;
+
+/// File name looked up at the repository root.
+pub const CONFIG_FILE: &str = "proofgate.toml";
+
+/// The commented starter file written by `proofgate init`.
+pub const CONFIG_TEMPLATE: &str = include_str!("config_template.toml");
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Config {
+    #[serde(default)]
+    pub project: ProjectConfig,
+    /// Named LLM providers. The key is a free-form name used in reports.
+    #[serde(default)]
+    pub providers: BTreeMap<String, ProviderConfig>,
+    /// Prices per model id, used for cost tracking and budgets.
+    #[serde(default)]
+    pub pricing: BTreeMap<String, ModelPricing>,
+    #[serde(default)]
+    pub sandbox: SandboxConfig,
+    #[serde(default)]
+    pub forge: Option<ForgeConfig>,
+    #[serde(default)]
+    pub policy: PolicyConfig,
+    #[serde(default)]
+    pub paths: PathsConfig,
+    #[serde(default)]
+    pub storage: StorageConfig,
+}
+
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum Language {
+    Python,
+    Typescript,
+    Javascript,
+    Rust,
+}
+
+/// Language used for human-facing text such as specs and summaries.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum TeamLanguage {
+    #[default]
+    En,
+    Bn,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ProjectConfig {
+    #[serde(default)]
+    pub languages: Vec<Language>,
+    /// Shell commands run inside the sandbox, from the repository root.
+    #[serde(default)]
+    pub test_commands: Vec<String>,
+    #[serde(default)]
+    pub build_commands: Vec<String>,
+    #[serde(default)]
+    pub lint_commands: Vec<String>,
+    #[serde(default)]
+    pub team_language: TeamLanguage,
+}
+
+/// The jobs a model can be given. Separate roles exist so that, for example,
+/// the author of hidden tests can be required to differ from the coder.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum Role {
+    Coder,
+    TestAuthor,
+    ReviewerA,
+    ReviewerB,
+    Triage,
+    Summary,
+}
+
+impl Role {
+    pub const ALL: [Role; 6] = [
+        Role::Coder,
+        Role::TestAuthor,
+        Role::ReviewerA,
+        Role::ReviewerB,
+        Role::Triage,
+        Role::Summary,
+    ];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Role::Coder => "coder",
+            Role::TestAuthor => "test_author",
+            Role::ReviewerA => "reviewer_a",
+            Role::ReviewerB => "reviewer_b",
+            Role::Triage => "triage",
+            Role::Summary => "summary",
+        }
+    }
+}
+
+impl std::fmt::Display for Role {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ProviderConfig {
+    pub kind: ProviderKind,
+    pub model: String,
+    #[serde(default)]
+    pub roles: Vec<Role>,
+    /// Overrides the provider's default endpoint, e.g. for a proxy or a local server.
+    #[serde(default)]
+    pub base_url: Option<String>,
+    /// Name of the environment variable holding the API key. Keys never live in this file.
+    #[serde(default)]
+    pub api_key_env: Option<String>,
+    #[serde(default = "default_max_output_tokens")]
+    pub max_output_tokens: u32,
+    #[serde(default = "default_request_timeout_secs")]
+    pub timeout_secs: u64,
+    /// Retries for transient HTTP failures (rate limits, overload), not for bad output.
+    #[serde(default = "default_http_retries")]
+    pub max_retries: u32,
+    /// Ask the provider to enforce the JSON schema itself. Output is validated locally either way.
+    #[serde(default)]
+    pub native_structured_output: bool,
+    #[serde(default)]
+    pub anthropic: Option<AnthropicOptions>,
+    #[serde(default)]
+    pub openai: Option<OpenAiOptions>,
+}
+
+fn default_max_output_tokens() -> u32 {
+    8192
+}
+fn default_request_timeout_secs() -> u64 {
+    600
+}
+fn default_http_retries() -> u32 {
+    2
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ProviderKind {
+    /// Anthropic Messages API.
+    Anthropic,
+    /// Any server speaking the OpenAI chat completions API (OpenAI, vLLM, Ollama, LM Studio, OpenRouter).
+    OpenaiCompatible,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AnthropicOptions {
+    /// Value of the `anthropic-version` header.
+    #[serde(default)]
+    pub api_version: Option<String>,
+    /// Required for organization-scoped keys.
+    #[serde(default)]
+    pub workspace_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct OpenAiOptions {
+    /// Which request field carries the output limit. OpenAI deprecated `max_tokens`,
+    /// but many local servers still only understand it.
+    #[serde(default)]
+    pub max_tokens_field: MaxTokensField,
+    /// Role used for the system prompt. Newer OpenAI models prefer `developer`.
+    #[serde(default)]
+    pub system_role: SystemRole,
+    #[serde(default)]
+    pub temperature: Option<f32>,
+    #[serde(default)]
+    pub seed: Option<i64>,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum MaxTokensField {
+    #[default]
+    MaxCompletionTokens,
+    MaxTokens,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum SystemRole {
+    #[default]
+    System,
+    Developer,
+}
+
+/// USD per million tokens.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ModelPricing {
+    pub input_per_mtok: f64,
+    pub output_per_mtok: f64,
+    #[serde(default)]
+    pub cache_read_per_mtok: Option<f64>,
+    #[serde(default)]
+    pub cache_write_per_mtok: Option<f64>,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ContainerRuntime {
+    /// Docker if present, otherwise Podman.
+    #[default]
+    Auto,
+    Docker,
+    Podman,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SandboxConfig {
+    #[serde(default)]
+    pub runtime: ContainerRuntime,
+    /// Base image per language.
+    #[serde(default = "default_images")]
+    pub images: BTreeMap<Language, String>,
+    #[serde(default = "default_cpus")]
+    pub cpus: f64,
+    #[serde(default = "default_memory_mb")]
+    pub memory_mb: u64,
+    #[serde(default = "default_pids_limit")]
+    pub pids_limit: u64,
+    #[serde(default = "default_timeout_secs")]
+    pub timeout_secs: u64,
+    /// Bytes kept from each of stdout and stderr.
+    #[serde(default = "default_output_limit")]
+    pub output_limit_bytes: usize,
+    #[serde(default = "default_tmpfs_mb")]
+    pub tmpfs_mb: u64,
+    /// Hosts reachable from dependency-installation steps. Everything else stays blocked.
+    #[serde(default = "default_registries")]
+    pub registries: Vec<String>,
+    /// Image that runs the egress proxy for allow-listed network steps.
+    #[serde(default)]
+    pub egress_proxy_image: Option<String>,
+}
+
+fn default_images() -> BTreeMap<Language, String> {
+    BTreeMap::from([
+        (Language::Python, "python:3.13-slim".to_owned()),
+        (Language::Typescript, "node:22-slim".to_owned()),
+        (Language::Javascript, "node:22-slim".to_owned()),
+        (Language::Rust, "rust:1-slim".to_owned()),
+    ])
+}
+fn default_cpus() -> f64 {
+    2.0
+}
+fn default_memory_mb() -> u64 {
+    4096
+}
+fn default_pids_limit() -> u64 {
+    512
+}
+fn default_timeout_secs() -> u64 {
+    900
+}
+fn default_output_limit() -> usize {
+    256 * 1024
+}
+fn default_tmpfs_mb() -> u64 {
+    1024
+}
+fn default_registries() -> Vec<String> {
+    [
+        "pypi.org",
+        "files.pythonhosted.org",
+        "registry.npmjs.org",
+        "crates.io",
+        "index.crates.io",
+        "static.crates.io",
+    ]
+    .map(str::to_owned)
+    .to_vec()
+}
+
+impl Default for SandboxConfig {
+    fn default() -> Self {
+        Self {
+            runtime: ContainerRuntime::default(),
+            images: default_images(),
+            cpus: default_cpus(),
+            memory_mb: default_memory_mb(),
+            pids_limit: default_pids_limit(),
+            timeout_secs: default_timeout_secs(),
+            output_limit_bytes: default_output_limit(),
+            tmpfs_mb: default_tmpfs_mb(),
+            registries: default_registries(),
+            egress_proxy_image: None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ForgeKind {
+    Github,
+    Gitlab,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ForgeConfig {
+    pub kind: ForgeKind,
+    /// API base URL for self-hosted instances; defaults to the public service.
+    #[serde(default)]
+    pub base_url: Option<String>,
+    /// `owner/repo` on GitHub, `group/project` on GitLab.
+    pub project: String,
+    #[serde(default)]
+    pub token_env: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PolicyConfig {
+    #[serde(default)]
+    pub budgets: BudgetConfig,
+    #[serde(default)]
+    pub risk: RiskThresholds,
+    /// Users or groups allowed to approve specs.
+    #[serde(default)]
+    pub spec_approvers: Vec<String>,
+    /// Users or groups always requested as MR approvers.
+    #[serde(default)]
+    pub required_approvers: Vec<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct BudgetConfig {
+    /// Hard limit for all model calls in one run. `None` means unlimited.
+    #[serde(default)]
+    pub max_usd_per_run: Option<Usd>,
+    /// Optional tighter limits for single steps.
+    #[serde(default)]
+    pub max_usd_per_step: BTreeMap<StepKind, Usd>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RiskThresholds {
+    /// Scores below this are low risk.
+    #[serde(default = "default_risk_medium")]
+    pub medium: u8,
+    /// Scores at or above this are high risk.
+    #[serde(default = "default_risk_high")]
+    pub high: u8,
+}
+
+fn default_risk_medium() -> u8 {
+    30
+}
+fn default_risk_high() -> u8 {
+    70
+}
+
+impl Default for RiskThresholds {
+    fn default() -> Self {
+        Self {
+            medium: default_risk_medium(),
+            high: default_risk_high(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PathsConfig {
+    /// Globs the coder may change. Anything else is rejected after the worker exits.
+    #[serde(default = "default_allowed")]
+    pub allowed: Vec<String>,
+    /// Globs that raise the risk score (auth, payments, migrations, ...).
+    #[serde(default)]
+    pub sensitive: Vec<String>,
+}
+
+fn default_allowed() -> Vec<String> {
+    vec!["**".to_owned()]
+}
+
+impl Default for PathsConfig {
+    fn default() -> Self {
+        Self {
+            allowed: default_allowed(),
+            sensitive: Vec::new(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct StorageConfig {
+    /// `sqlite://...` or `postgres://...`. Defaults to SQLite in the data directory.
+    /// Can also be set with PROOFGATE_DATABASE_URL, which keeps credentials out of the file.
+    #[serde(default)]
+    pub database_url: Option<String>,
+    /// Where events, hidden tests and transcripts live. Must be outside the repository.
+    #[serde(default)]
+    pub data_dir: Option<PathBuf>,
+}
+
+impl Config {
+    pub fn from_toml(text: &str) -> Result<Self, CoreError> {
+        let config: Config = toml::from_str(text).map_err(|e| CoreError::Config(e.to_string()))?;
+        config.validate()?;
+        Ok(config)
+    }
+
+    pub fn load(path: &Path) -> Result<Self, CoreError> {
+        let text = std::fs::read_to_string(path).map_err(|source| CoreError::Io {
+            path: path.to_owned(),
+            source,
+        })?;
+        Self::from_toml(&text).map_err(|e| CoreError::Config(format!("{}: {e}", path.display())))
+    }
+
+    /// Checks that can't be expressed in the type system.
+    pub fn validate(&self) -> Result<(), CoreError> {
+        let mut seen: BTreeMap<Role, &str> = BTreeMap::new();
+        for (name, provider) in &self.providers {
+            if provider.model.trim().is_empty() {
+                return Err(CoreError::Config(format!(
+                    "provider {name}: model is empty"
+                )));
+            }
+            for role in &provider.roles {
+                if let Some(other) = seen.insert(*role, name) {
+                    return Err(CoreError::Config(format!(
+                        "role {role} is assigned to both providers {other} and {name}"
+                    )));
+                }
+            }
+        }
+        if self.policy.risk.medium >= self.policy.risk.high || self.policy.risk.high > 100 {
+            return Err(CoreError::Config(
+                "policy.risk: need medium < high <= 100".to_owned(),
+            ));
+        }
+        if self.sandbox.cpus <= 0.0 || self.sandbox.memory_mb == 0 || self.sandbox.timeout_secs == 0
+        {
+            return Err(CoreError::Config(
+                "sandbox: cpus, memory_mb and timeout_secs must be positive".to_owned(),
+            ));
+        }
+        for (model, price) in &self.pricing {
+            let all = [
+                Some(price.input_per_mtok),
+                Some(price.output_per_mtok),
+                price.cache_read_per_mtok,
+                price.cache_write_per_mtok,
+            ];
+            if all.into_iter().flatten().any(|p| !p.is_finite() || p < 0.0) {
+                return Err(CoreError::Config(format!(
+                    "pricing.{model}: prices must be finite and non-negative"
+                )));
+            }
+        }
+        Ok(())
+    }
+
+    /// The provider assigned to `role`, if any.
+    pub fn provider_for(&self, role: Role) -> Option<(&str, &ProviderConfig)> {
+        self.providers
+            .iter()
+            .find(|(_, p)| p.roles.contains(&role))
+            .map(|(n, p)| (n.as_str(), p))
+    }
+
+    /// JSON schema of the whole file, published under docs/.
+    pub fn json_schema() -> serde_json::Value {
+        serde_json::to_value(schemars::schema_for!(Config)).unwrap_or_default()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn template_parses_and_validates() {
+        let config = Config::from_toml(CONFIG_TEMPLATE).unwrap();
+        assert!(config.provider_for(Role::Coder).is_some());
+    }
+
+    #[test]
+    fn empty_file_gets_defaults() {
+        let config = Config::from_toml("").unwrap();
+        assert_eq!(config.sandbox.memory_mb, 4096);
+        assert_eq!(config.paths.allowed, vec!["**"]);
+    }
+
+    #[test]
+    fn unknown_keys_are_rejected() {
+        let err = Config::from_toml("[sandbox]\nnetwork = true\n").unwrap_err();
+        assert!(err.to_string().contains("network"), "{err}");
+    }
+
+    #[test]
+    fn a_role_cannot_belong_to_two_providers() {
+        let text = r#"
+            [providers.a]
+            kind = "anthropic"
+            model = "m1"
+            roles = ["coder"]
+            [providers.b]
+            kind = "openai_compatible"
+            model = "m2"
+            roles = ["coder"]
+        "#;
+        let err = Config::from_toml(text).unwrap_err();
+        assert!(err.to_string().contains("role coder"), "{err}");
+    }
+
+    #[test]
+    fn per_step_budgets_are_keyed_by_step() {
+        let text = r#"
+            [policy.budgets]
+            max_usd_per_run = 5.0
+            max_usd_per_step = { code = 3.0 }
+        "#;
+        let config = Config::from_toml(text).unwrap();
+        assert_eq!(
+            config.policy.budgets.max_usd_per_step.get(&StepKind::Code),
+            Some(&Usd::from_dollars(3.0))
+        );
+    }
+
+    #[test]
+    fn negative_prices_are_rejected() {
+        let text = "[pricing.m]\ninput_per_mtok = -1.0\noutput_per_mtok = 1.0\n";
+        assert!(Config::from_toml(text).is_err());
+    }
+
+    /// The published schema must match the code. Regenerate with
+    /// `PROOFGATE_UPDATE_SCHEMA=1 cargo test -p pg-core`.
+    #[test]
+    fn published_schema_is_current() {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/config.schema.json");
+        let generated = serde_json::to_string_pretty(&Config::json_schema()).unwrap() + "\n";
+        if std::env::var_os("PROOFGATE_UPDATE_SCHEMA").is_some() {
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(&path, &generated).unwrap();
+        }
+        let published = std::fs::read_to_string(&path).unwrap_or_default();
+        assert!(
+            published == generated,
+            "docs/config.schema.json is stale; rerun with PROOFGATE_UPDATE_SCHEMA=1"
+        );
+    }
+}
