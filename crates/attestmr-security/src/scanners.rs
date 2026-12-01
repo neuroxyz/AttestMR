@@ -230,6 +230,40 @@ pub fn lockfiles(root: &Path) -> Vec<String> {
     out
 }
 
+/// Lines either side of an added line that still count as part of it, for
+/// findings that start just before the changed code.
+const LINE_SLACK: u32 = 2;
+
+/// Line numbers in `head` that are new compared with `base`, by content.
+fn added_lines(base: &str, head: &str) -> std::collections::BTreeSet<u32> {
+    let mut counts: std::collections::BTreeMap<&str, usize> = std::collections::BTreeMap::new();
+    for l in base.lines() {
+        *counts.entry(l.trim()).or_default() += 1;
+    }
+    let mut out = std::collections::BTreeSet::new();
+    for (i, l) in head.lines().enumerate() {
+        match counts.get_mut(l.trim()) {
+            Some(n) if *n > 0 => *n -= 1,
+            _ => {
+                out.insert(i as u32 + 1);
+            }
+        }
+    }
+    out
+}
+
+fn on_added_line(input: &ScanInput<'_>, f: &Finding) -> bool {
+    let Some(line) = f.line else { return true };
+    let Ok(head) = std::fs::read_to_string(input.head.join(&f.file)) else {
+        return true;
+    };
+    let base = std::fs::read_to_string(input.base.join(&f.file)).unwrap_or_default();
+    added_lines(&base, &head)
+        .range(line.saturating_sub(LINE_SLACK)..=line + LINE_SLACK)
+        .next()
+        .is_some()
+}
+
 pub async fn run(
     cfg: &SecurityConfig,
     sandbox: &dyn Sandbox,
@@ -265,9 +299,20 @@ pub async fn run(
             _ => None,
         };
         let (ok, note) = match parsed {
-            Some(Ok(f)) => {
+            // Gitleaks already scans only the new commits.
+            Some(Ok(f)) if tool == "gitleaks" => {
                 result.findings.extend(f);
                 (true, None)
+            }
+            Some(Ok(f)) => {
+                // Problems on lines this change did not touch were there
+                // before; they are not this merge request's to fix.
+                let (new, old): (Vec<Finding>, Vec<Finding>) =
+                    f.into_iter().partition(|x| on_added_line(input, x));
+                result.findings.extend(new);
+                let note = (!old.is_empty())
+                    .then(|| format!("{} finding(s) on unchanged lines left out", old.len()));
+                (true, note)
             }
             Some(Err(e)) => (false, Some(e)),
             None => (
@@ -423,4 +468,19 @@ pub async fn checkouts(
     ])
     .await?;
     Ok((base_dir, head_dir, merge_base))
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn only_lines_the_change_added_count() {
+        let base = "a = 1\nb = 2\nc = 3\n";
+        let head = "a = 1\nx = query(f'SELECT {y}')\nb = 2\nc = 3\nb = 2\n";
+        let added: Vec<u32> = super::added_lines(base, head).into_iter().collect();
+        assert_eq!(
+            added,
+            vec![2, 5],
+            "a second copy of an existing line counts as new"
+        );
+    }
 }

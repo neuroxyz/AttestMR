@@ -155,8 +155,15 @@ impl ContainerSandbox {
             }
             args.push(s);
         }
+        // Set the entrypoint explicitly: images often have their own (the
+        // attestmr image's is `attestmr`), which would otherwise prefix the command.
+        let (program, rest) = proxy
+            .command
+            .split_first()
+            .ok_or_else(|| SandboxError::InvalidSpec("empty egress proxy command".into()))?;
+        args.extend(["--entrypoint".into(), program.clone()]);
         args.push(proxy.image.clone());
-        args.extend(proxy.command.iter().cloned());
+        args.extend(rest.iter().cloned());
         args.extend([
             "--listen".into(),
             format!("0.0.0.0:{PROXY_PORT}"),

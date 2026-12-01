@@ -63,7 +63,8 @@ async fn triage_advises_humans_dismiss_and_missing_packages_block() {
     git(repo.path(), &["checkout", "-qb", "work"]);
     std::fs::write(
         repo.path().join("src/export.py"),
-        "import subprocess\n\ndef run(cmd):\n    return subprocess.run(cmd, shell=True)\n",
+        // The scanner fixture reports lines 14 and 20; both are new here.
+        "import subprocess\n\n# step 2\n# step 3\n# step 4\n# step 5\n# step 6\n# step 7\n# step 8\n# step 9\n# step 10\n# step 11\n# step 12\n\ndef run(cmd):\n    return subprocess.run(cmd, shell=True)\n\n\ndef run_again(cmd):\n    return subprocess.run(cmd, shell=True)\n",
     )
     .unwrap();
     std::fs::write(
