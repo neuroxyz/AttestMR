@@ -4,6 +4,7 @@ import * as path from "node:path";
 import * as vscode from "vscode";
 
 import { type Backend, CliBackend, type Exec, ServerBackend } from "./backend";
+import { applyDiagnostics, openReport } from "./report";
 import { poll, RunsProvider } from "./runs";
 import { openSpec } from "./spec";
 
@@ -89,9 +90,42 @@ export function activate(context: vscode.ExtensionContext): { makeBackend: () =>
   const backend = () => makeBackend(context);
   const runs = new RunsProvider(backend);
   const view = vscode.window.createTreeView("proofgate.runs", { treeDataProvider: runs, showCollapseAll: true });
-  const runId = (arg: unknown): string | undefined => (typeof arg === "string" ? arg : undefined);
+  const runId = (arg: unknown): string | undefined => {
+    if (typeof arg === "string") {
+      return arg;
+    }
+    const id = (arg as { run?: { id?: unknown } } | undefined)?.run?.id;
+    return typeof id === "string" ? id : undefined;
+  };
+  const requireRun = (arg: unknown): string => {
+    const id = runId(arg);
+    if (id === undefined) {
+      throw new Error("choose a run in the ProofGate view");
+    }
+    return id;
+  };
+  const diagnostics = vscode.languages.createDiagnosticCollection("proofgate");
 
   context.subscriptions.push(
+    diagnostics,
+    vscode.commands.registerCommand(
+      "proofgate.openReport",
+      guarded(async (arg: unknown) => {
+        await openReport(context, backend, requireRun(arg), workspaceRoot(), diagnostics);
+      }),
+    ),
+    vscode.commands.registerCommand(
+      "proofgate.showFindings",
+      guarded(async (arg: unknown) => {
+        const report = await (await backend()).report(requireRun(arg));
+        const n = applyDiagnostics(diagnostics, workspaceRoot(), report.findings);
+        void vscode.window.showInformationMessage(`ProofGate: ${n} finding(s) shown in the Problems view.`);
+        return n;
+      }),
+    ),
+    vscode.commands.registerCommand("proofgate.clearFindings", () => {
+      diagnostics.clear();
+    }),
     view,
     poll(view, runs),
     vscode.commands.registerCommand("proofgate.newRun", guarded(() => newRun(context))),
@@ -113,11 +147,7 @@ export function activate(context: vscode.ExtensionContext): { makeBackend: () =>
     vscode.commands.registerCommand(
       "proofgate.openSpec",
       guarded(async (arg: unknown) => {
-        const id = runId(arg) ?? (arg as { run?: { id?: unknown } } | undefined)?.run?.id;
-        if (typeof id !== "string") {
-          throw new Error("choose a run in the ProofGate view");
-        }
-        await openSpec(context, backend, id, () => {
+        await openSpec(context, backend, requireRun(arg), () => {
           runs.refresh();
         });
       }),

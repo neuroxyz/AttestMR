@@ -40,6 +40,22 @@
         "icon": "$(checklist)"
       },
       {
+        "command": "proofgate.openReport",
+        "title": "Open report",
+        "category": "ProofGate",
+        "icon": "$(output)"
+      },
+      {
+        "command": "proofgate.showFindings",
+        "title": "Show findings as problems",
+        "category": "ProofGate"
+      },
+      {
+        "command": "proofgate.clearFindings",
+        "title": "Clear findings",
+        "category": "ProofGate"
+      },
+      {
         "command": "proofgate.setToken",
         "title": "Set server token",
         "category": "ProofGate"
@@ -118,11 +134,29 @@
           "command": "proofgate.openSpec",
           "when": "view == proofgate.runs && viewItem == run",
           "group": "inline"
+        },
+        {
+          "command": "proofgate.openReport",
+          "when": "view == proofgate.runs && viewItem == run",
+          "group": "inline"
+        },
+        {
+          "command": "proofgate.showFindings",
+          "when": "view == proofgate.runs && viewItem == run",
+          "group": "findings"
         }
       ],
       "commandPalette": [
         {
           "command": "proofgate.openSpec",
+          "when": "false"
+        },
+        {
+          "command": "proofgate.openReport",
+          "when": "false"
+        },
+        {
+          "command": "proofgate.showFindings",
           "when": "false"
         }
       ]

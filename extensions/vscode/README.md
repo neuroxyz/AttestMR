@@ -24,6 +24,22 @@ proven review findings as diagnostics. All pipeline work happens in the
   injection (shown, never acted on). **Approve spec** calls the same path as
   `proofgate spec approve` and records you as the approver.
 
+- **Report**: the merge request report for a run: status, blocking
+  reasons, proven findings and questions. **Open** jumps to the finding;
+  **Run proof locally** runs its proof through `proofgate proof run` in the
+  sandbox, on the work branch and its base.
+- **Diagnostics**: proven findings appear as errors and questions as
+  warnings in the Problems view (**Show findings as problems** on a run).
+  Findings whose path points outside the workspace are not shown.
+
+## Security
+
+Webviews load only the bundled script and stylesheet: the Content Security
+Policy allows a nonce'd script and local styles, nothing remote. Spec and
+report data reaches the page through `postMessage` and is rendered as text,
+never as markup. The CLI is run without a shell, and run, requirement and
+finding ids are checked before they become arguments.
+
 ## Commands
 
 - **ProofGate: New run from documents** — pick documents and a language

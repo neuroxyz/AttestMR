@@ -55,4 +55,30 @@ suite("ProofGate extension", () => {
     await vscode.commands.executeCommand("workbench.view.extension.proofgate");
     await vscode.commands.executeCommand("proofgate.refreshRuns");
   });
+
+  test("findings become diagnostics, and paths outside the workspace are dropped", async () => {
+    await (await api()).makeBackend();
+    const n = await vscode.commands.executeCommand<number>("proofgate.showFindings", RUN);
+    assert.strictEqual(n, 2);
+    const root = vscode.workspace.workspaceFolders?.[0]?.uri;
+    assert.ok(root);
+    const diags = vscode.languages.getDiagnostics(vscode.Uri.joinPath(root, "src", "app.py"));
+    assert.deepStrictEqual(
+      diags.map((d) => [d.code, d.range.start.line, d.severity, d.source]),
+      [
+        ["RF-1", 1, vscode.DiagnosticSeverity.Error, "ProofGate"],
+        ["RF-2", 0, vscode.DiagnosticSeverity.Warning, "ProofGate"],
+      ],
+    );
+    const outside = vscode.languages.getDiagnostics().filter(([uri]) => uri.fsPath.endsWith("outside.py"));
+    assert.strictEqual(outside.length, 0);
+    await vscode.commands.executeCommand("proofgate.clearFindings");
+    assert.strictEqual(vscode.languages.getDiagnostics(vscode.Uri.joinPath(root, "src", "app.py")).length, 0);
+  });
+
+  test("the report view reads the report as JSON", async () => {
+    await vscode.commands.executeCommand("proofgate.openReport", RUN);
+    assert.ok(calls().some((c) => c.join(" ").includes(`report ${RUN} --json`)));
+  });
 });
+
