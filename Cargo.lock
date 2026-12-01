@@ -2503,6 +2503,7 @@ dependencies = [
  "pg-llm",
  "pg-quality",
  "pg-sandbox",
+ "pg-security",
  "pg-spec",
  "pg-workers",
  "serde_json",
@@ -2638,12 +2639,17 @@ dependencies = [
  "pg-core",
  "pg-sandbox",
  "pg-testkit",
+ "regex",
+ "reqwest",
  "serde",
  "serde_json",
  "sha2 0.11.3",
  "tempfile",
  "thiserror 2.0.21",
+ "time",
  "tokio",
+ "toml 1.2.3+spec-1.1.0",
+ "wiremock",
 ]
 
 [[package]]

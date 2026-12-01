@@ -3,6 +3,8 @@ mod context;
 
 use std::path::PathBuf;
 
+use std::io::Write;
+
 use anyhow::Result;
 use clap::{Parser, Subcommand};
 use tracing_subscriber::EnvFilter;
@@ -76,6 +78,11 @@ enum Command {
         #[arg(long)]
         kind: Option<String>,
     },
+    /// Security checks.
+    Security {
+        #[command(subcommand)]
+        command: SecurityCommand,
+    },
     /// Manage the key that seals hidden acceptance tests.
     Seal {
         #[command(subcommand)]
@@ -89,6 +96,15 @@ enum Command {
         /// Comma-separated host names; `*.example.com` allows subdomains.
         #[arg(long, value_delimiter = ',', required = true)]
         allow: Vec<String>,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+enum SecurityCommand {
+    /// Download current lists of popular packages for typosquat checks.
+    RefreshPopular {
+        #[arg(long, default_value_t = 5000)]
+        limit: usize,
     },
 }
 
@@ -219,6 +235,17 @@ async fn main() -> Result<()> {
                     .await
                 }
             }
+        }
+        Command::Security {
+            command: SecurityCommand::RefreshPopular { limit },
+        } => {
+            let ctx =
+                context::Context::load(&cli.config, cli.data_dir.as_deref(), cli.allow_same_model)
+                    .await?;
+            for (eco, n) in pg_security::popular::refresh(&ctx.data_dir, limit).await? {
+                writeln!(out, "{eco}: {n} names")?;
+            }
+            Ok(())
         }
         Command::Comment { run, author, body } => {
             let ctx =

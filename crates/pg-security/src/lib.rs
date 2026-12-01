@@ -1,9 +1,14 @@
 //! Security scanners, package checks, triage and the security gate.
 
 pub mod finding;
+pub mod manifests;
+pub mod packages;
 pub mod parsers;
+pub mod popular;
+pub mod registry;
 pub mod sarif;
 pub mod scanners;
+pub mod typosquat;
 
 pub use finding::{Finding, Severity, Status, ToolRun, Triage};
 
