@@ -4,12 +4,15 @@
 //! provenance; flagging marks text that tries to instruct the tool so a human
 //! sees it, and nothing here ever acts on document content.
 
+pub mod answer;
+pub mod contract;
 pub mod document;
 pub mod error;
 pub mod extract;
 pub mod flags;
 pub mod lang;
 mod parse;
+pub mod steps;
 
 use pg_core::config::{IngestConfig, SandboxConfig};
 use pg_sandbox::Sandbox;
@@ -21,6 +24,9 @@ pub use error::IngestError;
 pub use extract::{extract_requirements, is_bilingual, ExtractOptions, Extraction, LangOption};
 pub use flags::{FlagKind, InjectionFlag};
 pub use lang::Lang;
+pub use steps::{
+    apply_command, approve_spec, store_inputs, IngestServices, IngestStep, Origin, SpecApprovalStep,
+};
 
 pub struct ParseOptions<'a> {
     /// Used for PDF conversion when `ingest.pdf_image` is set.

@@ -1,1 +1,7 @@
 //! Syntax-tree parsing, diff analysis, cheating detection and risk scoring.
+
+pub mod interface;
+pub mod syntax;
+
+pub use interface::{public_interface, InterfaceSummary, Symbol, SymbolKind};
+pub use syntax::{language_for_path, SourceLanguage};

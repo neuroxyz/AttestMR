@@ -34,6 +34,35 @@ enum Command {
         #[command(subcommand)]
         command: RunCommand,
     },
+    /// Start a run from business documents (.md, .txt, .pdf, .docx, .html).
+    Ingest {
+        #[arg(required = true)]
+        files: Vec<PathBuf>,
+        /// Repository the change is for.
+        #[arg(long, default_value = ".")]
+        repo: PathBuf,
+        /// Branch or ref to build on; defaults to the repository's current branch.
+        #[arg(long)]
+        base: Option<String>,
+        /// Language of the documents: auto, en or bn. Bangla makes the spec bilingual.
+        #[arg(long, default_value = "auto")]
+        lang: String,
+    },
+    /// Review, answer and approve a run's spec.
+    Spec {
+        #[command(subcommand)]
+        command: SpecCommand,
+    },
+    /// Apply `/proofgate ...` commands from a merge request comment.
+    Comment {
+        run: String,
+        /// Forge-authenticated author of the comment.
+        #[arg(long)]
+        author: String,
+        /// The comment text.
+        #[arg(long)]
+        body: String,
+    },
     /// Print a run's event log.
     Events {
         id: String,
@@ -52,6 +81,38 @@ enum Command {
         /// Comma-separated host names; `*.example.com` allows subdomains.
         #[arg(long, value_delimiter = ',', required = true)]
         allow: Vec<String>,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+enum SpecCommand {
+    /// Print SPEC.md, or spec.json with --json.
+    Show {
+        run: String,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Approve and freeze the spec.
+    Approve {
+        run: String,
+        /// Who is approving; defaults to the git user.
+        #[arg(long = "as")]
+        actor: Option<String>,
+        /// Approve despite unanswered questions or contradictions.
+        #[arg(long)]
+        accept_open_items: bool,
+    },
+    /// Answer an open question; the requirement is regenerated.
+    Answer {
+        run: String,
+        requirement: String,
+        /// Question id such as Q2; defaults to the first unanswered one.
+        #[arg(long)]
+        question: Option<String>,
+        #[arg(long = "as")]
+        actor: Option<String>,
+        #[arg(required = true, trailing_var_arg = true)]
+        text: Vec<String>,
     },
 }
 
@@ -97,6 +158,48 @@ async fn main() -> Result<()> {
                 RunCommand::Resume { id } => commands::resume(&ctx, &id, &mut out).await,
                 RunCommand::List { limit } => commands::list(&ctx, limit, &mut out).await,
             }
+        }
+        Command::Ingest {
+            files,
+            repo,
+            base,
+            lang,
+        } => {
+            let ctx = context::Context::load(&cli.config, cli.data_dir.as_deref()).await?;
+            commands::ingest(&ctx, &files, &repo, base, &lang, &mut out).await
+        }
+        Command::Spec { command } => {
+            let ctx = context::Context::load(&cli.config, cli.data_dir.as_deref()).await?;
+            match command {
+                SpecCommand::Show { run, json } => commands::spec_show(&ctx, &run, json, &mut out),
+                SpecCommand::Approve {
+                    run,
+                    actor,
+                    accept_open_items,
+                } => commands::spec_approve(&ctx, &run, actor, accept_open_items, &mut out).await,
+                SpecCommand::Answer {
+                    run,
+                    requirement,
+                    question,
+                    actor,
+                    text,
+                } => {
+                    commands::spec_answer(
+                        &ctx,
+                        &run,
+                        &requirement,
+                        question,
+                        actor,
+                        &text.join(" "),
+                        &mut out,
+                    )
+                    .await
+                }
+            }
+        }
+        Command::Comment { run, author, body } => {
+            let ctx = context::Context::load(&cli.config, cli.data_dir.as_deref()).await?;
+            commands::comment(&ctx, &run, &author, &body, &mut out).await
         }
         Command::Events { id, json, kind } => {
             let ctx = context::Context::load(&cli.config, cli.data_dir.as_deref()).await?;

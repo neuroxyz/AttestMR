@@ -3,7 +3,7 @@ use std::path::Path;
 
 use anyhow::{bail, Context as _, Result};
 use pg_core::config::CONFIG_TEMPLATE;
-use pg_core::{CoreError, Pipeline, Run, RunId, StepRegistry};
+use pg_core::{CoreError, Run, RunId};
 use pg_sandbox::egress::{self, EgressPolicy};
 use time::format_description::well_known::Rfc3339;
 
@@ -81,14 +81,18 @@ fn print_run(run: &Run, out: &mut impl Write) -> Result<()> {
 }
 
 pub async fn resume(ctx: &Context, id: &str, out: &mut impl Write) -> Result<()> {
-    // Step handlers are registered here as later phases add them.
-    let registry = StepRegistry::new();
-    let pipeline = Pipeline::new(
-        ctx.store.clone(),
-        registry,
-        ctx.config.policy.budgets.clone(),
-    );
+    let services = ctx.services().await?;
+    let pipeline = ctx.pipeline(&services);
     match pipeline.resume(parse_id(id)?).await {
+        Ok(run)
+            if matches!(
+                run.status,
+                pg_core::RunStatus::Failed | pg_core::RunStatus::BudgetExceeded
+            ) =>
+        {
+            print_run(&run, out)?;
+            bail!("run {} stopped: {}", run.id, run.status)
+        }
         Ok(run) => print_run(&run, out),
         Err(CoreError::NoHandler(step)) => {
             bail!("this build of proofgate cannot execute the {step} step yet; the run is unchanged and can be resumed later")
@@ -144,5 +148,222 @@ pub async fn sandbox_proxy(listen: &str, allow: Vec<String>) -> Result<()> {
         .await
         .with_context(|| format!("binding {listen}"))?;
     egress::serve(listener, EgressPolicy::registries(allow)).await?;
+    Ok(())
+}
+
+/// Who is acting at the CLI: `--as`, else the git identity, else the OS user.
+fn local_actor(explicit: Option<String>, repo: &Path) -> String {
+    if let Some(a) = explicit.filter(|a| !a.trim().is_empty()) {
+        return a;
+    }
+    for key in ["user.email", "user.name"] {
+        let out = std::process::Command::new("git")
+            .arg("-C")
+            .arg(repo)
+            .args(["config", key])
+            .output();
+        if let Ok(o) = out {
+            let v = String::from_utf8_lossy(&o.stdout).trim().to_owned();
+            if o.status.success() && !v.is_empty() {
+                return v;
+            }
+        }
+    }
+    std::env::var("USER")
+        .or_else(|_| std::env::var("USERNAME"))
+        .unwrap_or_else(|_| "local-user".into())
+}
+
+fn current_branch(repo: &Path) -> Option<String> {
+    let out = std::process::Command::new("git")
+        .arg("-C")
+        .arg(repo)
+        .args(["rev-parse", "--abbrev-ref", "HEAD"])
+        .output()
+        .ok()?;
+    let b = String::from_utf8_lossy(&out.stdout).trim().to_owned();
+    (out.status.success() && !b.is_empty() && b != "HEAD").then_some(b)
+}
+
+fn report_waiting(run: &Run, ctx: &Context, out: &mut impl Write) -> Result<()> {
+    let spec = pg_spec::SpecDir::new(&ctx.data_dir, &run.id.to_string());
+    writeln!(out, "run {} is {}", run.id, run.status)?;
+    if run.status == pg_core::RunStatus::WaitingForHuman {
+        writeln!(out, "spec: {}", spec.markdown_path().display())?;
+        writeln!(out, "review it, then: proofgate spec approve {}", run.id)?;
+    }
+    if let Some(next) = run.next_step() {
+        if run.status == pg_core::RunStatus::Running {
+            writeln!(out, "next step: {} (not available in this build yet; resume later with `proofgate run resume {}`)", next.kind, run.id)?;
+        }
+    }
+    Ok(())
+}
+
+pub async fn ingest(
+    ctx: &Context,
+    files: &[std::path::PathBuf],
+    repo: &Path,
+    base: Option<String>,
+    lang: &str,
+    out: &mut impl Write,
+) -> Result<()> {
+    let lang: pg_ingest::LangOption = lang.parse().map_err(anyhow::Error::msg)?;
+    let repo = repo
+        .canonicalize()
+        .with_context(|| format!("repository {}", repo.display()))?;
+    for f in files {
+        if !f.is_file() {
+            bail!("{} is not a file", f.display());
+        }
+    }
+    let services = ctx.services().await?;
+    let pipeline = ctx.pipeline(&services);
+    let base = base
+        .or_else(|| current_branch(&repo))
+        .unwrap_or_else(|| "main".into());
+    let run = ctx
+        .store
+        .create_run(pg_core::NewRun::new(repo.display().to_string(), base))
+        .await?;
+    let manifest =
+        pg_ingest::store_inputs(&pg_core::RunFiles::new(&ctx.data_dir, run.id), files, lang)?;
+    writeln!(
+        out,
+        "run {} started with {} document(s)",
+        run.id,
+        manifest.documents.len()
+    )?;
+    let run = match pipeline.drive(run.id).await {
+        Ok(r) => r,
+        Err(CoreError::NoHandler(_)) => ctx.store.load_run(run.id).await?,
+        Err(e) => return Err(e.into()),
+    };
+    if run.status == pg_core::RunStatus::Failed {
+        let err = run
+            .steps
+            .iter()
+            .find_map(|s| s.error.clone())
+            .unwrap_or_default();
+        bail!("run {} failed: {err}", run.id);
+    }
+    report_waiting(&run, ctx, out)
+}
+
+pub fn spec_show(ctx: &Context, id: &str, json: bool, out: &mut impl Write) -> Result<()> {
+    let id = parse_id(id)?;
+    let dir = pg_spec::SpecDir::new(&ctx.data_dir, &id.to_string());
+    let path = if json {
+        dir.json_path()
+    } else {
+        dir.markdown_path()
+    };
+    let text = std::fs::read_to_string(&path)
+        .with_context(|| format!("no spec for run {id} at {}", path.display()))?;
+    write!(out, "{text}")?;
+    Ok(())
+}
+
+pub async fn spec_approve(
+    ctx: &Context,
+    id: &str,
+    actor: Option<String>,
+    accept_open_items: bool,
+    out: &mut impl Write,
+) -> Result<()> {
+    let id = parse_id(id)?;
+    let run = ctx.store.load_run(id).await?;
+    let actor = local_actor(actor, Path::new(&run.repo));
+    let services = ctx.services().await?;
+    let pipeline = ctx.pipeline(&services);
+    let run = pg_ingest::approve_spec(
+        &pipeline,
+        &ctx.config,
+        &ctx.data_dir,
+        id,
+        &actor,
+        pg_ingest::Origin::Cli,
+        accept_open_items,
+    )
+    .await?;
+    writeln!(
+        out,
+        "spec approved by {actor}; frozen as {}",
+        run.spec_id.clone().unwrap_or_default()
+    )?;
+    report_waiting(&run, ctx, out)
+}
+
+pub async fn spec_answer(
+    ctx: &Context,
+    id: &str,
+    requirement: &str,
+    question: Option<String>,
+    actor: Option<String>,
+    text: &str,
+    out: &mut impl Write,
+) -> Result<()> {
+    let id = parse_id(id)?;
+    let run = ctx.store.load_run(id).await?;
+    let actor = local_actor(actor, Path::new(&run.repo));
+    let services = ctx.services().await?;
+    let pipeline = ctx.pipeline(&services);
+    let spec = pg_ingest::steps::answer(
+        &pipeline,
+        &services,
+        id,
+        requirement,
+        question.as_deref(),
+        text,
+        &actor,
+        pg_ingest::Origin::Cli,
+    )
+    .await?;
+    let left = spec.unanswered_questions();
+    writeln!(out, "{requirement} updated; {left} open question(s) remain")?;
+    Ok(())
+}
+
+pub async fn comment(
+    ctx: &Context,
+    id: &str,
+    author: &str,
+    body: &str,
+    out: &mut impl Write,
+) -> Result<()> {
+    let id = parse_id(id)?;
+    let commands = pg_spec::parse_comment(body);
+    if commands.is_empty() {
+        writeln!(out, "no /proofgate commands found")?;
+        return Ok(());
+    }
+    let services = ctx.services().await?;
+    let pipeline = ctx.pipeline(&services);
+    for parsed in commands {
+        match parsed {
+            Err(e) => writeln!(out, "ignored: {e}")?,
+            Ok(cmd) => match pg_ingest::apply_command(
+                &pipeline,
+                &services,
+                id,
+                author,
+                pg_ingest::Origin::Forge,
+                &cmd,
+            )
+            .await
+            {
+                Ok(pg_ingest::steps::CommandOutcome::Approved { spec_hash }) => {
+                    writeln!(out, "approved by {author}; spec frozen as {spec_hash}")?
+                }
+                Ok(pg_ingest::steps::CommandOutcome::Answered { requirement }) => {
+                    writeln!(out, "{requirement} updated from {author}'s answer")?
+                }
+                Ok(pg_ingest::steps::CommandOutcome::NotHandledHere) => {
+                    writeln!(out, "{cmd:?} is not available in this build yet")?
+                }
+                Err(e) => writeln!(out, "refused: {e}")?,
+            },
+        }
+    }
     Ok(())
 }

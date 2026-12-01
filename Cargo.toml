@@ -11,7 +11,9 @@ authors = ["ProofGate contributors"]
 
 [workspace.dependencies]
 # Workspace crates. The version is required for publishing.
+pg-analysis = { path = "crates/pg-analysis", version = "0.1.0" }
 pg-core = { path = "crates/pg-core", version = "0.1.0" }
+pg-ingest = { path = "crates/pg-ingest", version = "0.1.0" }
 pg-llm = { path = "crates/pg-llm", version = "0.1.0" }
 pg-sandbox = { path = "crates/pg-sandbox", version = "0.1.0" }
 pg-spec = { path = "crates/pg-spec", version = "0.1.0" }
@@ -23,6 +25,7 @@ async-trait = "0.1"
 clap = { version = "4", features = ["derive", "env"] }
 ego-tree = "0.11"
 hex = "0.4"
+ignore = "0.4"
 jsonschema = { version = "0.64", default-features = false }
 pdf-extract = "0.12"
 pulldown-cmark = { version = "0.13", default-features = false }
@@ -42,6 +45,10 @@ tokio = { version = "1", features = ["full"] }
 toml = "1"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
+tree-sitter = "0.27"
+tree-sitter-python = "0.25"
+tree-sitter-rust = "0.24"
+tree-sitter-typescript = "0.23"
 unicode-normalization = "0.1"
 uuid = { version = "1", features = ["v4", "v7", "serde"] }
 whatlang = "0.18"

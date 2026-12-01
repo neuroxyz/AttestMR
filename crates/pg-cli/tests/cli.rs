@@ -78,21 +78,17 @@ async fn status_and_events_show_the_run() {
 }
 
 #[tokio::test]
-async fn resume_without_handlers_leaves_the_run_resumable() {
+async fn resume_of_a_run_without_documents_fails_cleanly() {
     let dir = tempfile::tempdir().unwrap();
     let id = seeded_run(dir.path()).await.to_string();
     let out = proofgate(dir.path(), &["run", "resume", &id]);
     assert!(!out.status.success());
-    assert!(
-        stderr(&out).contains("cannot execute the ingest step yet"),
-        "{}",
-        stderr(&out)
-    );
+    assert!(stderr(&out).contains("stopped: failed"), "{}", stderr(&out));
     let status = stdout(&proofgate(dir.path(), &["run", "status", &id]));
     assert!(
         status
             .lines()
-            .any(|l| l.starts_with("ingest") && l.contains("pending")),
+            .any(|l| l.starts_with("ingest") && l.contains("failed")),
         "{status}"
     );
 }

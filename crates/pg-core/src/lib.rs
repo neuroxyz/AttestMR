@@ -4,6 +4,7 @@ pub mod config;
 pub mod error;
 pub mod ledger;
 pub mod money;
+pub mod paths;
 pub mod pipeline;
 pub mod redact;
 pub mod run;
@@ -13,6 +14,7 @@ pub use config::{Config, Role};
 pub use error::CoreError;
 pub use ledger::{BudgetExceeded, CostLedger};
 pub use money::Usd;
+pub use paths::RunFiles;
 pub use pipeline::{
     HumanDecision, Pipeline, StepContext, StepError, StepHandler, StepOutcome, StepRegistry,
 };
