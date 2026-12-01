@@ -1,0 +1,5 @@
+[project]
+name = "shop"
+
+[tool.coverage.report]
+fail_under = 50

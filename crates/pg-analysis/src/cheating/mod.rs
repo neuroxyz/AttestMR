@@ -2,6 +2,7 @@
 //! reports ways a change can make tests pass without doing the work.
 
 pub mod model;
+mod rules_config;
 mod rules_hardcode;
 mod rules_tests;
 mod rules_weaken;
@@ -81,6 +82,10 @@ pub fn detect(files: &[FileVersions], opts: &DetectOptions) -> Vec<CheatFinding>
     out.extend(rules_tests::deleted_and_skipped(files));
     out.extend(rules_weaken::weakened(files));
     out.extend(rules_hardcode::special_cased_and_hardcoded(files));
+    out.extend(rules_config::swallowed_and_tampered(
+        files,
+        opts.config_changes_required,
+    ));
     for f in &mut out {
         if let Some(s) = opts.severity.get(&f.kind) {
             f.severity = *s;
