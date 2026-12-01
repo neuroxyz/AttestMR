@@ -8,6 +8,7 @@ edition = "2021"
 rust-version = "1.94"
 license = "MIT OR Apache-2.0"
 authors = ["AttestMR contributors"]
+repository = "https://github.com/neuroxyz/AttestMR"
 
 [workspace.dependencies]
 # Workspace crates. The version is required for publishing.
@@ -83,3 +84,8 @@ expect_used = "deny"
 lto = "thin"
 codegen-units = 1
 strip = true
+
+# The profile that 'dist' will build with
+[profile.dist]
+inherits = "release"
+lto = "thin"

@@ -58,6 +58,13 @@ timeout_secs = 900
 # Hosts reachable during dependency installation. All other steps have no network.
 registries = ["pypi.org", "files.pythonhosted.org", "registry.npmjs.org", "crates.io", "index.crates.io", "static.crates.io"]
 
+# Image that runs the allow-listing proxy for network steps (dependency
+# installation, scanners that fetch rules). Without it those steps are skipped.
+# egress_proxy_image = "ghcr.io/neuroxyz/attestmr:0.1.0"
+
+# Plain language images work. The attestmr-sandbox-* images on GHCR also
+# contain test, coverage, mutation and security tools, so fewer steps need
+# the network: ghcr.io/neuroxyz/attestmr-sandbox-python:0.1.0, -node, -rust.
 [sandbox.images]
 python = "python:3.13-slim"
 typescript = "node:22-slim"

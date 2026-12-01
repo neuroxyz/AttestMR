@@ -6,6 +6,7 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 authors.workspace = true
+repository.workspace = true
 publish = false
 
 [[bin]]
@@ -34,6 +35,9 @@ tracing-subscriber.workspace = true
 
 [dev-dependencies]
 attestmr-testkit.workspace = true
+
+[package.metadata.dist]
+dist = false
 
 [lints]
 workspace = true

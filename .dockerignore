@@ -1,0 +1,8 @@
+target/
+**/node_modules/
+bench/.cache/
+extensions/vscode/dist/
+extensions/vscode/out/
+extensions/vscode/.vscode-test/
+docs/book/
+.git/

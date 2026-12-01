@@ -6,6 +6,7 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 authors.workspace = true
+repository.workspace = true
 
 [features]
 # Tests that call real provider APIs. Also need ATTESTMR_LIVE=1 and the provider's key.

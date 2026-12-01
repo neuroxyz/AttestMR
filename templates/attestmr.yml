@@ -51,26 +51,27 @@ attestmr:
     paths:
       - .attestmr-cache/
   before_script:
-    - apk add --no-cache bash curl git >/dev/null
+    - apk add --no-cache bash curl git xz >/dev/null
     - mkdir -p "$ATTESTMR_DATA_DIR"
     - if [ -d .attestmr-cache ]; then cp -a .attestmr-cache/. "$ATTESTMR_DATA_DIR"/; fi
   script:
     - |
       set -eu
       case "$(uname -m)" in
-        x86_64) target=x86_64-unknown-linux-gnu ;;
-        aarch64) target=aarch64-unknown-linux-gnu ;;
+        # Static (musl) builds: the default image is Alpine.
+        x86_64) target=x86_64-unknown-linux-musl ;;
+        aarch64) target=aarch64-unknown-linux-musl ;;
         *) echo "no AttestMR release for $(uname -m)"; exit 1 ;;
       esac
       if [ "$PG_VERSION" = latest ]; then base="$PG_DOWNLOAD_URL/latest/download"; else base="$PG_DOWNLOAD_URL/download/v${PG_VERSION#v}"; fi
       mkdir -p /tmp/attestmr-bin && cd /tmp/attestmr-bin
-      curl -fsSLO "$base/attestmr-$target.tar.gz"
-      curl -fsSLO "$base/attestmr-$target.tar.gz.sha256"
-      sha256sum -c "attestmr-$target.tar.gz.sha256"
-      tar xzf "attestmr-$target.tar.gz"
+      curl -fsSLO "$base/attestmr-cli-$target.tar.xz"
+      curl -fsSLO "$base/attestmr-cli-$target.tar.xz.sha256"
+      sha256sum -c "attestmr-cli-$target.tar.xz.sha256"
+      tar xJf "attestmr-cli-$target.tar.xz"
       cd "$CI_PROJECT_DIR"
       set -- --config "$PG_CONFIG" ci-event --lang "$PG_LANG"
       if [ -n "$PG_DOCUMENTS" ]; then set -- "$@" --documents "$PG_DOCUMENTS"; fi
-      /tmp/attestmr-bin/attestmr "$@"
+      /tmp/attestmr-bin/attestmr-cli-$target/attestmr "$@"
   after_script:
     - rm -rf .attestmr-cache && cp -a "$ATTESTMR_DATA_DIR" .attestmr-cache || true

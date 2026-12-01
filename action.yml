@@ -54,15 +54,15 @@ runs:
         dir="$RUNNER_TEMP/attestmr-bin"
         mkdir -p "$dir"
         cd "$dir"
-        curl -fsSLO "$base/attestmr-$target.tar.gz"
-        curl -fsSLO "$base/attestmr-$target.tar.gz.sha256"
+        curl -fsSLO "$base/attestmr-cli-$target.tar.xz"
+        curl -fsSLO "$base/attestmr-cli-$target.tar.xz.sha256"
         if command -v sha256sum >/dev/null; then
-          sha256sum -c "attestmr-$target.tar.gz.sha256"
+          sha256sum -c "attestmr-cli-$target.tar.xz.sha256"
         else
-          shasum -a 256 -c "attestmr-$target.tar.gz.sha256"
+          shasum -a 256 -c "attestmr-cli-$target.tar.xz.sha256"
         fi
-        tar xzf "attestmr-$target.tar.gz"
-        echo "$dir" >> "$GITHUB_PATH"
+        tar xJf "attestmr-cli-$target.tar.xz"
+        echo "$dir/attestmr-cli-$target" >> "$GITHUB_PATH"
 
     - name: Run AttestMR
       shell: bash

@@ -1,0 +1,55 @@
+# Publishes library crates and the editor extension for each release.
+# Binaries, installers and checksums come from release.yml (dist).
+name: publish
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  crates:
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      # crates.io trusted publishing: no stored token. Configure the
+      # repository as a trusted publisher for each crate on crates.io first.
+      - id: auth
+        uses: rust-lang/crates-io-auth-action@v1
+      - run: cargo publish --workspace --locked
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
+
+  vscode:
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: write
+      id-token: write
+    defaults:
+      run:
+        working-directory: extensions/vscode
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: extensions/vscode/package-lock.json
+      - run: npm ci
+      - run: npm run check-types && npm run lint && npm test
+      - run: npx @vscode/vsce package --out attestmr.vsix
+      # Marketplace trusted publishing (OIDC); set up the policy on the publisher page.
+      - run: npx @vscode/vsce publish --oidc --packagePath attestmr.vsix
+      - run: npx ovsx publish attestmr.vsix -p "$OVSX_TOKEN"
+        env:
+          OVSX_TOKEN: ${{ secrets.OVSX_TOKEN }}
+      - run: gh release upload "$GITHUB_REF_NAME" attestmr.vsix --clobber
+        env:
+          GH_TOKEN: ${{ github.token }}
