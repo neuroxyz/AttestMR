@@ -293,8 +293,18 @@ impl StepHandler for OpenMrStep {
             .map_err(failed)?;
 
         if !reviewers_requested {
-            let approvers: Vec<String> =
+            let mut approvers: Vec<String> =
                 serde_json::from_value(risk["required_approvers"].clone()).unwrap_or_default();
+            let owners_known = risk["owners"].as_array().is_some_and(|o| !o.is_empty());
+            let route_wants_owners = s.config.policy.routing.iter().any(|r| {
+                Some(r.name.as_str()) == risk["route"].as_str()
+                    && r.approvers.iter().any(|a| a == "codeowners")
+            });
+            if route_wants_owners && !owners_known {
+                approvers.extend(forge_code_owners(forge, &repo, &ctx.run.base_ref, &branch).await);
+                approvers.sort();
+                approvers.dedup();
+            }
             if !approvers.is_empty() {
                 forge
                     .request_reviewers(&mr, &approvers)
@@ -473,4 +483,37 @@ async fn learned_policy(
             .await?;
     }
     Ok(policy)
+}
+
+/// Owners of the changed files from the CODEOWNERS file on the forge, for
+/// checkouts that lack one (shallow CI clones, sparse checkouts). Errors only
+/// mean fewer reviewers are requested, so they are not fatal.
+pub async fn forge_code_owners(
+    forge: &dyn Forge,
+    repo: &Path,
+    base: &str,
+    branch: &str,
+) -> Vec<String> {
+    let mut rules = Vec::new();
+    for path in attestmr_analysis::risk::CODEOWNERS_PATHS {
+        if let Ok(Some(text)) = forge.read_file(path, base).await {
+            rules = attestmr_analysis::risk::parse_codeowners(&text);
+            break;
+        }
+    }
+    if rules.is_empty() {
+        return Vec::new();
+    }
+    let Ok(changed) = attestmr_analysis::diff::changed_lines(repo, base, branch) else {
+        return Vec::new();
+    };
+    let mut owners: Vec<String> = changed
+        .files
+        .keys()
+        .chain(changed.deleted.iter())
+        .flat_map(|f| attestmr_analysis::risk::owners_for(&rules, f))
+        .collect();
+    owners.sort();
+    owners.dedup();
+    owners
 }

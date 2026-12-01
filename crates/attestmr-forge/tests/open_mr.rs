@@ -98,6 +98,8 @@ async fn draft_while_blocked_then_ready_after_the_fix() {
         BTreeMap::new(),
     );
     let forge = Arc::new(FakeForge::new());
+    // The checkout has no CODEOWNERS; the forge does. The high route asks for owners.
+    forge.add_file(".github/CODEOWNERS", "*.py @carol\ndocs/ @docs-team\n");
     let services = Arc::new(OpenMrServices {
         config: Config::default(),
         data_dir: data.path().to_path_buf(),
@@ -168,10 +170,13 @@ async fn draft_while_blocked_then_ready_after_the_fix() {
             ..
         }
     )));
-    assert!(calls.contains(&ForgeCall::Reviewers {
-        mr: 1,
-        users: vec!["@alice".into()]
-    }));
+    assert!(
+        calls.contains(&ForgeCall::Reviewers {
+            mr: 1,
+            users: vec!["@alice".into(), "@carol".into()]
+        }),
+        "code owners of the changed file come from the forge's CODEOWNERS: {calls:?}"
+    );
     assert!(
         !calls
             .iter()

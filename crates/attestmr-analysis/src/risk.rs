@@ -206,28 +206,34 @@ fn is_migration(path: &str) -> bool {
         || path.contains("schema.prisma")
 }
 
+/// Where forges look for CODEOWNERS, in order.
+pub const CODEOWNERS_PATHS: [&str; 4] = [
+    ".github/CODEOWNERS",
+    "CODEOWNERS",
+    "docs/CODEOWNERS",
+    ".gitlab/CODEOWNERS",
+];
+
 /// CODEOWNERS entries: (pattern, owners). The last matching rule wins.
+pub fn parse_codeowners(text: &str) -> Vec<(String, Vec<String>)> {
+    text.lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty() && !l.starts_with('#') && !l.starts_with('['))
+        .filter_map(|l| {
+            let mut parts = l.split_whitespace();
+            let pattern = parts.next()?.to_owned();
+            Some((pattern, parts.map(String::from).collect()))
+        })
+        .collect()
+}
+
+/// CODEOWNERS of a checkout.
 pub fn codeowners(root: &Path) -> Vec<(String, Vec<String>)> {
-    for candidate in [
-        ".github/CODEOWNERS",
-        "CODEOWNERS",
-        "docs/CODEOWNERS",
-        ".gitlab/CODEOWNERS",
-    ] {
-        if let Ok(text) = std::fs::read_to_string(root.join(candidate)) {
-            return text
-                .lines()
-                .map(str::trim)
-                .filter(|l| !l.is_empty() && !l.starts_with('#') && !l.starts_with('['))
-                .filter_map(|l| {
-                    let mut parts = l.split_whitespace();
-                    let pattern = parts.next()?.to_owned();
-                    Some((pattern, parts.map(String::from).collect()))
-                })
-                .collect();
-        }
-    }
-    Vec::new()
+    CODEOWNERS_PATHS
+        .iter()
+        .find_map(|c| std::fs::read_to_string(root.join(c)).ok())
+        .map(|t| parse_codeowners(&t))
+        .unwrap_or_default()
 }
 
 pub fn owners_for(rules: &[(String, Vec<String>)], path: &str) -> Vec<String> {
