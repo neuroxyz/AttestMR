@@ -1,0 +1,228 @@
+//! Running sealed tests against the coder's branch, and the only feedback the
+//! coder ever gets about them.
+
+use std::collections::BTreeMap;
+use std::path::Path;
+
+use pg_core::config::{ProjectConfig, SandboxConfig};
+use pg_sandbox::Sandbox;
+use serde::{Deserialize, Serialize};
+
+use super::author::HiddenError;
+use super::model::{criterion_text, HiddenSuite};
+use super::workspace::{
+    has_cli, has_http, outcomes, run_tests, write_tests, Outcome, RunPlan, HIDDEN_DIR,
+};
+use crate::spec::Spec;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CriterionResult {
+    pub requirement: String,
+    pub criterion: usize,
+    pub text: String,
+    /// All of the criterion's tests passed. False when it has no tests.
+    pub passed: bool,
+    pub tests: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HiddenRun {
+    /// Per-test outcomes. Contains failure messages, so never shown to the coder.
+    pub results: BTreeMap<String, Outcome>,
+    pub criteria: Vec<CriterionResult>,
+    /// Set when the run itself broke (install failed, no report), not the tests.
+    pub infrastructure_error: Option<String>,
+}
+
+impl HiddenRun {
+    pub fn all_passed(&self) -> bool {
+        self.infrastructure_error.is_none()
+            && self
+                .criteria
+                .iter()
+                .filter(|c| c.tests > 0)
+                .all(|c| c.passed)
+    }
+}
+
+/// Clones `branch` of `repo` into a fresh directory, adds the decrypted tests,
+/// runs them in a new sandbox and deletes the copy.
+pub async fn run_against_branch(
+    suite: &HiddenSuite,
+    spec: &Spec,
+    repo: &Path,
+    branch: &str,
+    project: &ProjectConfig,
+    sandbox: &dyn Sandbox,
+    sandbox_config: &SandboxConfig,
+) -> Result<HiddenRun, HiddenError> {
+    let tmp = tempfile::tempdir()?;
+    let work = tmp.path().join("work");
+    let clone = tokio::process::Command::new("git")
+        .args([
+            "-c",
+            "core.hooksPath=/dev/null",
+            "clone",
+            "--quiet",
+            "--no-hardlinks",
+            "--single-branch",
+            "--branch",
+        ])
+        .arg(branch)
+        .arg("--")
+        .arg(repo)
+        .arg(&work)
+        .output()
+        .await?;
+    if !clone.status.success() {
+        return Err(HiddenError::Config(format!(
+            "cannot check out {branch}: {}",
+            String::from_utf8_lossy(&clone.stderr).trim()
+        )));
+    }
+    let tests: Vec<_> = suite.tests.iter().collect();
+    write_tests(&work, suite.language, &tests)?;
+    let plan = RunPlan {
+        install_commands: project.install_commands.clone(),
+        serve_command: has_http(&spec.contract)
+            .then(|| project.serve_command.clone())
+            .flatten(),
+        serve_port: project.serve_port,
+        cli_command: has_cli(&spec.contract)
+            .then(|| project.cli_command.clone())
+            .flatten(),
+    };
+    let result = run_tests(sandbox, sandbox_config, suite.language, &work, &plan).await;
+    // Remove the copy explicitly before anything else can look at the checkout.
+    let _ = std::fs::remove_dir_all(work.join(HIDDEN_DIR));
+    let (out, junit) = result?;
+
+    let results = outcomes(junit.as_deref(), &tests, suite.language);
+    let infrastructure_error = junit.is_none().then(|| {
+        format!(
+            "no test report (exit {:?}{}): {}",
+            out.exit_code,
+            if out.timed_out { ", timed out" } else { "" },
+            out.stderr
+                .lines()
+                .rev()
+                .take(20)
+                .collect::<Vec<_>>()
+                .into_iter()
+                .rev()
+                .collect::<Vec<_>>()
+                .join("\n")
+        )
+    });
+    let mut criteria = Vec::new();
+    for r in &spec.requirements {
+        for (i, c) in r.acceptance_criteria.iter().enumerate() {
+            let keys: Vec<&str> = suite
+                .tests
+                .iter()
+                .filter(|t| t.requirement == r.id && t.criterion == i + 1)
+                .map(|t| t.key.as_str())
+                .collect();
+            let passed = !keys.is_empty()
+                && keys
+                    .iter()
+                    .all(|k| results.get(*k) == Some(&Outcome::Passed));
+            criteria.push(CriterionResult {
+                requirement: r.id.clone(),
+                criterion: i + 1,
+                text: criterion_text(c),
+                passed,
+                tests: keys.len(),
+            });
+        }
+    }
+    Ok(HiddenRun {
+        results,
+        criteria,
+        infrastructure_error,
+    })
+}
+
+/// What the coder may learn: which requirement and criterion fail. Never the
+/// test code, its inputs, assertions or output, so the coder can't overfit.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Feedback {
+    pub requirement: String,
+    pub criterion: String,
+    pub status: String,
+}
+
+pub fn coder_feedback(run: &HiddenRun) -> Vec<Feedback> {
+    run.criteria
+        .iter()
+        .filter(|c| c.tests > 0 && !c.passed)
+        .map(|c| Feedback {
+            requirement: c.requirement.clone(),
+            criterion: c.text.clone(),
+            status: "failing".to_owned(),
+        })
+        .collect()
+}
+
+pub fn render_feedback(items: &[Feedback]) -> String {
+    let mut s = String::from("Acceptance criteria that are not met yet:\n");
+    for f in items {
+        s.push_str(&format!(
+            "- {}: {} — {}\n",
+            f.requirement, f.criterion, f.status
+        ));
+    }
+    s
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn feedback_names_criteria_only() {
+        let run = HiddenRun {
+            results: BTreeMap::from([(
+                "test_req001_c1_x".to_owned(),
+                Outcome::Failed {
+                    message: "assert submit_request(7, '2026-01-01') == 'pending-4471'".into(),
+                },
+            )]),
+            criteria: vec![
+                CriterionResult {
+                    requirement: "REQ-001".into(),
+                    criterion: 1,
+                    text: "Given an employee, when they submit, then a pending request exists"
+                        .into(),
+                    passed: false,
+                    tests: 1,
+                },
+                CriterionResult {
+                    requirement: "REQ-002".into(),
+                    criterion: 1,
+                    text: "untested".into(),
+                    passed: false,
+                    tests: 0,
+                },
+            ],
+            infrastructure_error: None,
+        };
+        let text = render_feedback(&coder_feedback(&run));
+        assert!(text.contains(
+            "REQ-001: Given an employee, when they submit, then a pending request exists — failing"
+        ));
+        for leak in [
+            "pending-4471",
+            "assert",
+            "submit_request(",
+            "test_req001",
+            "2026-01-01",
+        ] {
+            assert!(!text.contains(leak), "feedback leaks {leak:?}: {text}");
+        }
+        assert!(
+            !text.contains("REQ-002"),
+            "criteria without tests are not reported as failing"
+        );
+    }
+}
