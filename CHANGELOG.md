@@ -69,7 +69,11 @@ First release.
   - GitHub (token or GitHub App, including Enterprise Server) and GitLab
     (gitlab.com and self-managed) clients with no merge operation.
   - Draft merge requests with a regenerated report, inline comments, a
-    commit status and approver requests.
+    commit status (a check run with a GitHub App) and approver requests.
+  - Code owners read from the forge's CODEOWNERS when the checkout has
+    none.
+  - Optional follow-up merge requests that add the hidden tests as a
+    permanent acceptance suite after approval.
   - A behaviour summary in English and Bangla.
 - **Server and CI**
   - `attestmr serve` with verified, deduplicated webhooks for both forges,
@@ -77,14 +81,15 @@ First release.
   - A GitHub Action and a GitLab CI component.
   - `attestmr ci-event`.
 - **Learning**
-  - Verdict capture.
+  - Verdict capture from commands, reactions, resolved review threads,
+    later commits and merge, on demand and on a schedule.
   - Precision with Wilson intervals.
   - Muting of low-precision unproven categories (never proven findings).
   - Reviewer preference.
   - Repository conventions that need approval.
   - `attestmr stats` with an HTML report.
 - **VS Code extension**
-  - Runs, spec and report views.
+  - Runs, spec (including SPEC.md) and report views.
   - Inline answers and spec approval.
   - Local proof runs.
   - Diagnostics.
