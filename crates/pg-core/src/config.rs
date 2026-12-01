@@ -38,6 +38,8 @@ pub struct Config {
     #[serde(default)]
     pub workers: WorkersConfig,
     #[serde(default)]
+    pub security: SecurityConfig,
+    #[serde(default)]
     pub forge: Option<ForgeConfig>,
     #[serde(default)]
     pub policy: PolicyConfig,
@@ -373,6 +375,118 @@ impl Default for SandboxConfig {
             tmpfs_mb: default_tmpfs_mb(),
             registries: default_registries(),
             egress_proxy_image: None,
+        }
+    }
+}
+
+/// Scanners, package checks and the security gate.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SecurityConfig {
+    /// Image per scanner. A scanner without an image is not run.
+    #[serde(default = "default_scanner_images")]
+    pub images: BTreeMap<String, String>,
+    /// Semgrep rulesets (registry names or paths inside the repository).
+    #[serde(default = "default_semgrep_configs")]
+    pub semgrep_configs: Vec<String>,
+    /// Hosts each scanner may reach. Scanners not listed run with the network off.
+    #[serde(default = "default_scanner_hosts")]
+    pub hosts: BTreeMap<String, Vec<String>>,
+    /// Module search path for eslint-plugin-security in the eslint image.
+    #[serde(default = "default_node_path")]
+    pub eslint_node_path: String,
+    /// Severities that block the MR; others only warn.
+    #[serde(default = "default_block")]
+    pub block_severities: Vec<String>,
+    /// Findings dropped by rule, with the reason shown in the report.
+    #[serde(default)]
+    pub dismiss: Vec<DismissRule>,
+    /// Licenses new dependencies may use (SPDX ids).
+    #[serde(default = "default_license_allow")]
+    pub license_allow: Vec<String>,
+    /// Packages younger than this are flagged.
+    #[serde(default = "default_min_age_days")]
+    pub min_package_age_days: u32,
+    /// Base URLs of the package registries; overridable for mirrors and tests.
+    #[serde(default)]
+    pub registry_urls: BTreeMap<String, String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DismissRule {
+    #[serde(default)]
+    pub tool: Option<String>,
+    #[serde(default)]
+    pub rule: Option<String>,
+    /// Glob of paths the rule applies to.
+    #[serde(default)]
+    pub path: Option<String>,
+    pub reason: String,
+}
+
+fn default_scanner_images() -> BTreeMap<String, String> {
+    BTreeMap::from([
+        ("semgrep".to_owned(), "semgrep/semgrep:latest".to_owned()),
+        (
+            "gitleaks".to_owned(),
+            "zricethezav/gitleaks:latest".to_owned(),
+        ),
+        (
+            "osv-scanner".to_owned(),
+            "ghcr.io/google/osv-scanner:latest".to_owned(),
+        ),
+    ])
+}
+fn default_semgrep_configs() -> Vec<String> {
+    vec!["p/default".to_owned()]
+}
+fn default_scanner_hosts() -> BTreeMap<String, Vec<String>> {
+    BTreeMap::from([
+        ("semgrep".to_owned(), vec!["semgrep.dev".to_owned()]),
+        ("osv-scanner".to_owned(), vec!["api.osv.dev".to_owned()]),
+        ("cargo-audit".to_owned(), vec!["github.com".to_owned()]),
+    ])
+}
+fn default_node_path() -> String {
+    "/usr/local/lib/node_modules".to_owned()
+}
+fn default_block() -> Vec<String> {
+    vec!["critical".to_owned(), "high".to_owned()]
+}
+fn default_license_allow() -> Vec<String> {
+    [
+        "MIT",
+        "Apache-2.0",
+        "BSD-2-Clause",
+        "BSD-3-Clause",
+        "ISC",
+        "0BSD",
+        "Unlicense",
+        "Zlib",
+        "MPL-2.0",
+        "Python-2.0",
+        "PSF-2.0",
+    ]
+    .map(str::to_owned)
+    .to_vec()
+}
+fn default_min_age_days() -> u32 {
+    30
+}
+
+impl Default for SecurityConfig {
+    fn default() -> Self {
+        Self {
+            images: default_scanner_images(),
+            semgrep_configs: default_semgrep_configs(),
+            hosts: default_scanner_hosts(),
+            eslint_node_path: default_node_path(),
+            block_severities: default_block(),
+            dismiss: Vec::new(),
+            license_allow: default_license_allow(),
+            min_package_age_days: default_min_age_days(),
+            registry_urls: BTreeMap::new(),
         }
     }
 }

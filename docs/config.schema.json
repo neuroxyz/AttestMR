@@ -236,6 +236,40 @@
         }
       ]
     },
+    "DismissRule": {
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "default": null,
+          "description": "Glob of paths the rule applies to.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "reason": {
+          "type": "string"
+        },
+        "rule": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "tool": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "reason"
+      ],
+      "type": "object"
+    },
     "FindingSeverity": {
       "enum": [
         "low",
@@ -874,6 +908,115 @@
       },
       "type": "object"
     },
+    "SecurityConfig": {
+      "additionalProperties": false,
+      "description": "Scanners, package checks and the security gate.",
+      "properties": {
+        "block_severities": {
+          "default": [
+            "critical",
+            "high"
+          ],
+          "description": "Severities that block the MR; others only warn.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "dismiss": {
+          "default": [],
+          "description": "Findings dropped by rule, with the reason shown in the report.",
+          "items": {
+            "$ref": "#/$defs/DismissRule"
+          },
+          "type": "array"
+        },
+        "eslint_node_path": {
+          "default": "/usr/local/lib/node_modules",
+          "description": "Module search path for eslint-plugin-security in the eslint image.",
+          "type": "string"
+        },
+        "hosts": {
+          "additionalProperties": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "default": {
+            "cargo-audit": [
+              "github.com"
+            ],
+            "osv-scanner": [
+              "api.osv.dev"
+            ],
+            "semgrep": [
+              "semgrep.dev"
+            ]
+          },
+          "description": "Hosts each scanner may reach. Scanners not listed run with the network off.",
+          "type": "object"
+        },
+        "images": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {
+            "gitleaks": "zricethezav/gitleaks:latest",
+            "osv-scanner": "ghcr.io/google/osv-scanner:latest",
+            "semgrep": "semgrep/semgrep:latest"
+          },
+          "description": "Image per scanner. A scanner without an image is not run.",
+          "type": "object"
+        },
+        "license_allow": {
+          "default": [
+            "MIT",
+            "Apache-2.0",
+            "BSD-2-Clause",
+            "BSD-3-Clause",
+            "ISC",
+            "0BSD",
+            "Unlicense",
+            "Zlib",
+            "MPL-2.0",
+            "Python-2.0",
+            "PSF-2.0"
+          ],
+          "description": "Licenses new dependencies may use (SPDX ids).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "min_package_age_days": {
+          "default": 30,
+          "description": "Packages younger than this are flagged.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "registry_urls": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {},
+          "description": "Base URLs of the package registries; overridable for mirrors and tests.",
+          "type": "object"
+        },
+        "semgrep_configs": {
+          "default": [
+            "p/default"
+          ],
+          "description": "Semgrep rulesets (registry names or paths inside the repository).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
     "StorageConfig": {
       "additionalProperties": false,
       "properties": {
@@ -1082,6 +1225,51 @@
         "runtime": "auto",
         "timeout_secs": 900,
         "tmpfs_mb": 1024
+      }
+    },
+    "security": {
+      "$ref": "#/$defs/SecurityConfig",
+      "default": {
+        "block_severities": [
+          "critical",
+          "high"
+        ],
+        "dismiss": [],
+        "eslint_node_path": "/usr/local/lib/node_modules",
+        "hosts": {
+          "cargo-audit": [
+            "github.com"
+          ],
+          "osv-scanner": [
+            "api.osv.dev"
+          ],
+          "semgrep": [
+            "semgrep.dev"
+          ]
+        },
+        "images": {
+          "gitleaks": "zricethezav/gitleaks:latest",
+          "osv-scanner": "ghcr.io/google/osv-scanner:latest",
+          "semgrep": "semgrep/semgrep:latest"
+        },
+        "license_allow": [
+          "MIT",
+          "Apache-2.0",
+          "BSD-2-Clause",
+          "BSD-3-Clause",
+          "ISC",
+          "0BSD",
+          "Unlicense",
+          "Zlib",
+          "MPL-2.0",
+          "Python-2.0",
+          "PSF-2.0"
+        ],
+        "min_package_age_days": 30,
+        "registry_urls": {},
+        "semgrep_configs": [
+          "p/default"
+        ]
       }
     },
     "storage": {

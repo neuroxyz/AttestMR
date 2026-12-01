@@ -1,0 +1,3 @@
+{"results":[{"source":{"path":"/work/requirements.txt","type":"lockfile"},"packages":[
+ {"package":{"name":"jinja2","version":"3.1.2","ecosystem":"PyPI"},"vulnerabilities":[{"id":"GHSA-h5c8-rqwp-cp95","aliases":["CVE-2024-22195"]}],"groups":[{"ids":["GHSA-h5c8-rqwp-cp95"]}]},
+ {"package":{"name":"requests","version":"2.19.0","ecosystem":"PyPI"},"vulnerabilities":[{"id":"PYSEC-2018-28","aliases":["CVE-2018-18074"]}],"groups":[{"ids":["PYSEC-2018-28"]}]}]}]}

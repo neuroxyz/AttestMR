@@ -152,6 +152,10 @@ pub fn run_args(
         }),
         "--workdir".into(),
         WORKDIR.into(),
+        // The command given is the whole command: images whose entrypoint is a
+        // tool (gitleaks, osv-scanner) would otherwise receive it as arguments.
+        "--entrypoint".into(),
+        String::new(),
     ];
     if rt.rootless_podman {
         args.push("--userns=keep-id".into());
@@ -212,7 +216,7 @@ mod tests {
             "run --rm --name pg-sbx-1 --init --network none --cpus 1.5 --memory 2048m --memory-swap 2048m \
              --pids-limit 256 --read-only --tmpfs /tmp:rw,nosuid,nodev,size=512m --user 1000:1000 \
              --cap-drop ALL --security-opt no-new-privileges --env-file /tmp/env \
-             --mount type=bind,source=/home/u/wt,target=/work --workdir /work \
+             --mount type=bind,source=/home/u/wt,target=/work --workdir /work --entrypoint  \
              --mount type=bind,source=/data/fixtures,target=/fixtures,readonly python:3.13-slim pytest -q"
         );
     }

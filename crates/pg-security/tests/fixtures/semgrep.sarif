@@ -1,0 +1,6 @@
+{"version":"2.1.0","runs":[{"tool":{"driver":{"name":"Semgrep OSS","semanticVersion":"1.150.0","rules":[
+ {"id":"python.lang.security.audit.subprocess-shell-true","helpUri":"https://semgrep.dev/r/python.lang.security.audit.subprocess-shell-true","defaultConfiguration":{"level":"error"},"properties":{"security-severity":"7.5","tags":["CWE-78: OS Command Injection","security"]}},
+ {"id":"python.lang.best-practice.open-never-closed","defaultConfiguration":{"level":"note"},"properties":{"tags":["best-practice"]}}]}},
+ "results":[
+  {"ruleId":"python.lang.security.audit.subprocess-shell-true","ruleIndex":0,"message":{"text":"Found 'subprocess' function with shell=True."},"locations":[{"physicalLocation":{"artifactLocation":{"uri":"src/export.py"},"region":{"startLine":14}}}],"fingerprints":{"matchBasedId/v1":"abc"}},
+  {"ruleId":"python.lang.best-practice.open-never-closed","ruleIndex":1,"message":{"text":"file object opened without close"},"locations":[{"physicalLocation":{"artifactLocation":{"uri":"src/export.py"},"region":{"startLine":20}}}]}]}]}

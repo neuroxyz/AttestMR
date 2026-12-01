@@ -1,0 +1,2 @@
+{"errors":[],"generated_at":"2026-12-01T10:00:00Z","metrics":{"_totals":{"loc":40}},"results":[
+ {"code":"5 os.system(cmd)\n","filename":"src/export.py","issue_confidence":"HIGH","issue_cwe":{"id":78,"link":"https://cwe.mitre.org/data/definitions/78.html"},"issue_severity":"HIGH","issue_text":"Starting a process with a shell, possible injection detected.","line_number":5,"line_range":[5],"more_info":"https://bandit.readthedocs.io/en/latest/plugins/b605_start_process_with_a_shell.html","test_id":"B605","test_name":"start_process_with_a_shell"}]}

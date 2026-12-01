@@ -1,0 +1,3 @@
+{"version":"2.1.0","runs":[{"tool":{"driver":{"name":"gitleaks","semanticVersion":"v8.30.0","rules":[{"id":"github-pat","name":"GitHub Personal Access Token","shortDescription":{"text":"GitHub Personal Access Token"}}]}},
+ "results":[{"ruleId":"github-pat","message":{"text":"github-pat has detected secret for file src/settings.py at commit 9f2c."},"locations":[{"physicalLocation":{"artifactLocation":{"uri":"src/settings.py"},"region":{"startLine":3,"snippet":{"text":"TOKEN = \"ghp_abcdefghijklmnopqrstuvwxyz0123456789\""}}}}],
+ "partialFingerprints":{"commitSha":"9f2c","email":"dev@example.com","author":"dev","date":"2026-11-30T10:00:00Z","commitMessage":"add settings ghp_abcdefghijklmnopqrstuvwxyz0123456789"}}]}]}

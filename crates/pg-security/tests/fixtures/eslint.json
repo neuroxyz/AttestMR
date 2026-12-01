@@ -1,0 +1,4 @@
+[{"filePath":"/work/src/files.ts","messages":[
+ {"ruleId":"security/detect-non-literal-fs-filename","severity":1,"message":"Found readFileSync from package \"fs\" with non literal argument at index 0","line":7,"column":10},
+ {"ruleId":"no-unused-vars","severity":2,"message":"x is unused","line":2,"column":7},
+ {"ruleId":"security/detect-eval-with-expression","severity":2,"message":"eval with argument of type Identifier","line":12,"column":3}],"errorCount":2,"warningCount":1}]
