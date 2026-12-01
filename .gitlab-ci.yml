@@ -1,0 +1,83 @@
+stages: [check, test, build]
+
+variables:
+  CARGO_HOME: $CI_PROJECT_DIR/.cargo-home
+  CARGO_TERM_COLOR: always
+  RUSTFLAGS: -D warnings
+
+workflow:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+    - if: $CI_COMMIT_TAG
+
+.rust-linux:
+  image: rust:latest
+  cache:
+    key:
+      files: [Cargo.lock]
+    paths: [.cargo-home/registry, target/]
+
+fmt:
+  extends: .rust-linux
+  stage: check
+  script:
+    - rustup component add rustfmt
+    - cargo fmt --all -- --check
+
+clippy:linux:
+  extends: .rust-linux
+  stage: check
+  script:
+    - rustup component add clippy
+    - cargo clippy --workspace --all-targets --locked -- -D warnings
+
+deny:
+  stage: check
+  image: rust:latest
+  parallel:
+    matrix:
+      # Advisories change daily; keeping them separate stops a new advisory from hiding license results.
+      - CHECKS: [advisories, "licenses bans sources"]
+  script:
+    - cargo install cargo-deny --locked
+    - cargo deny check $CHECKS
+
+test:linux:
+  extends: .rust-linux
+  stage: test
+  script:
+    - cargo test --workspace --locked
+
+# GitLab-hosted macOS runners are only available on Premium and Ultimate plans;
+# self-hosted installs can point the tag at their own macOS runner.
+.rust-macos:
+  tags: [saas-macos-medium-m1]
+  image: macos-15-xcode-16
+  before_script:
+    - curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal -c clippy
+    - source "$HOME/.cargo/env"
+
+clippy:macos:
+  extends: .rust-macos
+  stage: check
+  script:
+    - cargo clippy --workspace --all-targets --locked -- -D warnings
+
+test:macos:
+  extends: .rust-macos
+  stage: test
+  script:
+    - cargo test --workspace --locked
+
+release-build:
+  extends: .rust-linux
+  stage: build
+  needs: [fmt, clippy:linux, test:linux]
+  script:
+    - cargo build --release --locked -p pg-cli
+    - ./target/release/proofgate --version
+  artifacts:
+    name: proofgate-linux-x86_64
+    paths: [target/release/proofgate]
+    expire_in: 1 week

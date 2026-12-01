@@ -1,0 +1,31 @@
+[package]
+name = "pg-core"
+description = "Run model, configuration, pipeline state machine and event log"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[dependencies]
+schemars.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sqlx.workspace = true
+thiserror.workspace = true
+time.workspace = true
+tokio.workspace = true
+toml.workspace = true
+tracing.workspace = true
+uuid.workspace = true
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+
+# Dependencies are declared ahead of the code that uses them; drop this once the crate has content.
+[lints.cargo]
+unused_dependencies = "allow"

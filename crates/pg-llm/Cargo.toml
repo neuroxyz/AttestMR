@@ -1,0 +1,22 @@
+[package]
+name = "pg-llm"
+description = "LLM provider trait, provider implementations and cost tracking"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[dependencies]
+reqwest.workspace = true
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+
+# Dependencies are declared ahead of the code that uses them; drop this once the crate has content.
+[lints.cargo]
+unused_dependencies = "allow"
