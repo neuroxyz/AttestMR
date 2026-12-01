@@ -46,6 +46,8 @@ pub struct SymbolGraph {
     pub callers: BTreeMap<String, BTreeSet<String>>,
     /// symbol -> file of its definition
     pub defined_in: BTreeMap<String, String>,
+    /// Names defined in several files (`new`, `run`): calls can't be attributed by name.
+    pub ambiguous: BTreeSet<String>,
 }
 
 fn is_test_path(p: &str) -> bool {
@@ -86,15 +88,29 @@ impl SymbolGraph {
         }
         let mut g = SymbolGraph::default();
         let mut spans: Vec<(String, String, u32, u32)> = Vec::new();
+        let mut files_per_name: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
         for (rel, lang, src) in &files {
             for (name, start, end) in definitions(*lang, src) {
                 g.defined_in
                     .entry(name.clone())
                     .or_insert_with(|| rel.clone());
+                files_per_name
+                    .entry(name.clone())
+                    .or_default()
+                    .insert(rel.clone());
                 spans.push((rel.clone(), name, start, end));
             }
         }
-        let names: BTreeSet<&String> = g.defined_in.keys().collect();
+        g.ambiguous = files_per_name
+            .into_iter()
+            .filter(|(_, f)| f.len() > 2)
+            .map(|(n, _)| n)
+            .collect();
+        let names: BTreeSet<&String> = g
+            .defined_in
+            .keys()
+            .filter(|n| !g.ambiguous.contains(*n))
+            .collect();
         for (rel, _, src) in &files {
             for (i, line) in src.lines().enumerate() {
                 let ln = i as u32 + 1;
@@ -137,9 +153,19 @@ impl SymbolGraph {
 
     /// (direct callers, all transitive callers) of `symbol`.
     pub fn reach(&self, symbol: &str) -> (usize, usize) {
-        let direct = self.callers.get(symbol).map_or(0, BTreeSet::len);
-        let mut seen = BTreeSet::new();
-        let mut queue: VecDeque<&str> = VecDeque::from([symbol]);
+        let (direct, all) = self.reach_all(&[symbol.to_owned()]);
+        (direct, all)
+    }
+
+    /// Direct and transitive callers of any of `symbols`, each caller counted once.
+    pub fn reach_all(&self, symbols: &[String]) -> (usize, usize) {
+        let direct: BTreeSet<&String> = symbols
+            .iter()
+            .flat_map(|s| self.callers.get(s).into_iter().flatten())
+            .filter(|c| !symbols.contains(c))
+            .collect();
+        let mut seen: BTreeSet<&str> = BTreeSet::new();
+        let mut queue: VecDeque<&str> = symbols.iter().map(String::as_str).collect();
         while let Some(s) = queue.pop_front() {
             for c in self.callers.get(s).into_iter().flatten() {
                 if seen.insert(c.as_str()) {
@@ -147,7 +173,10 @@ impl SymbolGraph {
                 }
             }
         }
-        (direct, seen.len())
+        for s in symbols {
+            seen.remove(s.as_str());
+        }
+        (direct.len(), seen.len())
     }
 }
 
@@ -307,10 +336,7 @@ pub fn score(input: &RiskInput) -> RiskReport {
     }
     changed_symbols.sort();
     changed_symbols.dedup();
-    let (direct, transitive): (usize, usize) = changed_symbols
-        .iter()
-        .map(|s| graph.reach(s))
-        .fold((0, 0), |a, b| (a.0 + b.0, a.1 + b.1));
+    let (direct, transitive) = graph.reach_all(&changed_symbols);
     let blast = scaled(transitive as f64, 30.0, 20) + if routes > 0 { 5 } else { 0 };
     factors.push(Factor {
         name: "blast_radius".into(),
