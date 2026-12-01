@@ -528,6 +528,30 @@ pub struct PolicyConfig {
     pub hidden_tests: HiddenTestPolicy,
     #[serde(default)]
     pub quality: QualityPolicy,
+    #[serde(default)]
+    pub cheating: CheatingPolicy,
+}
+
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, JsonSchema,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum FindingSeverity {
+    Low,
+    Medium,
+    #[default]
+    High,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CheatingPolicy {
+    /// Severity per finding kind, e.g. `{ ERROR_SWALLOWED = "high" }`.
+    #[serde(default)]
+    pub severity: BTreeMap<String, FindingSeverity>,
+    /// Findings at or above this severity keep the MR from being marked ready.
+    #[serde(default)]
+    pub block_at: FindingSeverity,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]

@@ -182,6 +182,25 @@
       },
       "type": "object"
     },
+    "CheatingPolicy": {
+      "additionalProperties": false,
+      "properties": {
+        "block_at": {
+          "$ref": "#/$defs/FindingSeverity",
+          "default": "high",
+          "description": "Findings at or above this severity keep the MR from being marked ready."
+        },
+        "severity": {
+          "additionalProperties": {
+            "$ref": "#/$defs/FindingSeverity"
+          },
+          "default": {},
+          "description": "Severity per finding kind, e.g. `{ ERROR_SWALLOWED = \"high\" }`.",
+          "type": "object"
+        }
+      },
+      "type": "object"
+    },
     "ContainerRuntime": {
       "oneOf": [
         {
@@ -216,6 +235,14 @@
           "type": "string"
         }
       ]
+    },
+    "FindingSeverity": {
+      "enum": [
+        "low",
+        "medium",
+        "high"
+      ],
+      "type": "string"
     },
     "ForgeConfig": {
       "additionalProperties": false,
@@ -420,6 +447,13 @@
           "default": {
             "max_usd_per_run": null,
             "max_usd_per_step": {}
+          }
+        },
+        "cheating": {
+          "$ref": "#/$defs/CheatingPolicy",
+          "default": {
+            "block_at": "high",
+            "severity": {}
           }
         },
         "hidden_tests": {
@@ -929,6 +963,10 @@
         "budgets": {
           "max_usd_per_run": null,
           "max_usd_per_step": {}
+        },
+        "cheating": {
+          "block_at": "high",
+          "severity": {}
         },
         "hidden_tests": {
           "allow_same_model": false,
