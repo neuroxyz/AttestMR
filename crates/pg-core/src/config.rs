@@ -36,6 +36,8 @@ pub struct Config {
     #[serde(default)]
     pub ingest: IngestConfig,
     #[serde(default)]
+    pub workers: WorkersConfig,
+    #[serde(default)]
     pub forge: Option<ForgeConfig>,
     #[serde(default)]
     pub policy: PolicyConfig,
@@ -353,6 +355,95 @@ impl Default for SandboxConfig {
     }
 }
 
+/// Coding agents ProofGate drives. ProofGate has no coding agent of its own.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct WorkersConfig {
+    /// Name of the agent in `agents` used for coding.
+    #[serde(default)]
+    pub default: Option<String>,
+    #[serde(default)]
+    pub agents: BTreeMap<String, AgentConfig>,
+    /// Identity for commits made on the work branch.
+    #[serde(default = "default_bot_name")]
+    pub bot_name: String,
+    #[serde(default = "default_bot_email")]
+    pub bot_email: String,
+    /// Keep worktrees after the run for inspection.
+    #[serde(default)]
+    pub keep_worktrees: bool,
+    /// Binary files larger than this are rejected.
+    #[serde(default = "default_max_binary_kb")]
+    pub max_binary_kb: u64,
+}
+
+fn default_bot_name() -> String {
+    "ProofGate".to_owned()
+}
+fn default_bot_email() -> String {
+    "proofgate@localhost".to_owned()
+}
+fn default_max_binary_kb() -> u64 {
+    256
+}
+
+impl Default for WorkersConfig {
+    fn default() -> Self {
+        Self {
+            default: None,
+            agents: BTreeMap::new(),
+            bot_name: default_bot_name(),
+            bot_email: default_bot_email(),
+            keep_worktrees: false,
+            max_binary_kb: default_max_binary_kb(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum AgentKind {
+    ClaudeCode,
+    Codex,
+    Opencode,
+    /// Any CLI, configured as a command template.
+    Command,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AgentConfig {
+    pub kind: AgentKind,
+    /// Container image with the agent CLI installed.
+    pub image: String,
+    /// Model id passed to the agent; also used to keep the hidden-test author independent.
+    #[serde(default)]
+    pub model: Option<String>,
+    /// Environment variable with the agent's API key; passed into the sandbox for this step only.
+    #[serde(default)]
+    pub api_key_env: Option<String>,
+    /// Hosts the agent may reach (its model API). Package registries are added from [sandbox].
+    #[serde(default)]
+    pub endpoints: Vec<String>,
+    #[serde(default = "default_agent_timeout")]
+    pub timeout_secs: u64,
+    #[serde(default)]
+    pub max_turns: Option<u32>,
+    /// Spend cap passed to agents that support one.
+    #[serde(default)]
+    pub max_budget_usd: Option<f64>,
+    /// For `command`: argv template. Placeholders: {task_file}, {workdir}, {model}.
+    #[serde(default)]
+    pub command: Vec<String>,
+    /// Codex only: value for `--sandbox`.
+    #[serde(default)]
+    pub codex_sandbox: Option<String>,
+}
+
+fn default_agent_timeout() -> u64 {
+    3600
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct IngestConfig {
@@ -557,6 +648,20 @@ impl Config {
                         "role {role} is assigned to both providers {other} and {name}"
                     )));
                 }
+            }
+        }
+        if let Some(d) = &self.workers.default {
+            if !self.workers.agents.contains_key(d) {
+                return Err(CoreError::Config(format!(
+                    "workers.default names unknown agent {d:?}"
+                )));
+            }
+        }
+        for (name, a) in &self.workers.agents {
+            if a.kind == AgentKind::Command && a.command.is_empty() {
+                return Err(CoreError::Config(format!(
+                    "workers.agents.{name}: kind \"command\" needs a command template"
+                )));
             }
         }
         if self.policy.risk.medium >= self.policy.risk.high || self.policy.risk.high > 100 {

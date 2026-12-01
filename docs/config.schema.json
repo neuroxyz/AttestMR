@@ -1,5 +1,103 @@
 {
   "$defs": {
+    "AgentConfig": {
+      "additionalProperties": false,
+      "properties": {
+        "api_key_env": {
+          "default": null,
+          "description": "Environment variable with the agent's API key; passed into the sandbox for this step only.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "codex_sandbox": {
+          "default": null,
+          "description": "Codex only: value for `--sandbox`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "command": {
+          "default": [],
+          "description": "For `command`: argv template. Placeholders: {task_file}, {workdir}, {model}.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "endpoints": {
+          "default": [],
+          "description": "Hosts the agent may reach (its model API). Package registries are added from [sandbox].",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "image": {
+          "description": "Container image with the agent CLI installed.",
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/AgentKind"
+        },
+        "max_budget_usd": {
+          "default": null,
+          "description": "Spend cap passed to agents that support one.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "max_turns": {
+          "default": null,
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "model": {
+          "default": null,
+          "description": "Model id passed to the agent; also used to keep the hidden-test author independent.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "timeout_secs": {
+          "default": 3600,
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "kind",
+        "image"
+      ],
+      "type": "object"
+    },
+    "AgentKind": {
+      "oneOf": [
+        {
+          "enum": [
+            "claude_code",
+            "codex",
+            "opencode"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "command",
+          "description": "Any CLI, configured as a command template.",
+          "type": "string"
+        }
+      ]
+    },
     "AnthropicOptions": {
       "additionalProperties": false,
       "properties": {
@@ -678,6 +776,49 @@
       "description": "Amount in US dollars",
       "minimum": 0,
       "type": "number"
+    },
+    "WorkersConfig": {
+      "additionalProperties": false,
+      "description": "Coding agents ProofGate drives. ProofGate has no coding agent of its own.",
+      "properties": {
+        "agents": {
+          "additionalProperties": {
+            "$ref": "#/$defs/AgentConfig"
+          },
+          "default": {},
+          "type": "object"
+        },
+        "bot_email": {
+          "default": "proofgate@localhost",
+          "type": "string"
+        },
+        "bot_name": {
+          "default": "ProofGate",
+          "description": "Identity for commits made on the work branch.",
+          "type": "string"
+        },
+        "default": {
+          "default": null,
+          "description": "Name of the agent in `agents` used for coding.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "keep_worktrees": {
+          "default": false,
+          "description": "Keep worktrees after the run for inspection.",
+          "type": "boolean"
+        },
+        "max_binary_kb": {
+          "default": 256,
+          "description": "Binary files larger than this are rejected.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "type": "object"
     }
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -793,6 +934,17 @@
       "default": {
         "data_dir": null,
         "database_url": null
+      }
+    },
+    "workers": {
+      "$ref": "#/$defs/WorkersConfig",
+      "default": {
+        "agents": {},
+        "bot_email": "proofgate@localhost",
+        "bot_name": "ProofGate",
+        "default": null,
+        "keep_worktrees": false,
+        "max_binary_kb": 256
       }
     }
   },

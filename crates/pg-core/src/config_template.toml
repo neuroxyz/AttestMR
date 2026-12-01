@@ -70,6 +70,33 @@ rust = "rust:1-slim"
 # pdf_image = "your-registry/poppler:latest"
 max_document_mb = 20
 
+# Coding agents run headless inside the sandbox; ProofGate drives them, it has
+# no agent of its own. The image must contain the agent CLI.
+[workers]
+default = "claude"
+bot_name = "ProofGate"
+bot_email = "proofgate@localhost"
+
+[workers.agents.claude]
+kind = "claude_code"
+image = "your-registry/claude-code:latest"
+model = "claude-opus-5-5"
+api_key_env = "ANTHROPIC_API_KEY"
+endpoints = ["api.anthropic.com"]
+max_turns = 80
+
+# [workers.agents.codex]
+# kind = "codex"
+# image = "your-registry/codex:latest"
+# model = "set-a-model-id"
+# api_key_env = "CODEX_API_KEY"
+# endpoints = ["api.openai.com"]
+
+# [workers.agents.custom]
+# kind = "command"
+# image = "your-registry/agent:latest"
+# command = ["my-agent", "--task", "{task_file}", "--model", "{model}"]
+
 # [forge]
 # kind = "gitlab"            # or "github"
 # project = "group/project"
