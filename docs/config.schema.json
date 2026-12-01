@@ -139,6 +139,34 @@
       ],
       "type": "string"
     },
+    "HiddenTestPolicy": {
+      "additionalProperties": false,
+      "properties": {
+        "allow_same_model": {
+          "default": false,
+          "description": "Allow the test author to be the same model as the coder. Weakens the exam:\na model tends to share blind spots with itself.",
+          "type": "boolean"
+        },
+        "max_retries": {
+          "default": 2,
+          "description": "Coder attempts after the first when hidden tests fail.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "publish_after_approval": {
+          "default": false,
+          "description": "After a human approves the MR, propose a follow-up commit adding the hidden\ntests to the repository as a permanent acceptance suite.",
+          "type": "boolean"
+        },
+        "seal_key_env": {
+          "default": "PROOFGATE_SEAL_KEY",
+          "description": "Environment variable holding the age identity that seals hidden tests.",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
     "IngestConfig": {
       "additionalProperties": false,
       "properties": {
@@ -277,6 +305,15 @@
             "max_usd_per_step": {}
           }
         },
+        "hidden_tests": {
+          "$ref": "#/$defs/HiddenTestPolicy",
+          "default": {
+            "allow_same_model": false,
+            "max_retries": 2,
+            "publish_after_approval": false,
+            "seal_key_env": "PROOFGATE_SEAL_KEY"
+          }
+        },
         "required_approvers": {
           "default": [],
           "description": "Users or groups always requested as MR approvers.",
@@ -313,6 +350,22 @@
           },
           "type": "array"
         },
+        "cli_command": {
+          "default": null,
+          "description": "How to invoke the project's CLI, for contracts with CLI commands (e.g. \"python -m orders.cli\").",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "install_commands": {
+          "default": [],
+          "description": "Dependency installation, run with network access to `[sandbox] registries` only.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "languages": {
           "default": [],
           "items": {
@@ -326,6 +379,21 @@
             "type": "string"
           },
           "type": "array"
+        },
+        "serve_command": {
+          "default": null,
+          "description": "Starts the service for contracts with HTTP endpoints; must listen on `serve_port`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "serve_port": {
+          "default": 8000,
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
         },
         "team_language": {
           "$ref": "#/$defs/TeamLanguage",
@@ -649,6 +717,12 @@
           "max_usd_per_run": null,
           "max_usd_per_step": {}
         },
+        "hidden_tests": {
+          "allow_same_model": false,
+          "max_retries": 2,
+          "publish_after_approval": false,
+          "seal_key_env": "PROOFGATE_SEAL_KEY"
+        },
         "required_approvers": [],
         "risk": {
           "high": 70,
@@ -669,8 +743,12 @@
       "$ref": "#/$defs/ProjectConfig",
       "default": {
         "build_commands": [],
+        "cli_command": null,
+        "install_commands": [],
         "languages": [],
         "lint_commands": [],
+        "serve_command": null,
+        "serve_port": 8000,
         "team_language": "en",
         "test_commands": []
       }

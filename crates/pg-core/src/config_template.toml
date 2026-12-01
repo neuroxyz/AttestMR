@@ -8,6 +8,12 @@ languages = ["python"]
 test_commands = ["pytest -q"]
 build_commands = []
 lint_commands = []
+# Run with network access to [sandbox] registries only.
+install_commands = ["pip install --target /work/.pg-deps -r requirements.txt"]
+# For contracts with CLI commands or HTTP endpoints:
+# cli_command = "python -m orders.cli"
+# serve_command = "python -m orders.app"
+# serve_port = 8000
 # Language for specs and summaries: "en" or "bn" (Bangla specs are bilingual).
 team_language = "en"
 
@@ -80,6 +86,15 @@ required_approvers = []
 # The run stops cleanly when model spend would exceed this.
 max_usd_per_run = 20.0
 # max_usd_per_step = { code = 10.0, review = 4.0 }
+
+[policy.hidden_tests]
+# Coder retries when hidden acceptance tests fail; the coder only learns which
+# requirement and criterion failed, never the test itself.
+max_retries = 2
+# The test author must differ from the coder unless this is true.
+allow_same_model = false
+# Environment variable with the age key (from `proofgate seal keygen`).
+seal_key_env = "PROOFGATE_SEAL_KEY"
 
 [policy.risk]
 medium = 30

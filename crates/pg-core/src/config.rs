@@ -65,7 +65,7 @@ pub enum TeamLanguage {
     Bn,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ProjectConfig {
     #[serde(default)]
@@ -77,8 +77,39 @@ pub struct ProjectConfig {
     pub build_commands: Vec<String>,
     #[serde(default)]
     pub lint_commands: Vec<String>,
+    /// Dependency installation, run with network access to `[sandbox] registries` only.
+    #[serde(default)]
+    pub install_commands: Vec<String>,
+    /// How to invoke the project's CLI, for contracts with CLI commands (e.g. "python -m orders.cli").
+    #[serde(default)]
+    pub cli_command: Option<String>,
+    /// Starts the service for contracts with HTTP endpoints; must listen on `serve_port`.
+    #[serde(default)]
+    pub serve_command: Option<String>,
+    #[serde(default = "default_serve_port")]
+    pub serve_port: u16,
     #[serde(default)]
     pub team_language: TeamLanguage,
+}
+
+fn default_serve_port() -> u16 {
+    8000
+}
+
+impl Default for ProjectConfig {
+    fn default() -> Self {
+        Self {
+            languages: Vec::new(),
+            test_commands: Vec::new(),
+            build_commands: Vec::new(),
+            lint_commands: Vec::new(),
+            install_commands: Vec::new(),
+            cli_command: None,
+            serve_command: None,
+            serve_port: default_serve_port(),
+            team_language: TeamLanguage::default(),
+        }
+    }
 }
 
 /// The jobs a model can be given. Separate roles exist so that, for example,
@@ -380,6 +411,46 @@ pub struct PolicyConfig {
     /// Users or groups always requested as MR approvers.
     #[serde(default)]
     pub required_approvers: Vec<String>,
+    #[serde(default)]
+    pub hidden_tests: HiddenTestPolicy,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct HiddenTestPolicy {
+    /// Coder attempts after the first when hidden tests fail.
+    #[serde(default = "default_hidden_retries")]
+    pub max_retries: u32,
+    /// Allow the test author to be the same model as the coder. Weakens the exam:
+    /// a model tends to share blind spots with itself.
+    #[serde(default)]
+    pub allow_same_model: bool,
+    /// After a human approves the MR, propose a follow-up commit adding the hidden
+    /// tests to the repository as a permanent acceptance suite.
+    #[serde(default)]
+    pub publish_after_approval: bool,
+    /// Environment variable holding the age identity that seals hidden tests.
+    #[serde(default = "default_seal_key_env")]
+    pub seal_key_env: String,
+}
+
+fn default_hidden_retries() -> u32 {
+    2
+}
+
+fn default_seal_key_env() -> String {
+    "PROOFGATE_SEAL_KEY".to_owned()
+}
+
+impl Default for HiddenTestPolicy {
+    fn default() -> Self {
+        Self {
+            max_retries: default_hidden_retries(),
+            allow_same_model: false,
+            publish_after_approval: false,
+            seal_key_env: default_seal_key_env(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]

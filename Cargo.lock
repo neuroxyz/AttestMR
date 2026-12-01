@@ -2099,13 +2099,20 @@ version = "0.1.0"
 dependencies = [
  "hex",
  "jsonschema",
+ "pg-core",
+ "pg-llm",
+ "pg-sandbox",
+ "pg-testkit",
  "regex",
+ "roxmltree",
  "schemars",
  "serde",
  "serde_json",
  "sha2 0.11.3",
  "tempfile",
  "thiserror",
+ "tokio",
+ "tracing",
 ]
 
 [[package]]
