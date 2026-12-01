@@ -21,7 +21,7 @@ proven review findings as diagnostics. All pipeline work happens in the
   step, refreshed every `attestmr.pollSeconds` while visible.
 - **Spec**: requirements with acceptance criteria, open questions you can
   answer inline, contradictions, and passages flagged as possible prompt
-  injection (shown, never acted on). **Approve spec** calls the same path as
+  injection (shown, never acted on), and SPEC.md itself as text. **Approve spec** calls the same path as
   `attestmr spec approve` and records you as the approver.
 
 - **Report**: the merge request report for a run: status, blocking

@@ -22,6 +22,7 @@ interface Spec {
   nonGoals: string[];
   contradictions: string[];
   flags: string[];
+  markdown: string;
 }
 
 let note: HTMLElement | null = null;
@@ -99,6 +100,8 @@ function show(spec: Spec, mode: string): void {
       ),
     contradictions.length > 0 && h("section", { class: "card warn" }, h("h2", {}, "Contradictions"), h("ul", {}, ...contradictions.map((c) => h("li", {}, c)))),
     ...reqs.map((r) => requirement(r)),
+    // The document as written: shown as text, never rendered as markup.
+    str(spec.markdown) !== "" && h("details", { class: "card" }, h("summary", {}, "SPEC.md"), h("pre", {}, str(spec.markdown))),
     list<string>(spec.nonGoals).length > 0 && h("section", { class: "card" }, h("h2", {}, "Non-goals"), h("ul", {}, ...list<string>(spec.nonGoals).map((g) => h("li", {}, g)))),
   );
 }
