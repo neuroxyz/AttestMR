@@ -1,6 +1,7 @@
 //! One adapter per agent CLI. Flags come from each tool's documented headless mode.
 
 pub mod claude_code;
+pub mod codex;
 
 use std::sync::Arc;
 
@@ -12,6 +13,7 @@ use crate::worker::CoderWorker;
 pub fn adapter_for(kind: AgentKind) -> Option<Arc<dyn CoderWorker>> {
     match kind {
         AgentKind::ClaudeCode => Some(Arc::new(claude_code::ClaudeCode)),
+        AgentKind::Codex => Some(Arc::new(codex::Codex)),
         _ => None,
     }
 }
