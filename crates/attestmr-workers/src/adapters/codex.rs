@@ -93,6 +93,8 @@ mod tests {
             max_budget_usd: None,
             command: vec![],
             codex_sandbox: sandbox.map(String::from),
+            auth: Default::default(),
+            opencode_config: None,
         }
     }
 

@@ -747,10 +747,41 @@ pub struct AgentConfig {
     /// Codex only: value for `--sandbox`.
     #[serde(default)]
     pub codex_sandbox: Option<String>,
+    /// Claude Code only: `api_key` (default) or `subscription`. Subscription
+    /// mode reads a token from `claude setup-token` (in `api_key_env`,
+    /// default `CLAUDE_CODE_OAUTH_TOKEN`) and runs with the repository's own
+    /// Claude Code settings, hooks, MCP servers and CLAUDE.md turned off.
+    #[serde(default)]
+    pub auth: AgentAuth,
+    /// OpenCode only: merged into its config file, e.g. a `provider` block for
+    /// a local or custom endpoint. Permission and update settings stay AttestMR's.
+    #[serde(default)]
+    pub opencode_config: Option<serde_json::Value>,
 }
 
 fn default_agent_timeout() -> u64 {
     3600
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum AgentAuth {
+    /// An API key from the provider's console.
+    #[default]
+    ApiKey,
+    /// A Claude subscription token for your own use; see the worker docs for the terms.
+    Subscription,
+}
+
+impl AgentConfig {
+    /// The host variable the agent's credential is read from.
+    pub fn credential_env(&self) -> Option<String> {
+        match (self.auth, &self.api_key_env) {
+            (_, Some(v)) => Some(v.clone()),
+            (AgentAuth::Subscription, None) => Some("CLAUDE_CODE_OAUTH_TOKEN".into()),
+            (AgentAuth::ApiKey, None) => None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -1247,6 +1278,24 @@ impl Config {
             }
         }
         for (name, a) in &self.workers.agents {
+            if a.auth == AgentAuth::Subscription {
+                if a.kind != AgentKind::ClaudeCode {
+                    return Err(CoreError::Config(format!(
+                        "workers.agents.{name}: auth = \"subscription\" is only for kind = \"claude_code\""
+                    )));
+                }
+                // In headless runs an API key always wins over the subscription token.
+                if a.api_key_env.as_deref() == Some("ANTHROPIC_API_KEY") {
+                    return Err(CoreError::Config(format!(
+                        "workers.agents.{name}: subscription auth reads a `claude setup-token` token; set api_key_env to the variable holding it (default CLAUDE_CODE_OAUTH_TOKEN), not ANTHROPIC_API_KEY"
+                    )));
+                }
+            }
+            if a.opencode_config.is_some() && a.kind != AgentKind::Opencode {
+                return Err(CoreError::Config(format!(
+                    "workers.agents.{name}: opencode_config is only for kind = \"opencode\""
+                )));
+            }
             if a.kind == AgentKind::Command && a.command.is_empty() {
                 return Err(CoreError::Config(format!(
                     "workers.agents.{name}: kind \"command\" needs a command template"
@@ -1409,5 +1458,27 @@ mod tests {
             std::fs::read_to_string(&reference).unwrap_or_default() == rendered,
             "docs/src/configuration.md is stale; rerun with ATTESTMR_UPDATE_SCHEMA=1"
         );
+    }
+
+    #[test]
+    fn subscription_auth_is_claude_code_only_and_never_an_api_key() {
+        let base = |agent: &str| {
+            format!("[workers]\ndefault = \"a\"\n[workers.agents.a]\nimage = \"i\"\n{agent}")
+        };
+        let ok =
+            Config::from_toml(&base("kind = \"claude_code\"\nauth = \"subscription\"\n")).unwrap();
+        assert_eq!(
+            ok.workers.agents["a"].credential_env().as_deref(),
+            Some("CLAUDE_CODE_OAUTH_TOKEN")
+        );
+        assert!(Config::from_toml(&base("kind = \"codex\"\nauth = \"subscription\"\n")).is_err());
+        assert!(
+            Config::from_toml(&base("kind = \"claude_code\"\nauth = \"subscription\"\napi_key_env = \"ANTHROPIC_API_KEY\"\n")).is_err(),
+            "an API key would silently take precedence"
+        );
+        assert!(Config::from_toml(&base(
+            "kind = \"claude_code\"\nopencode_config = { provider = {} }\n"
+        ))
+        .is_err());
     }
 }

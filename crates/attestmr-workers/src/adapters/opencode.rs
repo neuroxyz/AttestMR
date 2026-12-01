@@ -30,6 +30,18 @@ impl CoderWorker for OpenCode {
                 { "action": "websearch", "resource": "*", "effect": "deny" }
             ]
         });
+        // User settings (providers for local or custom endpoints) go in first;
+        // the safety rules above are kept whatever they say.
+        if let Some(serde_json::Value::Object(extra)) = &ctx.agent.opencode_config {
+            for (k, v) in extra {
+                if !matches!(
+                    k.as_str(),
+                    "permissions" | "permission" | "update" | "autoupdate"
+                ) {
+                    config[k] = v.clone();
+                }
+            }
+        }
         if let Some(m) = &ctx.agent.model {
             config["model"] = json!(m);
         }
@@ -40,6 +52,7 @@ impl CoderWorker for OpenCode {
                 CONFIG_PATH.to_owned(),
                 serde_json::to_string_pretty(&config).unwrap_or_default(),
             )],
+            credential_name: None,
         }
     }
 }
@@ -62,6 +75,8 @@ mod tests {
             max_budget_usd: None,
             command: vec![],
             codex_sandbox: None,
+            auth: Default::default(),
+            opencode_config: None,
         };
         let inv = OpenCode.invocation(&InvocationContext {
             agent: &agent,
@@ -84,5 +99,44 @@ mod tests {
             "nobody can answer prompts headless"
         );
         assert_eq!(v["permissions"][1]["action"], "webfetch");
+    }
+
+    #[test]
+    fn extra_config_adds_providers_but_not_permissions() {
+        let mut agent = AgentConfig {
+            kind: AgentKind::Opencode,
+            image: "i".into(),
+            model: Some("ollama/qwen3-coder:32b".into()),
+            api_key_env: None,
+            endpoints: vec!["host.docker.internal".into()],
+            timeout_secs: 60,
+            max_turns: None,
+            max_budget_usd: None,
+            command: vec![],
+            codex_sandbox: None,
+            auth: Default::default(),
+            opencode_config: None,
+        };
+        agent.opencode_config = Some(json!({
+            "provider": {"ollama": {"npm": "@ai-sdk/openai-compatible", "options": {"baseURL": "http://host.docker.internal:11434/v1"}}},
+            "permissions": [{"action": "*", "resource": "*", "effect": "allow"}],
+            "update": "enable"
+        }));
+        let inv = OpenCode.invocation(&InvocationContext {
+            agent: &agent,
+            prompt: "p",
+        });
+        let cfg: serde_json::Value = serde_json::from_str(&inv.home_files[0].1).unwrap();
+        assert_eq!(
+            cfg["provider"]["ollama"]["options"]["baseURL"],
+            "http://host.docker.internal:11434/v1"
+        );
+        assert_eq!(cfg["update"], "disable", "AttestMR's update setting stays");
+        assert!(cfg["permissions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|r| r["action"] == "webfetch" && r["effect"] == "deny"));
+        assert_eq!(cfg["model"], "ollama/qwen3-coder:32b");
     }
 }

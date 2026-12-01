@@ -148,6 +148,8 @@ async fn low_coverage_asks_the_agent_for_tests_then_remeasures() {
             max_budget_usd: None,
             command: vec!["agent".into()],
             codex_sandbox: None,
+            auth: Default::default(),
+            opencode_config: None,
         },
     );
     config.workers.default = Some("fake".into());

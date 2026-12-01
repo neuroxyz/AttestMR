@@ -219,6 +219,8 @@ mod tests {
                 max_budget_usd: None,
                 command: vec![],
                 codex_sandbox: None,
+                auth: Default::default(),
+                opencode_config: None,
             },
         );
         c.workers.default = Some("claude".into());

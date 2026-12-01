@@ -28,6 +28,74 @@ api_key_env = "ANTHROPIC_API_KEY"
 timeout_secs = 1800
 ```
 
+## Claude Code with a subscription
+
+By default the Claude Code worker uses an API key and runs in bare mode,
+which loads nothing from the repository. You can use your own Claude
+subscription (Pro, Max, Ultra, Team or Enterprise) instead:
+
+1. Run `claude setup-token` on a machine with a browser. Store the printed
+   token as a secret named `CLAUDE_CODE_OAUTH_TOKEN`.
+2. Configure the agent:
+
+   ```toml
+   [workers.agents.claude]
+   kind = "claude_code"
+   auth = "subscription"   # reads CLAUDE_CODE_OAUTH_TOKEN; set api_key_env to use another name
+   image = "your-registry/claude-code:latest"
+   endpoints = ["api.anthropic.com"]
+   ```
+
+Bare mode ignores subscription tokens, so in this mode AttestMR turns off
+the repository's own Claude Code configuration explicitly:
+- `--safe-mode`;
+- user settings only, with all hooks disabled;
+- no MCP servers;
+- no skills or commands;
+- no subagents;
+- no CLAUDE.md or auto memory.
+
+The repository is untrusted, and in headless mode its hooks and MCP servers
+would otherwise run without asking.
+
+`ANTHROPIC_API_KEY` must not be passed to the same agent, because an API key
+always takes precedence in headless runs. The configuration is rejected if
+it is.
+
+Use this for **your own** runs. Claude Code's
+[legal and compliance page](https://code.claude.com/docs/en/legal-and-compliance)
+says subscription login is meant for ordinary use of Claude Code. It also
+says products built for others should use API keys, and must not route
+other people's requests through subscription credentials. A shared or
+hosted AttestMR should use API keys. Subscription usage limits assume
+ordinary individual use, so long runs may hit them.
+
+The other model roles (reviewers, judge, test author, triage, summary) call
+model APIs directly. They need API keys or a local model; a subscription
+does not cover them.
+
+## Other agents and local models
+
+**Codex.** `codex` runs Codex CLI with an OpenAI key.
+
+**OpenCode.** `opencode` runs any provider that OpenCode supports. Set the
+`model` in `provider/model` form, for example a Gemini, DeepSeek or Kimi
+model. For local models or custom endpoints, pass OpenCode provider
+settings through `opencode_config`:
+
+```toml
+[workers.agents.local]
+kind = "opencode"
+image = "your-registry/opencode:latest"
+model = "ollama/qwen3-coder:32b"
+endpoints = ["host.docker.internal"]
+opencode_config = { provider = { ollama = { npm = "@ai-sdk/openai-compatible", options = { baseURL = "http://host.docker.internal:11434/v1" } } } }
+```
+
+AttestMR's permission and update settings for OpenCode always apply. The
+agent's network is limited to `endpoints`, so list the model server's host
+there.
+
 ## After the agent exits
 
 These guardrails reject the change:

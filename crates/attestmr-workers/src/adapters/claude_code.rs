@@ -2,13 +2,20 @@
 //!
 //! `--bare` skips hooks, plugins and CLAUDE.md discovery, so instructions
 //! planted in the repository (which is untrusted) are not loaded as
-//! configuration; auth is then strictly ANTHROPIC_API_KEY. Tools are limited
+//! configuration; auth is then strictly ANTHROPIC_API_KEY. With
+//! `auth = "subscription"` bare mode cannot be used (it ignores subscription
+//! tokens), so safe mode, user-only settings, no hooks, no MCP servers, no
+//! commands, no subagents and no CLAUDE.md are requested explicitly instead. Tools are limited
 //! to file editing and shell with `--tools`, pre-approved with
 //! `--allowedTools` under `dontAsk`, and anything else that would prompt is
 //! denied by `--permission-prompts none`. The sandbox, not the agent's own
 //! permission system, is the security boundary.
 
 use serde_json::Value;
+
+use std::collections::BTreeMap;
+
+use attestmr_core::config::AgentAuth;
 
 use crate::worker::{AgentReport, CoderWorker, Invocation, InvocationContext, TASK_DIR};
 
@@ -22,31 +29,56 @@ impl CoderWorker for ClaudeCode {
     }
 
     fn invocation(&self, ctx: &InvocationContext) -> Invocation {
-        // The prompt goes right after -p, before options that take variadic values.
-        let mut argv: Vec<String> = [
-            "claude",
-            "--bare",
-            "-p",
-            ctx.prompt,
-            "--output-format",
-            "stream-json",
-            "--verbose",
-            "--no-session-persistence",
-            "--permission-mode",
-            "dontAsk",
-            "--permission-prompts",
-            "none",
-            "--tools",
-            TOOLS,
-            "--allowedTools",
-            TOOLS,
-            "--disallowedTools",
-            "mcp__*",
-            "--add-dir",
-            TASK_DIR,
-        ]
-        .map(String::from)
-        .to_vec();
+        let subscription = ctx.agent.auth == AgentAuth::Subscription;
+        let mut argv: Vec<String> = vec!["claude".into()];
+        if subscription {
+            // Bare mode ignores subscription tokens, so the repository's own
+            // Claude Code configuration is switched off piece by piece instead:
+            // it is untrusted input, and in -p mode hooks and MCP servers
+            // would otherwise run without a prompt.
+            argv.extend(
+                [
+                    "--safe-mode",
+                    "--setting-sources",
+                    "user",
+                    "--settings",
+                    r#"{"disableAllHooks":true}"#,
+                    "--strict-mcp-config",
+                    "--mcp-config",
+                    r#"{"mcpServers":{}}"#,
+                    "--disable-slash-commands",
+                ]
+                .map(String::from),
+            );
+        } else {
+            argv.push("--bare".into());
+        }
+        argv.extend(
+            [
+                "-p",
+                ctx.prompt,
+                "--output-format",
+                "stream-json",
+                "--verbose",
+                "--no-session-persistence",
+                "--permission-mode",
+                "dontAsk",
+                "--permission-prompts",
+                "none",
+                "--tools",
+                TOOLS,
+                "--allowedTools",
+                TOOLS,
+                // Repository-defined subagents have no flag of their own; denying
+                // the Agent tool covers them.
+                "--disallowedTools",
+                "mcp__*",
+                "Agent",
+                "--add-dir",
+                TASK_DIR,
+            ]
+            .map(String::from),
+        );
         if let Some(m) = &ctx.agent.model {
             argv.extend(["--model".into(), m.clone()]);
         }
@@ -56,21 +88,26 @@ impl CoderWorker for ClaudeCode {
         if let Some(b) = ctx.agent.max_budget_usd {
             argv.extend(["--max-budget-usd".into(), format!("{b}")]);
         }
-        let env = [
+        let mut env: BTreeMap<String, String> = [
             ("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "1"),
             ("DISABLE_TELEMETRY", "1"),
+            ("DISABLE_AUTOUPDATER", "1"),
         ]
         .map(|(k, v)| (k.to_owned(), v.to_owned()))
         .into();
+        if subscription {
+            env.insert("CLAUDE_CODE_DISABLE_CLAUDE_MDS".into(), "1".into());
+            env.insert("CLAUDE_CODE_DISABLE_AUTO_MEMORY".into(), "1".into());
+        }
         Invocation {
             argv,
             env,
             home_files: Vec::new(),
+            // Claude Code reads a subscription token only under this name.
+            credential_name: subscription.then(|| "CLAUDE_CODE_OAUTH_TOKEN".to_owned()),
         }
     }
 
-    /// Reads the final `result` message of the stream. Other messages can
-    /// follow it, so the last one with type "result" is used.
     fn parse_output(&self, stdout: &str) -> AgentReport {
         let Some(result) = stdout
             .lines()
@@ -132,6 +169,8 @@ mod tests {
             max_budget_usd: Some(7.5),
             command: vec![],
             codex_sandbox: None,
+            auth: Default::default(),
+            opencode_config: None,
         }
     }
 
@@ -145,7 +184,7 @@ mod tests {
             inv.argv.join(" "),
             "claude --bare -p Do the task. --output-format stream-json --verbose --no-session-persistence \
              --permission-mode dontAsk --permission-prompts none --tools Read,Edit,Write,Glob,Grep,Bash \
-             --allowedTools Read,Edit,Write,Glob,Grep,Bash --disallowedTools mcp__* --add-dir /task \
+             --allowedTools Read,Edit,Write,Glob,Grep,Bash --disallowedTools mcp__* Agent --add-dir /task \
              --model claude-opus-5-5 --max-turns 80 --max-budget-usd 7.5"
         );
         assert_eq!(inv.env["CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"], "1");
@@ -169,5 +208,53 @@ mod tests {
         let failed = ClaudeCode.parse_output(r#"{"type":"result","subtype":"error_max_turns","is_error":true,"num_turns":80,"total_cost_usd":3.0,"errors":["turn limit"]}"#);
         assert_eq!(failed.error.as_deref(), Some("error_max_turns: turn limit"));
         assert!(ClaudeCode.parse_output("not json").error.is_some());
+    }
+
+    #[test]
+    fn subscription_mode_keeps_repository_configuration_out() {
+        let mut a = agent();
+        a.auth = AgentAuth::Subscription;
+        a.api_key_env = None;
+        let inv = ClaudeCode.invocation(&InvocationContext {
+            agent: &a,
+            prompt: "Do the task.",
+        });
+        let line = inv.argv.join(" ");
+        assert!(
+            !line.contains("--bare"),
+            "bare mode ignores subscription tokens"
+        );
+        for flag in [
+            "--safe-mode",
+            "--setting-sources user",
+            "--strict-mcp-config",
+            r#"--mcp-config {"mcpServers":{}}"#,
+            r#"--settings {"disableAllHooks":true}"#,
+            "--disable-slash-commands",
+            "--disallowedTools mcp__* Agent",
+        ] {
+            assert!(line.contains(flag), "missing {flag}: {line}");
+        }
+        assert_eq!(
+            inv.env
+                .get("CLAUDE_CODE_DISABLE_CLAUDE_MDS")
+                .map(String::as_str),
+            Some("1")
+        );
+        assert_eq!(
+            inv.env
+                .get("CLAUDE_CODE_DISABLE_AUTO_MEMORY")
+                .map(String::as_str),
+            Some("1")
+        );
+        assert_eq!(
+            inv.credential_name.as_deref(),
+            Some("CLAUDE_CODE_OAUTH_TOKEN")
+        );
+        assert_eq!(
+            a.credential_env().as_deref(),
+            Some("CLAUDE_CODE_OAUTH_TOKEN")
+        );
+        assert!(!inv.env.contains_key("ANTHROPIC_API_KEY"));
     }
 }

@@ -57,6 +57,8 @@ pub fn agent(kind: AgentKind) -> AgentConfig {
         max_budget_usd: Some(5.0),
         command: vec![],
         codex_sandbox: None,
+        auth: Default::default(),
+        opencode_config: None,
     }
 }
 

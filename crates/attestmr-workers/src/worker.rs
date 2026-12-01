@@ -34,6 +34,9 @@ pub struct Invocation {
     pub env: BTreeMap<String, String>,
     /// Files written into the agent's home directory before it starts (relative path, content).
     pub home_files: Vec<(String, String)>,
+    /// Name the credential gets inside the sandbox; the host variable's own
+    /// name when unset.
+    pub credential_name: Option<String>,
 }
 
 /// What an adapter could read from the agent's output.
@@ -128,7 +131,7 @@ impl Worker {
         let mut env = inv.env.clone();
         env.insert("HOME".into(), AGENT_HOME.into());
         // The key exists in the sandbox for this step only, and never in argv.
-        if let Some(var) = &self.agent.api_key_env {
+        if let Some(var) = &self.agent.credential_env() {
             let key = std::env::var(var)
                 .ok()
                 .filter(|k| !k.is_empty())
@@ -139,7 +142,10 @@ impl Worker {
                     ))
                 })?;
             self.redactor.register(key.clone());
-            env.insert(var.clone(), key);
+            env.insert(
+                inv.credential_name.clone().unwrap_or_else(|| var.clone()),
+                key,
+            );
         }
         let mut hosts = self.agent.endpoints.clone();
         let network = if hosts.is_empty() {

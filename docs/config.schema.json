@@ -1,5 +1,19 @@
 {
   "$defs": {
+    "AgentAuth": {
+      "oneOf": [
+        {
+          "const": "api_key",
+          "description": "An API key from the provider's console.",
+          "type": "string"
+        },
+        {
+          "const": "subscription",
+          "description": "A Claude subscription token for your own use; see the worker docs for the terms.",
+          "type": "string"
+        }
+      ]
+    },
     "AgentConfig": {
       "additionalProperties": false,
       "properties": {
@@ -10,6 +24,11 @@
             "string",
             "null"
           ]
+        },
+        "auth": {
+          "$ref": "#/$defs/AgentAuth",
+          "default": "api_key",
+          "description": "Claude Code only: `api_key` (default) or `subscription`. Subscription\nmode reads a token from `claude setup-token` (in `api_key_env`,\ndefault `CLAUDE_CODE_OAUTH_TOKEN`) and runs with the repository's own\nClaude Code settings, hooks, MCP servers and CLAUDE.md turned off."
         },
         "codex_sandbox": {
           "default": null,
@@ -67,6 +86,10 @@
             "string",
             "null"
           ]
+        },
+        "opencode_config": {
+          "default": null,
+          "description": "OpenCode only: merged into its config file, e.g. a `provider` block for\na local or custom endpoint. Permission and update settings stay AttestMR's."
         },
         "timeout_secs": {
           "default": 3600,

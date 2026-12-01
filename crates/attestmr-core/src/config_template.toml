@@ -28,20 +28,29 @@ roles = ["coder", "triage", "summary", "reviewer_a"]
 api_key_env = "ANTHROPIC_API_KEY"
 
 # Use a model from a different family here. Set the model id your account offers.
+# `preset` fills in the endpoint, the key variable and the JSON mode; anything
+# you set explicitly wins.
 [providers.second]
 kind = "openai_compatible"
+preset = "openai"          # OPENAI_API_KEY
 model = "set-a-model-id"
-base_url = "https://api.openai.com/v1"
 roles = ["test_author", "reviewer_b"]
-api_key_env = "OPENAI_API_KEY"
 
-# A local server works the same way (Ollama, vLLM, LM Studio):
+# Other presets (kind = "openai_compatible" for all):
+#   preset = "gemini"      GEMINI_API_KEY      Google Gemini, OpenAI-compatible endpoint
+#   preset = "deepseek"    DEEPSEEK_API_KEY    DeepSeek (JSON object mode)
+#   preset = "kimi"        MOONSHOT_API_KEY    Moonshot Kimi
+#   preset = "openrouter"  OPENROUTER_API_KEY  OpenRouter (any listed model)
+#   preset = "ollama"      no key              http://localhost:11434/v1
+#   preset = "vllm"        no key              http://localhost:8000/v1
+#   preset = "lmstudio"    no key              http://localhost:1234/v1
+# For example, a local judge:
 # [providers.local]
 # kind = "openai_compatible"
+# preset = "ollama"
 # model = "qwen3-coder:32b"
-# base_url = "http://localhost:11434/v1"
-# roles = []
-# openai = { max_tokens_field = "max_tokens" }
+# roles = ["judge"]
+# base_url = "http://gpu-box:11434/v1"   # a server on another machine
 
 # USD per million tokens, used for cost tracking and budgets. Copy the current
 # numbers from your provider's pricing page; a model with no entry costs 0.
@@ -91,6 +100,19 @@ model = "claude-opus-5-5"
 api_key_env = "ANTHROPIC_API_KEY"
 endpoints = ["api.anthropic.com"]
 max_turns = 80
+# To use your own Claude subscription instead of an API key, run
+# `claude setup-token`, store the token as CLAUDE_CODE_OAUTH_TOKEN, remove
+# api_key_env above and add:
+# auth = "subscription"
+# For your own use only; see "Worker adapters" in the docs.
+
+# OpenCode works with any provider it supports, including local models:
+# [workers.agents.local]
+# kind = "opencode"
+# image = "your-registry/opencode:latest"
+# model = "ollama/qwen3-coder:32b"
+# endpoints = ["host.docker.internal"]
+# opencode_config = { provider = { ollama = { npm = "@ai-sdk/openai-compatible", options = { baseURL = "http://host.docker.internal:11434/v1" } } } }
 
 # [workers.agents.codex]
 # kind = "codex"

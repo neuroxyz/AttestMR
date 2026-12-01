@@ -181,6 +181,8 @@ async fn run_loop(agent_fixes: bool) -> (serde_json::Value, Arc<FakeLlm>, tempfi
             max_budget_usd: None,
             command: vec!["agent".into()],
             codex_sandbox: None,
+            auth: Default::default(),
+            opencode_config: None,
         },
     );
     config.workers.default = Some("fake".into());

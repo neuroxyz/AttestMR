@@ -50,6 +50,8 @@ mod tests {
                 "{prompt}".into(),
             ],
             codex_sandbox: None,
+            auth: Default::default(),
+            opencode_config: None,
         };
         let inv = GenericCommand.invocation(&InvocationContext {
             agent: &agent,

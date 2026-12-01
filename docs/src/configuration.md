@@ -269,6 +269,7 @@ Coding agents AttestMR drives. AttestMR has no coding agent of its own.
 | Key | Type | Default | Description |
 |---|---|---|---|
 | `api_key_env` | string |  | Environment variable with the agent's API key; passed into the sandbox for this step only. |
+| `auth` | one of `"api_key"`, `"subscription"` | `"api_key"` | Claude Code only: `api_key` (default) or `subscription`. Subscription mode reads a token from `claude setup-token` (in `api_key_env`, default `CLAUDE_CODE_OAUTH_TOKEN`) and runs with the repository's own Claude Code settings, hooks, MCP servers and CLAUDE.md turned off. |
 | `codex_sandbox` | string |  | Codex only: value for `--sandbox`. |
 | `command` | list of string | `[]` | For `command`: argv template. Placeholders: {task_file}, {workdir}, {model}. |
 | `endpoints` | list of string | `[]` | Hosts the agent may reach (its model API). Package registries are added from [sandbox]. |
@@ -277,4 +278,5 @@ Coding agents AttestMR drives. AttestMR has no coding agent of its own.
 | `max_budget_usd` | number |  | Spend cap passed to agents that support one. |
 | `max_turns` | integer |  |  |
 | `model` | string |  | Model id passed to the agent; also used to keep the hidden-test author independent. |
+| `opencode_config` | value |  | OpenCode only: merged into its config file, e.g. a `provider` block for a local or custom endpoint. Permission and update settings stay AttestMR's. |
 | `timeout_secs` | integer | `3600` |  |
