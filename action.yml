@@ -1,0 +1,87 @@
+name: ProofGate
+description: Turn business documents into reviewed pull requests with hidden acceptance tests and proof-backed reviews. ProofGate never merges.
+author: ProofGate contributors
+branding:
+  icon: shield
+  color: green
+
+inputs:
+  version:
+    description: Release to use, such as 0.1.0, or "latest".
+    default: latest
+  documents:
+    description: Comma-separated business documents used to start a run when the pull request has none.
+    default: ""
+  config:
+    description: Path to proofgate.toml.
+    default: proofgate.toml
+  lang:
+    description: Language of the documents (auto, en or bn).
+    default: auto
+
+runs:
+  using: composite
+  steps:
+    # Run state (spec, sealed hidden tests, event log) lives outside the
+    # checkout and is carried between jobs of the same pull request.
+    - name: Restore ProofGate state
+      uses: actions/cache/restore@v4
+      with:
+        path: ${{ runner.temp }}/proofgate-data
+        key: proofgate-${{ github.event.issue.number || github.event.pull_request.number }}-${{ github.run_id }}
+        restore-keys: proofgate-${{ github.event.issue.number || github.event.pull_request.number }}-
+
+    - name: Download ProofGate
+      shell: bash
+      # Inputs go through the environment, never into the script text.
+      env:
+        PG_VERSION: ${{ inputs.version }}
+        PG_REPO: ${{ github.action_repository }}
+      run: |
+        set -euo pipefail
+        case "$RUNNER_OS-$RUNNER_ARCH" in
+          Linux-X64) target=x86_64-unknown-linux-gnu ;;
+          Linux-ARM64) target=aarch64-unknown-linux-gnu ;;
+          macOS-X64) target=x86_64-apple-darwin ;;
+          macOS-ARM64) target=aarch64-apple-darwin ;;
+          *) echo "::error::ProofGate has no release for $RUNNER_OS $RUNNER_ARCH"; exit 1 ;;
+        esac
+        if [ "$PG_VERSION" = latest ]; then
+          base="https://github.com/$PG_REPO/releases/latest/download"
+        else
+          base="https://github.com/$PG_REPO/releases/download/v${PG_VERSION#v}"
+        fi
+        dir="$RUNNER_TEMP/proofgate-bin"
+        mkdir -p "$dir"
+        cd "$dir"
+        curl -fsSLO "$base/proofgate-$target.tar.gz"
+        curl -fsSLO "$base/proofgate-$target.tar.gz.sha256"
+        if command -v sha256sum >/dev/null; then
+          sha256sum -c "proofgate-$target.tar.gz.sha256"
+        else
+          shasum -a 256 -c "proofgate-$target.tar.gz.sha256"
+        fi
+        tar xzf "proofgate-$target.tar.gz"
+        echo "$dir" >> "$GITHUB_PATH"
+
+    - name: Run ProofGate
+      shell: bash
+      env:
+        PROOFGATE_DATA_DIR: ${{ runner.temp }}/proofgate-data
+        PG_CONFIG: ${{ inputs.config }}
+        PG_DOCUMENTS: ${{ inputs.documents }}
+        PG_LANG: ${{ inputs.lang }}
+      run: |
+        set -euo pipefail
+        args=(--config "$PG_CONFIG" ci-event --lang "$PG_LANG")
+        if [ -n "$PG_DOCUMENTS" ]; then
+          args+=(--documents "$PG_DOCUMENTS")
+        fi
+        proofgate "${args[@]}"
+
+    - name: Save ProofGate state
+      if: always()
+      uses: actions/cache/save@v4
+      with:
+        path: ${{ runner.temp }}/proofgate-data
+        key: proofgate-${{ github.event.issue.number || github.event.pull_request.number }}-${{ github.run_id }}

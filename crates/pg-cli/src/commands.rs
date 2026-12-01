@@ -225,7 +225,7 @@ pub async fn ingest(
     base: Option<String>,
     lang: &str,
     out: &mut impl Write,
-) -> Result<()> {
+) -> Result<pg_core::RunId> {
     let lang: pg_ingest::LangOption = lang.parse().map_err(anyhow::Error::msg)?;
     let repo = repo
         .canonicalize()
@@ -265,7 +265,8 @@ pub async fn ingest(
             .unwrap_or_default();
         bail!("run {} failed: {err}", run.id);
     }
-    report_waiting(&run, ctx, out)
+    report_waiting(&run, ctx, out)?;
+    Ok(run.id)
 }
 
 pub fn spec_show(ctx: &Context, id: &str, json: bool, out: &mut impl Write) -> Result<()> {

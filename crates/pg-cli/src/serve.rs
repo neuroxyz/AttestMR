@@ -1,9 +1,10 @@
-//! `proofgate serve`: the webhook server wired to the same code paths as the
-//! CLI commands. Long work runs in background tasks so webhooks return fast.
+//! Forge events from webhooks (`proofgate serve`) and CI jobs
+//! (`proofgate ci-event`), applied through the same code paths as the CLI.
 
+use std::path::PathBuf;
 use std::sync::Arc;
 
-use anyhow::{Context as _, Result};
+use anyhow::{bail, Context as _, Result};
 use async_trait::async_trait;
 use pg_core::RunId;
 use pg_server::{CommandSink, ForgeEvent, ReportSource};
@@ -12,43 +13,101 @@ use pg_spec::Command;
 use crate::commands;
 use crate::context::Context;
 
-pub struct CliSink {
-    pub ctx: Arc<Context>,
-}
-
 const CLOSED_EVENT: &str = "forge.closed";
 
-impl CliSink {
-    fn spawn_resume(&self, run: RunId) {
-        let ctx = self.ctx.clone();
-        tokio::spawn(async move {
-            let mut out = Vec::new();
-            if let Err(e) = commands::resume(&ctx, &run.to_string(), &mut out).await {
-                tracing::warn!(%run, error = %e, "resume after webhook");
-            }
-        });
-    }
+/// How follow-up work runs: in the background for the server, which must
+/// answer webhooks quickly, and inline for CI, whose job must not end first.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Mode {
+    Background,
+    Inline,
+}
 
-    fn spawn_refresh(&self, run: RunId) {
-        let ctx = self.ctx.clone();
-        tokio::spawn(async move {
-            let result = async {
-                let services = ctx.services().await?;
-                let open_mr = services.open_mr.context("no [forge] configured")?;
-                pg_forge::step::refresh_mr(open_mr, &ctx.store, run).await?;
-                anyhow::Ok(())
-            }
-            .await;
-            if let Err(e) = result {
-                tracing::warn!(%run, error = %e, "refreshing the merge request");
-            }
-        });
+/// Starting a run from an MR (CI only): which documents and repository.
+pub struct Starter {
+    pub documents: Vec<PathBuf>,
+    pub repo: PathBuf,
+    pub lang: String,
+}
+
+pub struct Handler {
+    pub ctx: Arc<Context>,
+    pub mode: Mode,
+    pub starter: Option<Starter>,
+}
+
+/// People who may trigger paid work or approve: the configured approvers.
+fn may_run(ctx: &Context, author: &str) -> bool {
+    ctx.config
+        .policy
+        .spec_approvers
+        .iter()
+        .chain(&ctx.config.policy.required_approvers)
+        .any(|a| a.trim_start_matches('@').eq_ignore_ascii_case(author))
+}
+
+async fn resume(ctx: Arc<Context>, run: RunId) -> Result<()> {
+    let mut out = Vec::new();
+    match commands::resume(&ctx, &run.to_string(), &mut out).await {
+        Ok(()) => Ok(()),
+        // A finished run has nothing to resume; that is not an error for a trigger.
+        Err(e)
+            if matches!(
+                e.downcast_ref::<pg_core::CoreError>(),
+                Some(pg_core::CoreError::NotResumable(_))
+            ) =>
+        {
+            tracing::info!(%run, "run already finished");
+            Ok(())
+        }
+        Err(e) => Err(e),
     }
 }
 
-#[async_trait]
-impl CommandSink for CliSink {
-    async fn handle(&self, event: ForgeEvent) -> Result<(), String> {
+async fn refresh(ctx: Arc<Context>, run: RunId) -> Result<()> {
+    let services = ctx.services().await?;
+    let open_mr = services.open_mr.context("no [forge] configured")?;
+    pg_forge::step::refresh_mr(open_mr, &ctx.store, run).await?;
+    Ok(())
+}
+
+impl Handler {
+    async fn follow_up<F>(&self, what: &'static str, run: RunId, work: F) -> Result<()>
+    where
+        F: std::future::Future<Output = Result<()>> + Send + 'static,
+    {
+        match self.mode {
+            Mode::Inline => work.await,
+            Mode::Background => {
+                tokio::spawn(async move {
+                    if let Err(e) = work.await {
+                        tracing::warn!(%run, error = %e, "{what} after a forge event");
+                    }
+                });
+                Ok(())
+            }
+        }
+    }
+
+    async fn start(&self, forge: &str, project: &str, mr: u64, base: &str) -> Result<()> {
+        let Some(st) = &self.starter else {
+            tracing::info!(%forge, %project, mr, "no run for this merge request; start one with `proofgate ingest` or `ci-event --documents`");
+            return Ok(());
+        };
+        if st.documents.is_empty() {
+            bail!("no documents to start a run from (pass --documents)");
+        }
+        let mut out = Vec::new();
+        let base = (!base.is_empty()).then(|| base.to_owned());
+        let run =
+            commands::ingest(&self.ctx, &st.documents, &st.repo, base, &st.lang, &mut out).await?;
+        // Commands on the triggering merge request (approve, answer) reach this run.
+        self.ctx.store.link_mr(forge, project, mr, run).await?;
+        tracing::info!(%run, output = %String::from_utf8_lossy(&out).trim(), "started a run");
+        Ok(())
+    }
+
+    pub async fn apply(&self, event: ForgeEvent) -> Result<()> {
         let store = &self.ctx.store;
         match event {
             ForgeEvent::Comment {
@@ -58,29 +117,36 @@ impl CommandSink for CliSink {
                 author,
                 body,
             } => {
-                let Some(run) = store
-                    .run_for_mr(&forge, &project, mr)
-                    .await
-                    .map_err(|e| e.to_string())?
-                else {
-                    tracing::info!(%forge, %project, mr, "command on a merge request ProofGate did not open; ignored");
-                    return Ok(());
-                };
-                let mut out = Vec::new();
-                // Same permission checks as `proofgate comment`.
-                commands::comment(&self.ctx, &run.to_string(), &author, &body, &mut out)
-                    .await
-                    .map_err(|e| e.to_string())?;
-                tracing::info!(%run, %author, result = %String::from_utf8_lossy(&out).trim(), "applied comment commands");
                 let cmds: Vec<Command> = pg_spec::parse_comment(&body)
                     .into_iter()
                     .filter_map(Result::ok)
                     .collect();
+                let wants_run = cmds.iter().any(|c| matches!(c, Command::Run));
+                if wants_run && !may_run(&self.ctx, &author) {
+                    tracing::warn!(%author, "refused /proofgate run: not in [policy] spec_approvers or required_approvers");
+                    return Ok(());
+                }
+                let Some(run) = store.run_for_mr(&forge, &project, mr).await? else {
+                    if wants_run {
+                        return self.start(&forge, &project, mr, "").await;
+                    }
+                    tracing::info!(%forge, %project, mr, "command on a merge request without a run; ignored");
+                    return Ok(());
+                };
+                let mut out = Vec::new();
+                // Same permission checks as `proofgate comment`.
+                commands::comment(&self.ctx, &run.to_string(), &author, &body, &mut out).await?;
+                tracing::info!(%run, %author, result = %String::from_utf8_lossy(&out).trim(), "applied comment commands");
                 if cmds
                     .iter()
                     .any(|c| matches!(c, Command::Dismiss { .. } | Command::Accept { .. }))
                 {
-                    self.spawn_refresh(run);
+                    self.follow_up(
+                        "refreshing the merge request",
+                        run,
+                        refresh(self.ctx.clone(), run),
+                    )
+                    .await?;
                 }
                 if cmds.iter().any(|c| {
                     matches!(
@@ -88,36 +154,32 @@ impl CommandSink for CliSink {
                         Command::Run | Command::Approve { .. } | Command::Answer { .. }
                     )
                 }) {
-                    self.spawn_resume(run);
+                    self.follow_up("resuming the run", run, resume(self.ctx.clone(), run))
+                        .await?;
                 }
                 Ok(())
             }
+            // Adding a label needs write access on both forges, so it is trusted like a maintainer.
             ForgeEvent::Labeled {
-                forge, project, mr, ..
-            } => {
-                match store
-                    .run_for_mr(&forge, &project, mr)
-                    .await
-                    .map_err(|e| e.to_string())?
-                {
-                    Some(run) => self.spawn_resume(run),
-                    None => {
-                        tracing::info!(%forge, %project, mr, "run label on a merge request without a run; start one with `proofgate ingest` in CI")
-                    }
+                forge,
+                project,
+                mr,
+                base_ref,
+                ..
+            } => match store.run_for_mr(&forge, &project, mr).await? {
+                Some(run) => {
+                    self.follow_up("resuming the run", run, resume(self.ctx.clone(), run))
+                        .await
                 }
-                Ok(())
-            }
+                None => self.start(&forge, &project, mr, &base_ref).await,
+            },
             ForgeEvent::Closed {
                 forge,
                 project,
                 mr,
                 merged,
             } => {
-                if let Some(run) = store
-                    .run_for_mr(&forge, &project, mr)
-                    .await
-                    .map_err(|e| e.to_string())?
-                {
+                if let Some(run) = store.run_for_mr(&forge, &project, mr).await? {
                     store
                         .append_event(
                             run,
@@ -125,12 +187,18 @@ impl CommandSink for CliSink {
                             CLOSED_EVENT,
                             &serde_json::json!({ "merged": merged }),
                         )
-                        .await
-                        .map_err(|e| e.to_string())?;
+                        .await?;
                 }
                 Ok(())
             }
         }
+    }
+}
+
+#[async_trait]
+impl CommandSink for Handler {
+    async fn handle(&self, event: ForgeEvent) -> Result<(), String> {
+        self.apply(event).await.map_err(|e| e.to_string())
     }
 }
 
@@ -195,7 +263,12 @@ pub async fn serve(ctx: Context, listen: &str) -> Result<()> {
         gitlab_secret: hook_secret.filter(|_| kind == Some(pg_core::config::ForgeKind::Gitlab)),
         bot_username: forge.as_ref().and_then(|f| f.bot_username.clone()),
         api_token,
-        sink: Arc::new(CliSink { ctx: ctx.clone() }),
+        // The server has no checkout of the repository, so it never starts runs.
+        sink: Arc::new(Handler {
+            ctx: ctx.clone(),
+            mode: Mode::Background,
+            starter: None,
+        }),
         reports: Some(Arc::new(CliReports { ctx: ctx.clone() })),
         metrics: pg_server::Metrics::default(),
     };
@@ -205,4 +278,117 @@ pub async fn serve(ctx: Context, listen: &str) -> Result<()> {
     tracing::info!(%listen, "serving webhooks");
     axum::serve(listener, pg_server::router(Arc::new(state))).await?;
     Ok(())
+}
+
+/// The event that started this CI job, from the CI environment.
+pub fn ci_event(env: &dyn Fn(&str) -> Option<String>) -> Result<Option<ForgeEvent>> {
+    if env("GITHUB_ACTIONS").as_deref() == Some("true") {
+        let name = env("GITHUB_EVENT_NAME").unwrap_or_default();
+        let path = env("GITHUB_EVENT_PATH").context("GITHUB_EVENT_PATH is not set")?;
+        let payload: serde_json::Value = serde_json::from_str(
+            &std::fs::read_to_string(&path).with_context(|| format!("reading {path}"))?,
+        )?;
+        return Ok(pg_server::events::github(&name, &payload));
+    }
+    if env("GITLAB_CI").as_deref() == Some("true") {
+        let project = env("CI_PROJECT_PATH").context("CI_PROJECT_PATH is not set")?;
+        // Trigger pipelines are not merge request pipelines, so the trigger passes the iid.
+        let Some(mr) = env("CI_MERGE_REQUEST_IID")
+            .or_else(|| env("PROOFGATE_MR_IID"))
+            .and_then(|v| v.parse().ok())
+        else {
+            return Ok(None);
+        };
+        // Comments reach CI through a pipeline trigger that passes these variables.
+        if let (Some(body), Some(author)) =
+            (env("PROOFGATE_COMMENT"), env("PROOFGATE_COMMENT_AUTHOR"))
+        {
+            return Ok(Some(ForgeEvent::Comment {
+                forge: "gitlab".into(),
+                project,
+                mr,
+                author,
+                body,
+            }));
+        }
+        let labels = env("CI_MERGE_REQUEST_LABELS").unwrap_or_default();
+        if labels
+            .split(',')
+            .any(|l| l.trim() == pg_server::events::RUN_LABEL)
+        {
+            return Ok(Some(ForgeEvent::Labeled {
+                forge: "gitlab".into(),
+                project,
+                mr,
+                head_ref: env("CI_MERGE_REQUEST_SOURCE_BRANCH_NAME").unwrap_or_default(),
+                base_ref: env("CI_MERGE_REQUEST_TARGET_BRANCH_NAME").unwrap_or_default(),
+            }));
+        }
+        return Ok(None);
+    }
+    bail!("not running in GitHub Actions or GitLab CI")
+}
+
+pub async fn run_ci_event(ctx: Context, starter: Starter) -> Result<()> {
+    let Some(event) = ci_event(&|k| std::env::var(k).ok())? else {
+        tracing::info!("nothing for ProofGate in this CI event");
+        return Ok(());
+    };
+    if let (ForgeEvent::Comment { author, .. }, Some(bot)) = (
+        &event,
+        ctx.config
+            .forge
+            .as_ref()
+            .and_then(|f| f.bot_username.as_ref()),
+    ) {
+        if author.eq_ignore_ascii_case(bot) {
+            return Ok(());
+        }
+    }
+    Handler {
+        ctx: Arc::new(ctx),
+        mode: Mode::Inline,
+        starter: Some(starter),
+    }
+    .apply(event)
+    .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashMap;
+
+    #[test]
+    fn gitlab_ci_variables_become_events() {
+        let vars: HashMap<&str, &str> = [
+            ("GITLAB_CI", "true"),
+            ("CI_PROJECT_PATH", "acme/shop"),
+            ("CI_MERGE_REQUEST_IID", "4"),
+            ("CI_MERGE_REQUEST_LABELS", "backend,proofgate"),
+            ("CI_MERGE_REQUEST_SOURCE_BRANCH_NAME", "docs"),
+            ("CI_MERGE_REQUEST_TARGET_BRANCH_NAME", "main"),
+        ]
+        .into();
+        let env = |k: &str| vars.get(k).map(|v| v.to_string());
+        assert_eq!(
+            ci_event(&env).unwrap(),
+            Some(ForgeEvent::Labeled {
+                forge: "gitlab".into(),
+                project: "acme/shop".into(),
+                mr: 4,
+                head_ref: "docs".into(),
+                base_ref: "main".into()
+            })
+        );
+        let mut with_comment = vars.clone();
+        with_comment.insert("PROOFGATE_COMMENT", "/proofgate approve");
+        with_comment.insert("PROOFGATE_COMMENT_AUTHOR", "alice");
+        let env = |k: &str| with_comment.get(k).map(|v| v.to_string());
+        assert!(
+            matches!(ci_event(&env).unwrap(), Some(ForgeEvent::Comment { author, .. }) if author == "alice")
+        );
+        let none = |_: &str| None;
+        assert!(ci_event(&none).is_err());
+    }
 }

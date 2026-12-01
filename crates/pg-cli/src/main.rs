@@ -115,6 +115,16 @@ enum Command {
         #[arg(long, default_value = "127.0.0.1:8080")]
         listen: String,
     },
+    /// Act on the forge event that started this CI job (GitHub Actions or GitLab CI).
+    CiEvent {
+        /// Business documents to start a run from when the merge request has none.
+        #[arg(long, num_args = 1.., value_delimiter = ',')]
+        documents: Vec<PathBuf>,
+        #[arg(long, default_value = ".")]
+        repo: PathBuf,
+        #[arg(long, default_value = "auto")]
+        lang: String,
+    },
     /// Allow-listing HTTPS proxy used inside the sandbox for dependency installation.
     #[command(hide = true)]
     SandboxProxy {
@@ -213,13 +223,29 @@ async fn main() -> Result<()> {
                 .await?;
         return serve::serve(ctx, listen).await;
     }
+    if let Command::CiEvent {
+        documents,
+        repo,
+        lang,
+    } = &cli.command
+    {
+        let ctx =
+            context::Context::load(&cli.config, cli.data_dir.as_deref(), cli.allow_same_model)
+                .await?;
+        let starter = serve::Starter {
+            documents: documents.clone(),
+            repo: repo.clone(),
+            lang: lang.clone(),
+        };
+        return serve::run_ci_event(ctx, starter).await;
+    }
     if let Command::SandboxProxy { listen, allow } = cli.command {
         // Long-running and logs from many tasks, so it must not hold the stdout lock below.
         return commands::sandbox_proxy(&listen, allow).await;
     }
     let mut out = std::io::stdout().lock();
     match cli.command {
-        Command::SandboxProxy { .. } | Command::Serve { .. } => Ok(()),
+        Command::SandboxProxy { .. } | Command::Serve { .. } | Command::CiEvent { .. } => Ok(()),
         Command::Init { force } => commands::init(&cli.config, force, &mut out),
         Command::Seal {
             command: SealCommand::Keygen,
@@ -245,7 +271,9 @@ async fn main() -> Result<()> {
             let ctx =
                 context::Context::load(&cli.config, cli.data_dir.as_deref(), cli.allow_same_model)
                     .await?;
-            commands::ingest(&ctx, &files, &repo, base, &lang, &mut out).await
+            commands::ingest(&ctx, &files, &repo, base, &lang, &mut out)
+                .await
+                .map(|_| ())
         }
         Command::Spec { command } => {
             let ctx =
