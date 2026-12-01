@@ -100,6 +100,17 @@ enum Command {
         #[command(subcommand)]
         command: LearnCommand,
     },
+    /// Review statistics for a repository: precision, proof rate, false
+    /// positives, time to ready and cost.
+    Stats {
+        #[arg(long, default_value = ".")]
+        repo: PathBuf,
+        /// Also write a static HTML page here.
+        #[arg(long)]
+        html: Option<PathBuf>,
+        #[arg(long)]
+        json: bool,
+    },
     /// Repository conventions learned from dismissals; inactive until approved.
     Conventions {
         #[command(subcommand)]
@@ -347,6 +358,12 @@ async fn main() -> Result<()> {
                     .await
                 }
             }
+        }
+        Command::Stats { repo, html, json } => {
+            let ctx =
+                context::Context::load(&cli.config, cli.data_dir.as_deref(), cli.allow_same_model)
+                    .await?;
+            commands::stats(&ctx, &repo, html.as_deref(), json, &mut out).await
         }
         Command::Conventions { command } => {
             let ctx =

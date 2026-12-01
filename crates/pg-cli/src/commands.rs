@@ -610,3 +610,32 @@ pub async fn conventions_review(
     }
     Ok(())
 }
+
+pub async fn stats(
+    ctx: &Context,
+    repo: &Path,
+    html: Option<&Path>,
+    json: bool,
+    out: &mut impl Write,
+) -> Result<()> {
+    let repo = repo
+        .canonicalize()
+        .with_context(|| format!("repository {}", repo.display()))?;
+    let s = pg_learn::stats::collect(
+        &ctx.store,
+        &repo.display().to_string(),
+        ctx.config.policy.learn.min_verdicts,
+    )
+    .await?;
+    if json {
+        writeln!(out, "{}", serde_json::to_string_pretty(&s)?)?;
+    } else {
+        write!(out, "{}", pg_learn::stats::render_text(&s))?;
+    }
+    if let Some(path) = html {
+        std::fs::write(path, pg_learn::stats::render_html(&s))
+            .with_context(|| format!("writing {}", path.display()))?;
+        writeln!(out, "wrote {}", path.display())?;
+    }
+    Ok(())
+}

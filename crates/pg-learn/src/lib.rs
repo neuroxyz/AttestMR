@@ -9,6 +9,7 @@ pub mod capture;
 pub mod conventions;
 pub mod policy;
 pub mod precision;
+pub mod stats;
 pub mod verdict;
 
 use pg_core::config::LearnPolicy;
