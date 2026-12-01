@@ -53,6 +53,9 @@ enum Command {
         /// Language of the documents: auto, en or bn. Bangla makes the spec bilingual.
         #[arg(long, default_value = "auto")]
         lang: String,
+        /// Print the new run as JSON.
+        #[arg(long)]
+        json: bool,
     },
     /// Review, answer and approve a run's spec.
     Spec {
@@ -85,6 +88,14 @@ enum Command {
         /// Also exit non-zero when the report has blocking items.
         #[arg(long)]
         check: bool,
+        /// Report, blocking reasons and finding locations as JSON.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Review findings' executable proofs.
+    Proof {
+        #[command(subcommand)]
+        command: ProofCommand,
     },
     /// Risk score of a change, with the contribution of every factor.
     Risk {
@@ -259,7 +270,15 @@ enum RunCommand {
     List {
         #[arg(long, default_value_t = 20)]
         limit: u32,
+        #[arg(long)]
+        json: bool,
     },
+}
+
+#[derive(Debug, Subcommand)]
+enum ProofCommand {
+    /// Run a review finding's proof in the sandbox against the work branch and its base.
+    Run { run: String, finding: String },
 }
 
 #[tokio::main]
@@ -312,7 +331,9 @@ async fn main() -> Result<()> {
                     commands::status(&ctx, &id, json, &mut out).await
                 }
                 RunCommand::Resume { id } => commands::resume(&ctx, &id, &mut out).await,
-                RunCommand::List { limit } => commands::list(&ctx, limit, &mut out).await,
+                RunCommand::List { limit, json } => {
+                    commands::list(&ctx, limit, json, &mut out).await
+                }
             }
         }
         Command::Ingest {
@@ -320,13 +341,26 @@ async fn main() -> Result<()> {
             repo,
             base,
             lang,
+            json,
         } => {
             let ctx =
                 context::Context::load(&cli.config, cli.data_dir.as_deref(), cli.allow_same_model)
                     .await?;
-            commands::ingest(&ctx, &files, &repo, base, &lang, &mut out)
-                .await
-                .map(|_| ())
+            if json {
+                let mut log = Vec::new();
+                let id = commands::ingest(&ctx, &files, &repo, base, &lang, &mut log).await?;
+                let run = ctx.store.load_run(id).await?;
+                writeln!(
+                    out,
+                    "{}",
+                    serde_json::json!({ "run": id.to_string(), "status": run.status })
+                )?;
+                Ok(())
+            } else {
+                commands::ingest(&ctx, &files, &repo, base, &lang, &mut out)
+                    .await
+                    .map(|_| ())
+            }
         }
         Command::Spec { command } => {
             let ctx =
@@ -392,11 +426,19 @@ async fn main() -> Result<()> {
                     .await?;
             commands::learn_sync(&ctx, run.as_deref(), &mut out).await
         }
-        Command::Report { run, check } => {
+        Command::Report { run, check, json } => {
             let ctx =
                 context::Context::load(&cli.config, cli.data_dir.as_deref(), cli.allow_same_model)
                     .await?;
-            commands::report(&ctx, &run, check, &mut out).await
+            commands::report(&ctx, &run, check, json, &mut out).await
+        }
+        Command::Proof {
+            command: ProofCommand::Run { run, finding },
+        } => {
+            let ctx =
+                context::Context::load(&cli.config, cli.data_dir.as_deref(), cli.allow_same_model)
+                    .await?;
+            commands::proof_run(&ctx, &run, &finding, &mut out).await
         }
         Command::Risk { base, head, repo } => {
             let ctx =

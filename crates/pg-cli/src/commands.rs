@@ -101,8 +101,17 @@ pub async fn resume(ctx: &Context, id: &str, out: &mut impl Write) -> Result<()>
     }
 }
 
-pub async fn list(ctx: &Context, limit: u32, out: &mut impl Write) -> Result<()> {
-    for (id, status, created) in ctx.store.list_runs(limit).await? {
+pub async fn list(ctx: &Context, limit: u32, json: bool, out: &mut impl Write) -> Result<()> {
+    let runs = ctx.store.list_runs(limit).await?;
+    if json {
+        let items: Vec<_> = runs
+            .iter()
+            .map(|(id, status, created)| serde_json::json!({ "id": id.to_string(), "status": status, "created_at": created }))
+            .collect();
+        writeln!(out, "{}", serde_json::Value::Array(items))?;
+        return Ok(());
+    }
+    for (id, status, created) in runs {
         writeln!(out, "{id}  {status:<18} {created}")?;
     }
     Ok(())
@@ -459,11 +468,31 @@ pub fn risk(
     Ok(())
 }
 
-pub async fn report(ctx: &Context, id: &str, check: bool, out: &mut impl Write) -> Result<()> {
+/// The report as the editor extension and the server API consume it.
+pub fn report_json(ctx: &Context, report: &pg_forge::report::Report) -> serde_json::Value {
+    ctx.redactor.redact_json(&serde_json::json!({
+        "markdown": report.markdown,
+        "ready": report.ready(),
+        "blocking": report.blocking,
+        "findings": report.inline,
+    }))
+}
+
+pub async fn report(
+    ctx: &Context,
+    id: &str,
+    check: bool,
+    json: bool,
+    out: &mut impl Write,
+) -> Result<()> {
     let id = parse_id(id)?;
     let run = ctx.store.load_run(id).await?;
     let report = pg_forge::step::local_report(&ctx.store, &ctx.data_dir, &run, &ctx.config).await?;
-    write!(out, "{}", ctx.redactor.redact_str(&report.markdown))?;
+    if json {
+        writeln!(out, "{}", report_json(ctx, &report))?;
+    } else {
+        write!(out, "{}", ctx.redactor.redact_str(&report.markdown))?;
+    }
     if check && !report.ready() {
         anyhow::bail!("blocked: {}", report.blocking.join("; "));
     }
@@ -637,5 +666,56 @@ pub async fn stats(
             .with_context(|| format!("writing {}", path.display()))?;
         writeln!(out, "wrote {}", path.display())?;
     }
+    Ok(())
+}
+
+/// Runs one finding's proof on the work branch and on its base, in the sandbox.
+pub async fn proof_run(ctx: &Context, id: &str, finding: &str, out: &mut impl Write) -> Result<()> {
+    use pg_review::verify::{ProofRunner, Revision, SandboxRunner};
+    let id = parse_id(id)?;
+    let run = ctx.store.load_run(id).await?;
+    let review = run
+        .step(pg_core::StepKind::Review)
+        .and_then(|s| s.output.clone())
+        .context("the run has no review yet")?;
+    let tiers: Vec<pg_review::debate::TieredFinding> =
+        serde_json::from_value(review["findings"].clone())?;
+    let f = tiers
+        .iter()
+        .find(|t| t.id == finding)
+        .with_context(|| format!("no finding {finding} in run {id}"))?;
+    let proof = f
+        .proof
+        .clone()
+        .or_else(|| f.members.first().map(|m| m.finding.proof.clone()))
+        .filter(|p| !matches!(p, pg_review::Proof::None))
+        .with_context(|| format!("{finding} has no executable proof"))?;
+    let branch = run
+        .step(pg_core::StepKind::Code)
+        .and_then(|s| {
+            s.output
+                .as_ref()
+                .and_then(|o| o["branch"].as_str().map(String::from))
+        })
+        .context("the run has no work branch")?;
+    let repo = Path::new(&run.repo);
+    let tmp = tempfile::tempdir()?;
+    let (base, head, _) =
+        pg_security::scanners::checkouts(repo, &run.base_ref, &branch, tmp.path()).await?;
+    let language = pg_spec::hidden::conventions::detect(&head, &ctx.config.project.languages)
+        .map(|c| c.language)
+        .unwrap_or(pg_spec::hidden::TestLanguage::Python);
+    let services = ctx.services().await?;
+    let runner = SandboxRunner {
+        sandbox: services.code.sandbox.as_ref(),
+        config: &ctx.config.sandbox,
+        language,
+        head,
+        base,
+    };
+    let on_head = runner.run(&proof, Revision::Head).await;
+    let on_base = runner.run(&proof, Revision::Base).await;
+    let result = serde_json::json!({ "finding": finding, "head": on_head, "base": on_base });
+    writeln!(out, "{}", ctx.redactor.redact_json(&result))?;
     Ok(())
 }

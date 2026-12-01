@@ -119,6 +119,7 @@ pub fn router(state: Arc<ServerState>) -> Router {
         .route("/api/runs/{id}", get(run_status))
         .route("/api/runs/{id}/events", get(run_events))
         .route("/api/runs/{id}/report", get(run_report))
+        .route("/api/runs/{id}/spec", get(run_spec))
         .layer(DefaultBodyLimit::max(MAX_BODY))
         .with_state(state)
 }
@@ -324,5 +325,32 @@ async fn run_report(
     match reports.report(id).await {
         Ok(v) => Json(v).into_response(),
         Err(e) => reply(StatusCode::NOT_FOUND, &e),
+    }
+}
+
+async fn run_spec(
+    State(s): State<Arc<ServerState>>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> Response {
+    if let Err(e) = authorized(&s, &headers) {
+        return e.into_response();
+    }
+    let Ok(id) = parse_run(&id) else {
+        return reply(StatusCode::BAD_REQUEST, "invalid run id");
+    };
+    let dir = pg_spec::SpecDir::new(&s.data_dir, &id.to_string());
+    let (Ok(json), Ok(markdown)) = (
+        std::fs::read_to_string(dir.json_path()),
+        std::fs::read_to_string(dir.markdown_path()),
+    ) else {
+        return reply(StatusCode::NOT_FOUND, "no spec for this run");
+    };
+    match serde_json::from_str::<Value>(&json) {
+        Ok(spec) => Json(json!({ "spec": spec, "markdown": markdown })).into_response(),
+        Err(_) => reply(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "stored spec is unreadable",
+        ),
     }
 }

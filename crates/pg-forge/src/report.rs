@@ -44,12 +44,16 @@ pub struct ReportInput<'a> {
 }
 
 /// A comment anchored to a diff line.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct InlineItem {
     /// Finding id; inline comments are posted once per id.
     pub id: String,
+    /// PROVEN or AGREED.
+    pub tier: String,
     pub path: String,
     pub line: u32,
+    /// The reviewer's claim, unescaped: model output, so callers escape it for display.
+    pub claim: String,
     pub body: String,
 }
 
@@ -488,6 +492,8 @@ pub fn render(input: &ReportInput) -> Report {
             }
             inline.push(InlineItem {
                 id: f.id.clone(),
+                tier: "PROVEN".into(),
+                claim: lead.claim.clone(),
                 path: lead.location.file.clone(),
                 line: lead.location.start_line,
                 body: format!(
@@ -537,6 +543,8 @@ pub fn render(input: &ReportInput) -> Report {
             }
             inline.push(InlineItem {
                 id: f.id.clone(),
+                tier: "AGREED".into(),
+                claim: lead.claim.clone(),
                 path: lead.location.file.clone(),
                 line: lead.location.start_line,
                 body: format!(

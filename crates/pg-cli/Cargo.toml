@@ -12,6 +12,7 @@ name = "proofgate"
 path = "src/main.rs"
 
 [dependencies]
+tempfile.workspace = true
 async-trait.workspace = true
 axum.workspace = true
 anyhow.workspace = true
@@ -37,7 +38,6 @@ tracing-subscriber.workspace = true
 
 [dev-dependencies]
 wiremock.workspace = true
-tempfile.workspace = true
 
 [lints]
 workspace = true
