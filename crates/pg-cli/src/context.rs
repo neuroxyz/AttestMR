@@ -9,6 +9,7 @@ use pg_ingest::{IngestServices, IngestStep, SpecApprovalStep};
 use pg_llm::Providers;
 use pg_quality::cheat_step::CheatCheckStep;
 use pg_quality::mutation_step::MutationStep;
+use pg_quality::risk_step::RiskStep;
 use pg_quality::step::TestStep;
 use pg_review::step::{ReviewServices, ReviewStep};
 use pg_sandbox::{ContainerSandbox, Sandbox, UnavailableSandbox};
@@ -152,6 +153,7 @@ impl Context {
             StepKind::Mutation,
             Arc::new(MutationStep(services.code.clone())),
         );
+        registry.register(StepKind::Risk, Arc::new(RiskStep(services.code.clone())));
         registry.register(
             StepKind::Security,
             Arc::new(SecurityStep(services.security.clone())),

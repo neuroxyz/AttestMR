@@ -556,12 +556,40 @@
             "proof_runs": 3
           }
         },
-        "risk": {
-          "$ref": "#/$defs/RiskThresholds",
-          "default": {
-            "high": 70,
-            "medium": 30
-          }
+        "routing": {
+          "default": [
+            {
+              "approvers": [],
+              "judge": false,
+              "min_score": 0,
+              "mutation_required": false,
+              "name": "low",
+              "reviewers": 1
+            },
+            {
+              "approvers": [],
+              "judge": false,
+              "min_score": 30,
+              "mutation_required": false,
+              "name": "medium",
+              "reviewers": 2
+            },
+            {
+              "approvers": [
+                "codeowners"
+              ],
+              "judge": true,
+              "min_score": 70,
+              "mutation_required": true,
+              "name": "high",
+              "reviewers": 2
+            }
+          ],
+          "description": "Risk-based routing: the rule with the highest `min_score` at or below\nthe change's risk score decides review depth and approvers.",
+          "items": {
+            "$ref": "#/$defs/RouteRule"
+          },
+          "type": "array"
         },
         "spec_approvers": {
           "default": [],
@@ -821,28 +849,6 @@
       },
       "type": "object"
     },
-    "RiskThresholds": {
-      "additionalProperties": false,
-      "properties": {
-        "high": {
-          "default": 70,
-          "description": "Scores at or above this are high risk.",
-          "format": "uint8",
-          "maximum": 255,
-          "minimum": 0,
-          "type": "integer"
-        },
-        "medium": {
-          "default": 30,
-          "description": "Scores below this are low risk.",
-          "format": "uint8",
-          "maximum": 255,
-          "minimum": 0,
-          "type": "integer"
-        }
-      },
-      "type": "object"
-    },
     "Role": {
       "description": "The jobs a model can be given. Separate roles exist so that, for example,\nthe author of hidden tests can be required to differ from the coder.",
       "oneOf": [
@@ -863,6 +869,51 @@
           "type": "string"
         }
       ]
+    },
+    "RouteRule": {
+      "additionalProperties": false,
+      "properties": {
+        "approvers": {
+          "default": [],
+          "description": "Approvers to request; \"codeowners\" expands to the owners of changed files.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "judge": {
+          "default": false,
+          "description": "Use the judge role to check proofs against requirements.",
+          "type": "boolean"
+        },
+        "min_score": {
+          "description": "Inclusive lower bound of the risk score (0-100).",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "mutation_required": {
+          "default": false,
+          "type": "boolean"
+        },
+        "name": {
+          "type": "string"
+        },
+        "reviewers": {
+          "description": "Blind reviewers: 1 or 2. Two reviewers debate.",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "name",
+        "min_score",
+        "reviewers"
+      ],
+      "type": "object"
     },
     "SandboxConfig": {
       "additionalProperties": false,
@@ -1216,10 +1267,34 @@
           "max_fix_loops": 2,
           "proof_runs": 3
         },
-        "risk": {
-          "high": 70,
-          "medium": 30
-        },
+        "routing": [
+          {
+            "approvers": [],
+            "judge": false,
+            "min_score": 0,
+            "mutation_required": false,
+            "name": "low",
+            "reviewers": 1
+          },
+          {
+            "approvers": [],
+            "judge": false,
+            "min_score": 30,
+            "mutation_required": false,
+            "name": "medium",
+            "reviewers": 2
+          },
+          {
+            "approvers": [
+              "codeowners"
+            ],
+            "judge": true,
+            "min_score": 70,
+            "mutation_required": true,
+            "name": "high",
+            "reviewers": 2
+          }
+        ],
         "spec_approvers": []
       }
     },

@@ -81,10 +81,11 @@ string_enum! {
         Code => "code",
         Test => "test",
         CheatCheck => "cheat_check",
-        Mutation => "mutation",
         Security => "security",
-        Review => "review",
+        // Risk comes before mutation and review because it decides their depth.
         Risk => "risk",
+        Mutation => "mutation",
+        Review => "review",
         OpenMr => "open_mr",
         Learn => "learn",
     }

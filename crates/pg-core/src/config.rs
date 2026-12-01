@@ -629,13 +629,15 @@ pub struct ForgeConfig {
     pub token_env: Option<String>,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PolicyConfig {
     #[serde(default)]
     pub budgets: BudgetConfig,
-    #[serde(default)]
-    pub risk: RiskThresholds,
+    /// Risk-based routing: the rule with the highest `min_score` at or below
+    /// the change's risk score decides review depth and approvers.
+    #[serde(default = "default_routing")]
+    pub routing: Vec<RouteRule>,
     /// Users or groups allowed to approve specs.
     #[serde(default)]
     pub spec_approvers: Vec<String>,
@@ -772,6 +774,22 @@ impl Default for QualityPolicy {
     }
 }
 
+impl Default for PolicyConfig {
+    fn default() -> Self {
+        Self {
+            budgets: BudgetConfig::default(),
+            routing: default_routing(),
+            spec_approvers: Vec::new(),
+            required_approvers: Vec::new(),
+            hidden_tests: HiddenTestPolicy::default(),
+            quality: QualityPolicy::default(),
+            cheating: CheatingPolicy::default(),
+            mutation: MutationPolicy::default(),
+            review: ReviewPolicy::default(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct HiddenTestPolicy {
@@ -823,28 +841,58 @@ pub struct BudgetConfig {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct RiskThresholds {
-    /// Scores below this are low risk.
-    #[serde(default = "default_risk_medium")]
-    pub medium: u8,
-    /// Scores at or above this are high risk.
-    #[serde(default = "default_risk_high")]
-    pub high: u8,
+pub struct RouteRule {
+    pub name: String,
+    /// Inclusive lower bound of the risk score (0-100).
+    pub min_score: u8,
+    /// Blind reviewers: 1 or 2. Two reviewers debate.
+    pub reviewers: u8,
+    /// Use the judge role to check proofs against requirements.
+    #[serde(default)]
+    pub judge: bool,
+    #[serde(default)]
+    pub mutation_required: bool,
+    /// Approvers to request; "codeowners" expands to the owners of changed files.
+    #[serde(default)]
+    pub approvers: Vec<String>,
 }
 
-fn default_risk_medium() -> u8 {
-    30
-}
-fn default_risk_high() -> u8 {
-    70
+fn default_routing() -> Vec<RouteRule> {
+    vec![
+        RouteRule {
+            name: "low".into(),
+            min_score: 0,
+            reviewers: 1,
+            judge: false,
+            mutation_required: false,
+            approvers: vec![],
+        },
+        RouteRule {
+            name: "medium".into(),
+            min_score: 30,
+            reviewers: 2,
+            judge: false,
+            mutation_required: false,
+            approvers: vec![],
+        },
+        RouteRule {
+            name: "high".into(),
+            min_score: 70,
+            reviewers: 2,
+            judge: true,
+            mutation_required: true,
+            approvers: vec!["codeowners".into()],
+        },
+    ]
 }
 
-impl Default for RiskThresholds {
-    fn default() -> Self {
-        Self {
-            medium: default_risk_medium(),
-            high: default_risk_high(),
-        }
+impl PolicyConfig {
+    /// The routing rule for a risk score.
+    pub fn route(&self, score: u32) -> Option<&RouteRule> {
+        self.routing
+            .iter()
+            .filter(|r| u32::from(r.min_score) <= score)
+            .max_by_key(|r| r.min_score)
     }
 }
 
@@ -930,10 +978,20 @@ impl Config {
                 )));
             }
         }
-        if self.policy.risk.medium >= self.policy.risk.high || self.policy.risk.high > 100 {
+        let routing = &self.policy.routing;
+        if routing.is_empty() || !routing.iter().any(|r| r.min_score == 0) {
             return Err(CoreError::Config(
-                "policy.risk: need medium < high <= 100".to_owned(),
+                "policy.routing needs a rule with min_score = 0".to_owned(),
             ));
+        }
+        if let Some(r) = routing
+            .iter()
+            .find(|r| r.min_score > 100 || !(1..=2).contains(&r.reviewers))
+        {
+            return Err(CoreError::Config(format!(
+                "policy.routing rule {:?}: min_score must be <= 100 and reviewers 1 or 2",
+                r.name
+            )));
         }
         if self.sandbox.cpus <= 0.0 || self.sandbox.memory_mb == 0 || self.sandbox.timeout_secs == 0
         {
@@ -1021,6 +1079,26 @@ mod tests {
         assert_eq!(
             config.policy.budgets.max_usd_per_step.get(&StepKind::Code),
             Some(&Usd::from_dollars(3.0))
+        );
+    }
+
+    #[test]
+    fn routing_is_data() {
+        let c = Config::default();
+        assert_eq!(c.policy.route(0).unwrap().name, "low");
+        assert_eq!(c.policy.route(29).unwrap().reviewers, 1);
+        assert_eq!(c.policy.route(30).unwrap().name, "medium");
+        let high = c.policy.route(85).unwrap();
+        assert!(high.judge && high.mutation_required && high.approvers == ["codeowners"]);
+        let custom = Config::from_toml(
+            "[[policy.routing]]\nname = \"all\"\nmin_score = 0\nreviewers = 2\njudge = true\n",
+        )
+        .unwrap();
+        assert_eq!(custom.policy.route(99).unwrap().name, "all");
+        assert!(
+            Config::from_toml("[[policy.routing]]\nname = \"x\"\nmin_score = 10\nreviewers = 1\n")
+                .is_err(),
+            "no rule for low scores"
         );
     }
 

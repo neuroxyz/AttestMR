@@ -123,9 +123,26 @@ allow_same_model = false
 # Environment variable with the age key (from `proofgate seal keygen`).
 seal_key_env = "PROOFGATE_SEAL_KEY"
 
-[policy.risk]
-medium = 30
-high = 70
+# Risk-based routing (data, not code): the rule with the highest min_score at or
+# below the change's risk score (0-100) applies. "codeowners" requests the owners
+# of the changed files from CODEOWNERS.
+[[policy.routing]]
+name = "low"
+min_score = 0
+reviewers = 1
+
+[[policy.routing]]
+name = "medium"
+min_score = 30
+reviewers = 2
+
+[[policy.routing]]
+name = "high"
+min_score = 70
+reviewers = 2
+judge = true
+mutation_required = true
+approvers = ["codeowners"]
 
 [paths]
 # Files the coder may change.

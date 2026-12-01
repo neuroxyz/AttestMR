@@ -81,6 +81,17 @@ fn fix_feedback(proven: &[&TieredFinding], language: TestLanguage) -> Vec<String
     out
 }
 
+/// Whether the second reviewer and the judge take part, from the risk route.
+pub fn review_depth(route: Option<&serde_json::Value>) -> (bool, bool) {
+    match route {
+        Some(r) => (
+            r["reviewers"].as_u64().unwrap_or(2) >= 2,
+            r["judge"].as_bool().unwrap_or(false),
+        ),
+        None => (true, true),
+    }
+}
+
 /// Every reviewer and judge call is charged to the run's review budget.
 fn meter<'a>(
     p: &'a Arc<dyn pg_llm::LlmProvider>,
@@ -110,9 +121,23 @@ impl StepHandler for ReviewStep {
         let config = &s.code.config;
         check_reviewer_independence(config).map_err(StepError::Failed)?;
         let providers = &s.security.providers;
+        // Risk routing decides review depth; without a risk step, use everything configured.
+        let route = ctx
+            .run
+            .step(StepKind::Risk)
+            .and_then(|st| st.output.clone());
+        let (want_b, want_judge) = review_depth(route.as_ref());
         let a = providers.for_role(Role::ReviewerA)?;
-        let b = providers.for_role(Role::ReviewerB).ok();
-        let judge = providers.for_role(Role::Judge).ok();
+        let b = if want_b {
+            providers.for_role(Role::ReviewerB).ok()
+        } else {
+            None
+        };
+        let judge = if want_judge {
+            providers.for_role(Role::Judge).ok()
+        } else {
+            None
+        };
         let (ma, mb, mj) = (
             meter(&a, providers, ctx),
             b.as_ref().map(|p| meter(p, providers, ctx)),
@@ -297,5 +322,23 @@ impl StepHandler for ReviewStep {
             "hidden_after_fix": hidden_after_fix,
             "regression_commit": regression_commit,
         })))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn depth_follows_the_route() {
+        assert_eq!(
+            review_depth(Some(&serde_json::json!({"reviewers": 1, "judge": false}))),
+            (false, false)
+        );
+        assert_eq!(
+            review_depth(Some(&serde_json::json!({"reviewers": 2, "judge": true}))),
+            (true, true)
+        );
+        assert_eq!(review_depth(None), (true, true));
     }
 }
