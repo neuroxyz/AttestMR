@@ -149,16 +149,19 @@ pub enum Role {
     TestAuthor,
     ReviewerA,
     ReviewerB,
+    /// Checks that a proof's assertion matches the requirement it cites.
+    Judge,
     Triage,
     Summary,
 }
 
 impl Role {
-    pub const ALL: [Role; 6] = [
+    pub const ALL: [Role; 7] = [
         Role::Coder,
         Role::TestAuthor,
         Role::ReviewerA,
         Role::ReviewerB,
+        Role::Judge,
         Role::Triage,
         Role::Summary,
     ];
@@ -169,6 +172,7 @@ impl Role {
             Role::TestAuthor => "test_author",
             Role::ReviewerA => "reviewer_a",
             Role::ReviewerB => "reviewer_b",
+            Role::Judge => "judge",
             Role::Triage => "triage",
             Role::Summary => "summary",
         }
@@ -646,6 +650,46 @@ pub struct PolicyConfig {
     pub cheating: CheatingPolicy,
     #[serde(default)]
     pub mutation: MutationPolicy,
+    #[serde(default)]
+    pub review: ReviewPolicy,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ReviewPolicy {
+    /// Rounds of "fix the proven findings, then review again".
+    #[serde(default = "default_fix_loops")]
+    pub max_fix_loops: u32,
+    /// Add verified proof tests to the MR as regression tests, in a separate commit.
+    #[serde(default)]
+    pub add_regression_tests: bool,
+    /// Characters of related code (definitions and callers) given to reviewers.
+    #[serde(default = "default_context_budget")]
+    pub context_budget_chars: usize,
+    /// Each proof runs this many times; inconsistent results mean flaky, rejected.
+    #[serde(default = "default_proof_runs")]
+    pub proof_runs: u32,
+}
+
+fn default_fix_loops() -> u32 {
+    2
+}
+fn default_context_budget() -> usize {
+    24_000
+}
+fn default_proof_runs() -> u32 {
+    3
+}
+
+impl Default for ReviewPolicy {
+    fn default() -> Self {
+        Self {
+            max_fix_loops: default_fix_loops(),
+            add_regression_tests: false,
+            context_budget_chars: default_context_budget(),
+            proof_runs: default_proof_runs(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]

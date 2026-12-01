@@ -547,6 +547,15 @@
           },
           "type": "array"
         },
+        "review": {
+          "$ref": "#/$defs/ReviewPolicy",
+          "default": {
+            "add_regression_tests": false,
+            "context_budget_chars": 24000,
+            "max_fix_loops": 2,
+            "proof_runs": 3
+          }
+        },
         "risk": {
           "$ref": "#/$defs/RiskThresholds",
           "default": {
@@ -780,6 +789,38 @@
       },
       "type": "object"
     },
+    "ReviewPolicy": {
+      "additionalProperties": false,
+      "properties": {
+        "add_regression_tests": {
+          "default": false,
+          "description": "Add verified proof tests to the MR as regression tests, in a separate commit.",
+          "type": "boolean"
+        },
+        "context_budget_chars": {
+          "default": 24000,
+          "description": "Characters of related code (definitions and callers) given to reviewers.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "max_fix_loops": {
+          "default": 2,
+          "description": "Rounds of \"fix the proven findings, then review again\".",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "proof_runs": {
+          "default": 3,
+          "description": "Each proof runs this many times; inconsistent results mean flaky, rejected.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    },
     "RiskThresholds": {
       "additionalProperties": false,
       "properties": {
@@ -804,15 +845,24 @@
     },
     "Role": {
       "description": "The jobs a model can be given. Separate roles exist so that, for example,\nthe author of hidden tests can be required to differ from the coder.",
-      "enum": [
-        "coder",
-        "test_author",
-        "reviewer_a",
-        "reviewer_b",
-        "triage",
-        "summary"
-      ],
-      "type": "string"
+      "oneOf": [
+        {
+          "enum": [
+            "coder",
+            "test_author",
+            "reviewer_a",
+            "reviewer_b",
+            "triage",
+            "summary"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "judge",
+          "description": "Checks that a proof's assertion matches the requirement it cites.",
+          "type": "string"
+        }
+      ]
     },
     "SandboxConfig": {
       "additionalProperties": false,
@@ -1160,6 +1210,12 @@
           "min_changed_line_coverage": 0.8
         },
         "required_approvers": [],
+        "review": {
+          "add_regression_tests": false,
+          "context_budget_chars": 24000,
+          "max_fix_loops": 2,
+          "proof_runs": 3
+        },
         "risk": {
           "high": 70,
           "medium": 30

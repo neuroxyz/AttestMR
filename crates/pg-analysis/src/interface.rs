@@ -410,6 +410,55 @@ fn rust(ctx: &Ctx, node: Node, owner: Option<&str>, out: &mut Vec<Symbol>) {
     }
 }
 
+/// Every function, method and class definition (any visibility) with its
+/// line span, for finding the code around changed lines.
+pub fn definitions(language: SourceLanguage, source: &str) -> Vec<(String, u32, u32)> {
+    let Ok(tree) = parse(language, source) else {
+        return Vec::new();
+    };
+    let kinds: &[&str] = match language {
+        SourceLanguage::Python => &["function_definition", "class_definition"],
+        SourceLanguage::Rust => &[
+            "function_item",
+            "impl_item",
+            "struct_item",
+            "enum_item",
+            "trait_item",
+        ],
+        _ => &[
+            "function_declaration",
+            "method_definition",
+            "class_declaration",
+            "arrow_function",
+            "function_expression",
+        ],
+    };
+    let mut out = Vec::new();
+    let mut stack = vec![tree.root_node()];
+    while let Some(n) = stack.pop() {
+        if kinds.contains(&n.kind()) {
+            let name = n
+                .child_by_field_name("name")
+                .or_else(|| n.child_by_field_name("type"))
+                .or_else(|| n.parent().and_then(|p| p.child_by_field_name("name")))
+                .and_then(|x| x.utf8_text(source.as_bytes()).ok())
+                .unwrap_or("")
+                .to_owned();
+            if !name.is_empty() {
+                out.push((
+                    name,
+                    n.start_position().row as u32 + 1,
+                    n.end_position().row as u32 + 1,
+                ));
+            }
+        }
+        let mut c = n.walk();
+        stack.extend(n.children(&mut c));
+    }
+    out.sort_by_key(|(_, s, _)| *s);
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
