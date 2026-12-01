@@ -1,1 +1,15 @@
-//! Test agent and mutation testing.
+//! Visible tests and coverage, and mutation testing of changed lines.
+
+pub mod coverage;
+pub mod step;
+pub mod visible;
+
+#[derive(Debug, thiserror::Error)]
+pub enum QualityError {
+    #[error("sandbox error: {0}")]
+    Sandbox(#[from] pg_sandbox::SandboxError),
+    #[error("io error: {0}")]
+    Io(#[from] std::io::Error),
+    #[error("{0}")]
+    Config(String),
+}

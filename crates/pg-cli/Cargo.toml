@@ -17,6 +17,7 @@ clap.workspace = true
 pg-core.workspace = true
 pg-ingest.workspace = true
 pg-llm.workspace = true
+pg-quality.workspace = true
 pg-sandbox.workspace = true
 pg-spec.workspace = true
 pg-workers.workspace = true

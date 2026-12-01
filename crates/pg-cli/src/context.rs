@@ -7,6 +7,7 @@ use anyhow::{bail, Context as _, Result};
 use pg_core::{Config, Pipeline, Redactor, StepKind, StepRegistry, Store};
 use pg_ingest::{IngestServices, IngestStep, SpecApprovalStep};
 use pg_llm::Providers;
+use pg_quality::step::TestStep;
 use pg_sandbox::{ContainerSandbox, Sandbox, UnavailableSandbox};
 use pg_spec::hidden::{HiddenServices, HiddenTestsStep};
 use pg_workers::step::{CodeServices, CodeStep};
@@ -129,6 +130,7 @@ impl Context {
             Arc::new(HiddenTestsStep(services.hidden.clone())),
         );
         registry.register(StepKind::Code, Arc::new(CodeStep(services.code.clone())));
+        registry.register(StepKind::Test, Arc::new(TestStep(services.code.clone())));
         Pipeline::new(
             self.store.clone(),
             registry,

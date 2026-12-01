@@ -90,8 +90,27 @@ pub struct ProjectConfig {
     pub serve_command: Option<String>,
     #[serde(default = "default_serve_port")]
     pub serve_port: u16,
+    /// Runs the tests with coverage. Defaults per language: coverage.py, c8, cargo-llvm-cov.
+    #[serde(default)]
+    pub coverage_command: Option<String>,
+    /// Report written by `coverage_command`, relative to the repository root.
+    #[serde(default)]
+    pub coverage_report: Option<String>,
+    #[serde(default)]
+    pub coverage_format: Option<CoverageFormat>,
     #[serde(default)]
     pub team_language: TeamLanguage,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum CoverageFormat {
+    /// `coverage json` output.
+    CoveragePy,
+    /// Istanbul `coverage-final.json` (c8, nyc, jest, vitest).
+    Istanbul,
+    /// `cargo llvm-cov --json`.
+    LlvmCov,
 }
 
 fn default_serve_port() -> u16 {
@@ -109,6 +128,9 @@ impl Default for ProjectConfig {
             cli_command: None,
             serve_command: None,
             serve_port: default_serve_port(),
+            coverage_command: None,
+            coverage_report: None,
+            coverage_format: None,
             team_language: TeamLanguage::default(),
         }
     }
@@ -504,6 +526,35 @@ pub struct PolicyConfig {
     pub required_approvers: Vec<String>,
     #[serde(default)]
     pub hidden_tests: HiddenTestPolicy,
+    #[serde(default)]
+    pub quality: QualityPolicy,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct QualityPolicy {
+    /// Below this share of covered changed lines, the coder is asked to add tests.
+    #[serde(default = "default_min_coverage")]
+    pub min_changed_line_coverage: f64,
+    /// How many times the coder is asked to add missing tests.
+    #[serde(default = "default_add_tests_attempts")]
+    pub add_tests_attempts: u32,
+}
+
+fn default_min_coverage() -> f64 {
+    0.8
+}
+fn default_add_tests_attempts() -> u32 {
+    1
+}
+
+impl Default for QualityPolicy {
+    fn default() -> Self {
+        Self {
+            min_changed_line_coverage: default_min_coverage(),
+            add_tests_attempts: default_add_tests_attempts(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]

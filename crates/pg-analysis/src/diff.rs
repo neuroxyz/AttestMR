@@ -1,0 +1,142 @@
+//! What changed between the base and the work branch, from `git diff`.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
+
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, thiserror::Error)]
+pub enum DiffError {
+    #[error("git {0} failed: {1}")]
+    Git(String, String),
+    #[error("io error: {0}")]
+    Io(#[from] std::io::Error),
+}
+
+/// Added or modified lines in the head version, per file (1-based line numbers).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChangedLines {
+    pub files: BTreeMap<String, BTreeSet<u32>>,
+    /// Files removed in head.
+    pub deleted: BTreeSet<String>,
+}
+
+impl ChangedLines {
+    pub fn total(&self) -> usize {
+        self.files.values().map(BTreeSet::len).sum()
+    }
+}
+
+pub(crate) fn git(repo: &Path, args: &[&str]) -> Result<String, DiffError> {
+    let out = std::process::Command::new("git")
+        .arg("-C")
+        .arg(repo)
+        .args([
+            "-c",
+            "core.hooksPath=/dev/null",
+            "-c",
+            "core.fsmonitor=false",
+            "-c",
+            "core.quotePath=false",
+        ])
+        .args(args)
+        .stdin(std::process::Stdio::null())
+        .output()?;
+    if !out.status.success() {
+        return Err(DiffError::Git(
+            args.first().copied().unwrap_or("").to_owned(),
+            String::from_utf8_lossy(&out.stderr).trim().to_owned(),
+        ));
+    }
+    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+/// Lines added or changed on `head` since it forked from `base`.
+pub fn changed_lines(repo: &Path, base: &str, head: &str) -> Result<ChangedLines, DiffError> {
+    let range = format!("{base}...{head}");
+    let text = git(
+        repo,
+        &[
+            "diff",
+            "--unified=0",
+            "--no-color",
+            "--no-ext-diff",
+            "--no-renames",
+            &range,
+        ],
+    )?;
+    Ok(parse_unified(&text))
+}
+
+pub fn parse_unified(text: &str) -> ChangedLines {
+    let mut out = ChangedLines::default();
+    let mut current: Option<String> = None;
+    let mut old_path: Option<String> = None;
+    for line in text.lines() {
+        if let Some(p) = line.strip_prefix("--- ") {
+            old_path = p.strip_prefix("a/").map(String::from);
+        } else if let Some(p) = line.strip_prefix("+++ ") {
+            current = p.strip_prefix("b/").map(String::from);
+            if current.is_none() {
+                if let Some(old) = old_path.take() {
+                    out.deleted.insert(old);
+                }
+            }
+        } else if let (Some(rest), Some(file)) = (line.strip_prefix("@@ "), current.as_ref()) {
+            // @@ -a,b +c,d @@ : lines c .. c+d-1 are new in head.
+            let Some(plus) = rest.split_whitespace().find(|t| t.starts_with('+')) else {
+                continue;
+            };
+            let mut parts = plus[1..].split(',');
+            let start: u32 = parts.next().and_then(|s| s.parse().ok()).unwrap_or(0);
+            let count: u32 = parts.next().and_then(|s| s.parse().ok()).unwrap_or(1);
+            let set = out.files.entry(file.clone()).or_default();
+            for l in start..start.saturating_add(count) {
+                set.insert(l);
+            }
+        }
+    }
+    out.files.retain(|_, s| !s.is_empty());
+    out
+}
+
+/// Content of `path` at `rev`, or `None` if it does not exist there.
+pub fn file_at(repo: &Path, rev: &str, path: &str) -> Option<String> {
+    git(repo, &["show", &format!("{rev}:{path}")]).ok()
+}
+
+/// Paths changed between base and head, with their status letter (A, M, D).
+pub fn changed_files(
+    repo: &Path,
+    base: &str,
+    head: &str,
+) -> Result<Vec<(char, String)>, DiffError> {
+    let range = format!("{base}...{head}");
+    let text = git(
+        repo,
+        &["diff", "--name-status", "--no-renames", "-z", &range],
+    )?;
+    let mut parts = text.split('\0').filter(|s| !s.is_empty());
+    let mut out = Vec::new();
+    while let (Some(status), Some(path)) = (parts.next(), parts.next()) {
+        out.push((status.chars().next().unwrap_or('M'), path.to_owned()));
+    }
+    Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_hunks() {
+        let diff = "diff --git a/src/a.py b/src/a.py\n--- a/src/a.py\n+++ b/src/a.py\n@@ -3,0 +4,2 @@ def f():\n+    x = 1\n+    y = 2\n@@ -10 +12 @@\n-old\n+new\n\
+                    diff --git a/old.py b/old.py\n--- a/old.py\n+++ /dev/null\n@@ -1,2 +0,0 @@\n-a\n-b\n\
+                    diff --git a/new.py b/new.py\n--- /dev/null\n+++ b/new.py\n@@ -0,0 +1,3 @@\n+a\n+b\n+c\n";
+        let c = parse_unified(diff);
+        assert_eq!(c.files["src/a.py"], BTreeSet::from([4, 5, 12]));
+        assert_eq!(c.files["new.py"], BTreeSet::from([1, 2, 3]));
+        assert!(c.deleted.contains("old.py"));
+        assert_eq!(c.total(), 6);
+    }
+}

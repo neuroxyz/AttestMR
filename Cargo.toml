@@ -15,6 +15,7 @@ pg-analysis = { path = "crates/pg-analysis", version = "0.1.0" }
 pg-core = { path = "crates/pg-core", version = "0.1.0" }
 pg-ingest = { path = "crates/pg-ingest", version = "0.1.0" }
 pg-llm = { path = "crates/pg-llm", version = "0.1.0" }
+pg-quality = { path = "crates/pg-quality", version = "0.1.0" }
 pg-sandbox = { path = "crates/pg-sandbox", version = "0.1.0" }
 pg-spec = { path = "crates/pg-spec", version = "0.1.0" }
 pg-testkit = { path = "crates/pg-testkit" }

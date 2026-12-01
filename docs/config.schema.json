@@ -198,6 +198,25 @@
         }
       ]
     },
+    "CoverageFormat": {
+      "oneOf": [
+        {
+          "const": "coverage_py",
+          "description": "`coverage json` output.",
+          "type": "string"
+        },
+        {
+          "const": "istanbul",
+          "description": "Istanbul `coverage-final.json` (c8, nyc, jest, vitest).",
+          "type": "string"
+        },
+        {
+          "const": "llvm_cov",
+          "description": "`cargo llvm-cov --json`.",
+          "type": "string"
+        }
+      ]
+    },
     "ForgeConfig": {
       "additionalProperties": false,
       "properties": {
@@ -412,6 +431,13 @@
             "seal_key_env": "PROOFGATE_SEAL_KEY"
           }
         },
+        "quality": {
+          "$ref": "#/$defs/QualityPolicy",
+          "default": {
+            "add_tests_attempts": 1,
+            "min_changed_line_coverage": 0.8
+          }
+        },
         "required_approvers": {
           "default": [],
           "description": "Users or groups always requested as MR approvers.",
@@ -451,6 +477,33 @@
         "cli_command": {
           "default": null,
           "description": "How to invoke the project's CLI, for contracts with CLI commands (e.g. \"python -m orders.cli\").",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "coverage_command": {
+          "default": null,
+          "description": "Runs the tests with coverage. Defaults per language: coverage.py, c8, cargo-llvm-cov.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "coverage_format": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CoverageFormat"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "coverage_report": {
+          "default": null,
+          "description": "Report written by `coverage_command`, relative to the repository root.",
           "type": [
             "string",
             "null"
@@ -606,6 +659,25 @@
           "type": "string"
         }
       ]
+    },
+    "QualityPolicy": {
+      "additionalProperties": false,
+      "properties": {
+        "add_tests_attempts": {
+          "default": 1,
+          "description": "How many times the coder is asked to add missing tests.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "min_changed_line_coverage": {
+          "default": 0.8,
+          "description": "Below this share of covered changed lines, the coder is asked to add tests.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "type": "object"
     },
     "RiskThresholds": {
       "additionalProperties": false,
@@ -864,6 +936,10 @@
           "publish_after_approval": false,
           "seal_key_env": "PROOFGATE_SEAL_KEY"
         },
+        "quality": {
+          "add_tests_attempts": 1,
+          "min_changed_line_coverage": 0.8
+        },
         "required_approvers": [],
         "risk": {
           "high": 70,
@@ -885,6 +961,9 @@
       "default": {
         "build_commands": [],
         "cli_command": null,
+        "coverage_command": null,
+        "coverage_format": null,
+        "coverage_report": null,
         "install_commands": [],
         "languages": [],
         "lint_commands": [],
