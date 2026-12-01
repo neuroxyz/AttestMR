@@ -6,6 +6,8 @@
 pub mod github;
 pub mod gitlab;
 pub mod push;
+pub mod report;
+pub mod step;
 
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
@@ -133,5 +135,52 @@ pub(crate) fn transport(forge: &'static str) -> impl Fn(reqwest::Error) -> Forge
     move |e| ForgeError::Transport {
         forge,
         message: e.without_url().to_string(),
+    }
+}
+
+/// Builds the configured forge client. Tokens come from the environment and
+/// are registered with the redactor so they never reach logs or reports.
+pub fn from_config(
+    cfg: &pg_core::config::ForgeConfig,
+    redactor: &pg_core::Redactor,
+) -> Result<std::sync::Arc<dyn Forge>, ForgeError> {
+    let env = |name: &str| -> Result<String, ForgeError> {
+        let v = std::env::var(name)
+            .map_err(|_| ForgeError::Config(format!("environment variable {name} is not set")))?;
+        redactor.register(v.clone());
+        Ok(v)
+    };
+    match cfg.kind {
+        pg_core::config::ForgeKind::Github => {
+            let auth = match (&cfg.github_app, &cfg.token_env) {
+                (Some(app), _) => github::GithubAuth::App {
+                    client_id: app.client_id.clone(),
+                    private_key_pem: env(&app.private_key_env)?,
+                    installation_id: app.installation_id,
+                },
+                (None, Some(t)) => github::GithubAuth::Token(env(t)?),
+                (None, None) => {
+                    return Err(ForgeError::Config(
+                        "[forge] needs token_env or github_app".into(),
+                    ))
+                }
+            };
+            Ok(std::sync::Arc::new(github::GitHub::new(
+                cfg.base_url.as_deref(),
+                &cfg.project,
+                auth,
+            )?))
+        }
+        pg_core::config::ForgeKind::Gitlab => {
+            let t = cfg
+                .token_env
+                .as_deref()
+                .ok_or_else(|| ForgeError::Config("[forge] needs token_env for GitLab".into()))?;
+            Ok(std::sync::Arc::new(gitlab::GitLab::new(
+                cfg.base_url.as_deref(),
+                &cfg.project,
+                env(t)?,
+            )?))
+        }
     }
 }

@@ -27,6 +27,8 @@ pub struct Context {
 
 /// Everything the pipeline steps need, built once per command.
 pub struct Services {
+    /// Present when `[forge]` is configured and its credentials are available.
+    pub open_mr: Option<Arc<pg_forge::step::OpenMrServices>>,
     pub ingest: Arc<IngestServices>,
     pub hidden: Arc<HiddenServices>,
     pub code: Arc<CodeServices>,
@@ -110,6 +112,19 @@ impl Context {
             redactor: self.redactor.clone(),
             providers: providers.clone(),
         });
+        let open_mr = match &self.config.forge {
+            Some(cfg) => {
+                let forge = pg_forge::from_config(cfg, &self.redactor)?;
+                Some(Arc::new(pg_forge::step::OpenMrServices {
+                    config: self.config.clone(),
+                    data_dir: self.data_dir.clone(),
+                    forge,
+                    providers: providers.clone(),
+                    redactor: self.redactor.clone(),
+                }))
+            }
+            None => None,
+        };
         let hidden = Arc::new(HiddenServices {
             config: self.config.clone(),
             data_dir: self.data_dir.clone(),
@@ -119,6 +134,7 @@ impl Context {
             allow_same_model: self.allow_same_model,
         });
         Ok(Services {
+            open_mr,
             security,
             ingest,
             hidden,
@@ -165,6 +181,13 @@ impl Context {
                 security: services.security.clone(),
             }))),
         );
+        match &services.open_mr {
+            Some(open_mr) => registry.register(
+                StepKind::OpenMr,
+                Arc::new(pg_forge::step::OpenMrStep(open_mr.clone())),
+            ),
+            None => registry.register(StepKind::OpenMr, Arc::new(pg_forge::step::NoForgeStep)),
+        };
         Pipeline::new(
             self.store.clone(),
             registry,

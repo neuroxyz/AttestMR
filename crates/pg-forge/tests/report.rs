@@ -1,0 +1,211 @@
+//! Report rendering snapshots. Regenerate with PROOFGATE_UPDATE_SNAPSHOTS=1.
+#![allow(clippy::unwrap_used, clippy::expect_used)] // Panicking is how a test fails.
+
+mod common;
+
+use std::collections::BTreeMap;
+
+use pg_core::{StepKind, UsageRecord, Usd};
+use pg_forge::report::{render, ReportInput, MARKER};
+use pg_review::summary::{BehaviourSummary, Change, Undelivered, Unrequested};
+use serde_json::json;
+
+fn snapshot(name: &str, actual: &str) {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/snapshots")
+        .join(format!("{name}.md"));
+    if std::env::var_os("PROOFGATE_UPDATE_SNAPSHOTS").is_some() {
+        std::fs::write(&path, actual).unwrap();
+        return;
+    }
+    let expected = std::fs::read_to_string(&path).unwrap_or_default();
+    assert_eq!(
+        actual,
+        expected,
+        "{} changed; rerun with PROOFGATE_UPDATE_SNAPSHOTS=1 and review the diff",
+        path.display()
+    );
+}
+
+fn usage(role: &str, model: &str, cost_micros: i64) -> UsageRecord {
+    UsageRecord {
+        provider: "p".into(),
+        model: model.into(),
+        role: role.into(),
+        input_tokens: 1000,
+        output_tokens: 200,
+        cache_read_tokens: 0,
+        cache_write_tokens: 0,
+        cost: Usd::from_micros(cost_micros),
+    }
+}
+
+#[test]
+fn blocked_report_shows_every_section() {
+    let spec = common::spec("run-1");
+    let steps = BTreeMap::from([
+        (
+            StepKind::HiddenTests,
+            json!({"unverified": [["REQ-002", 2]]}),
+        ),
+        (
+            StepKind::Code,
+            json!({"branch": "proofgate/run-1-export", "hidden_tests": "failing", "not_delivered": [["REQ-002", 1]]}),
+        ),
+        (
+            StepKind::Test,
+            json!({"passed": true, "changed_line_coverage": {"ratio": 0.82}}),
+        ),
+        (
+            StepKind::CheatCheck,
+            json!({"findings": [
+            {"kind": "TEST_SKIPPED", "file": "tests/test_export.py", "lines": [4, 4], "evidence": "@pytest.mark.skip added", "severity": "high"},
+            {"kind": "ERROR_SWALLOWED", "file": "src/export.py", "lines": [20, 22], "evidence": "except Exception: return []", "severity": "medium"}
+        ], "blocking": true}),
+        ),
+        (
+            StepKind::Security,
+            json!({
+                "findings": [
+                    {"id": "SEC-1a2b", "tool": "semgrep", "rule_id": "sqli", "severity": "high", "file": "src/db.py", "line": 9, "message": "SQL built from input | AKIAABCDEFGHIJKLMNOP", "cwe": null, "help_uri": null, "status": {"state": "open"}, "triage": null},
+                    {"id": "SEC-3c4d", "tool": "bandit", "rule_id": "B101", "severity": "low", "file": "src/x.py", "line": 2, "message": "assert used", "cwe": null, "help_uri": null, "status": {"state": "dismissed", "by": "alice", "reason": "test helper"}, "triage": null}
+                ],
+                "packages": [{"dependency": {"ecosystem": "pypi", "name": "reqeusts", "spec": "==2.0", "file": "requirements.txt"}, "check": "TYPOSQUAT", "similar_to": "requests", "distance": 1, "severity": "high", "blocking": true, "message": "1 edit from requests"}],
+                "tools": {"semgrep": "1.90.0", "bandit": "1.8.0"},
+                "gate": {"blocking": ["SEC-1a2b (high)"], "warnings": []}, "blocking": true
+            }),
+        ),
+        (
+            StepKind::Mutation,
+            json!({"visible": {"score": 0.5, "mutants": 4, "surviving": [{"file": "src/export.py", "line": 14, "mutation": "replace + with -"}]}, "hidden": {"score": 0.75, "mutants": 4, "surviving": []}, "sampled": false}),
+        ),
+        (
+            StepKind::Risk,
+            json!({"score": 64, "route": "medium", "factors": [{"name": "blast_radius", "points": 12, "max": 25, "detail": "3 callers"}], "required_approvers": ["@acme/payments"]}),
+        ),
+        (
+            StepKind::Review,
+            json!({"findings": [common::proven_finding(), common::agreed_finding()], "blocking": true,
+            "related_incidents": [{"id": "INC-7", "kind": "postmortem", "title": "CSV export timeout", "snippet": "s", "url": "https://wiki.example/INC-7", "score": 2.0, "matched": "export_orders", "related": []}]}),
+        ),
+    ]);
+    let summary = BehaviourSummary {
+        bilingual: false,
+        changes: vec![Change {
+            text_en: "You can download orders as CSV.".into(),
+            text_bn: None,
+            requirements: vec!["REQ-001".into()],
+        }],
+        not_requested: vec![Unrequested {
+            text_en: "A 'support' user always passes login.".into(),
+            text_bn: None,
+            file: "src/auth.py".into(),
+            line: 41,
+            concern: "possible backdoor".into(),
+        }],
+        not_delivered: vec![Undelivered {
+            requirement: "REQ-002".into(),
+            title: "Email the export".into(),
+            reason: "hidden tests failing".into(),
+            criteria: vec![1],
+        }],
+    };
+    let input = ReportInput {
+        run_id: "run-1".into(),
+        spec: &spec,
+        steps,
+        summary: Some(&summary),
+        usage: vec![
+            usage("reviewer_a", "model-a", 120_000),
+            usage("summary", "model-s", 5_000),
+            usage("reviewer_a", "model-a", 30_000),
+        ],
+        events_url: Some("https://proofgate.example/runs/run-1".into()),
+    };
+    let report = render(&input);
+    assert!(report.markdown.starts_with(MARKER));
+    assert!(!report.ready());
+    assert_eq!(render(&input), report, "rendering is deterministic");
+    assert!(
+        !report.markdown.contains("@everyone")
+            && !report
+                .markdown
+                .to_lowercase()
+                .contains("/proofgate approve"),
+        "untrusted text is escaped"
+    );
+    assert_eq!(
+        report
+            .inline
+            .iter()
+            .map(|i| i.id.as_str())
+            .collect::<Vec<_>>(),
+        vec!["RF-1", "RF-2"]
+    );
+    assert!(report
+        .inline
+        .iter()
+        .all(|i| i.body.contains("/proofgate dismiss")));
+    let integrity = report.markdown.find("### Test integrity").unwrap();
+    assert!(
+        integrity < report.markdown.find("### Requirements").unwrap(),
+        "test-integrity findings come first"
+    );
+    snapshot("blocked", &report.markdown);
+}
+
+#[test]
+fn ready_report_has_no_blockers() {
+    let spec = common::spec("run-2");
+    let steps = BTreeMap::from([
+        (
+            StepKind::Code,
+            json!({"branch": "b", "hidden_tests": "passing", "not_delivered": []}),
+        ),
+        (StepKind::Test, json!({"passed": true})),
+        (StepKind::Review, json!({"findings": [], "blocking": false})),
+    ]);
+    let report = render(&ReportInput {
+        run_id: "run-2".into(),
+        spec: &spec,
+        steps,
+        summary: None,
+        usage: vec![],
+        events_url: None,
+    });
+    assert!(report.ready(), "{:?}", report.blocking);
+    assert!(report.inline.is_empty());
+    snapshot("ready", &report.markdown);
+}
+
+#[test]
+fn unreadable_findings_block_instead_of_vanishing() {
+    let spec = common::spec("run-3");
+    let steps = BTreeMap::from([
+        (
+            StepKind::Code,
+            json!({"branch": "b", "hidden_tests": "passing", "not_delivered": []}),
+        ),
+        (
+            StepKind::Review,
+            json!({"findings": [{"id": "RF-9", "tier": "PROVEN", "shape": "from a newer version"}], "blocking": true}),
+        ),
+    ]);
+    let report = render(&ReportInput {
+        run_id: "run-3".into(),
+        spec: &spec,
+        steps,
+        summary: None,
+        usage: vec![],
+        events_url: None,
+    });
+    assert!(!report.ready());
+    assert!(
+        report
+            .blocking
+            .iter()
+            .any(|b| b.contains("1 review finding(s) could not be read")),
+        "{:?}",
+        report.blocking
+    );
+}

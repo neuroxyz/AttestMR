@@ -316,6 +316,14 @@
           "description": "`owner/repo` on GitHub, `group/project` on GitLab.",
           "type": "string"
         },
+        "run_url": {
+          "default": null,
+          "description": "Link to a run's event log in reports, with `{run}` for the run id\n(e.g. `https://proofgate.example.com/runs/{run}`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "token_env": {
           "default": null,
           "description": "Environment variable with a token (GitHub PAT or GitLab project/group token).",

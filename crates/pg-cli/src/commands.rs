@@ -453,3 +453,14 @@ pub fn risk(
     }
     Ok(())
 }
+
+pub async fn report(ctx: &Context, id: &str, check: bool, out: &mut impl Write) -> Result<()> {
+    let id = parse_id(id)?;
+    let run = ctx.store.load_run(id).await?;
+    let report = pg_forge::step::local_report(&ctx.store, &ctx.data_dir, &run, &ctx.config).await?;
+    write!(out, "{}", ctx.redactor.redact_str(&report.markdown))?;
+    if check && !report.ready() {
+        anyhow::bail!("blocked: {}", report.blocking.join("; "));
+    }
+    Ok(())
+}

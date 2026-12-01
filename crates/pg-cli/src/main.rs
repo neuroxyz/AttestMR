@@ -78,6 +78,13 @@ enum Command {
         #[arg(long)]
         kind: Option<String>,
     },
+    /// Print the merge request report for a run as it stands.
+    Report {
+        run: String,
+        /// Also exit non-zero when the report has blocking items.
+        #[arg(long)]
+        check: bool,
+    },
     /// Risk score of a change, with the contribution of every factor.
     Risk {
         #[arg(long, default_value = "main")]
@@ -258,6 +265,12 @@ async fn main() -> Result<()> {
                     .await
                 }
             }
+        }
+        Command::Report { run, check } => {
+            let ctx =
+                context::Context::load(&cli.config, cli.data_dir.as_deref(), cli.allow_same_model)
+                    .await?;
+            commands::report(&ctx, &run, check, &mut out).await
         }
         Command::Risk { base, head, repo } => {
             let ctx =

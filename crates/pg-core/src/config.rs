@@ -681,6 +681,10 @@ pub struct ForgeConfig {
     /// ProofGate's own forge account; its comments are never treated as commands.
     #[serde(default)]
     pub bot_username: Option<String>,
+    /// Link to a run's event log in reports, with `{run}` for the run id
+    /// (e.g. `https://proofgate.example.com/runs/{run}`).
+    #[serde(default)]
+    pub run_url: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
