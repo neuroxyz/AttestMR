@@ -81,3 +81,15 @@ release-build:
     name: proofgate-linux-x86_64
     paths: [target/release/proofgate]
     expire_in: 1 week
+
+vscode:
+  stage: test
+  image: node:24-bookworm
+  needs: []
+  before_script:
+    - cd extensions/vscode
+    - npm ci
+  script:
+    - npm run check-types
+    - npm run lint
+    - npm test

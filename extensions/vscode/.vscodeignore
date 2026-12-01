@@ -1,0 +1,8 @@
+**
+!dist/extension.js
+!dist/media/**
+!media/*.css
+!package.json
+!README.md
+!LICENSE-MIT
+!LICENSE-APACHE
