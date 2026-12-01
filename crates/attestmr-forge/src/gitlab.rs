@@ -342,6 +342,34 @@ impl Forge for GitLab {
             Err(e) => Err(e),
         }
     }
+
+    async fn thread_resolution(&self, mr: &MrRef) -> Result<Vec<(u64, bool)>, ForgeError> {
+        let mut out = Vec::new();
+        for page in 1..=20 {
+            let v = self
+                .json(
+                    self.http
+                        .get(self.mr(mr, &format!("/discussions?per_page=100&page={page}"))),
+                )
+                .await?;
+            let items = v.as_array().cloned().unwrap_or_default();
+            let n = items.len();
+            for d in &items {
+                let first = &d["notes"][0];
+                if first["resolvable"] == json!(true) {
+                    if let (Some(id), Some(resolved)) =
+                        (first["id"].as_u64(), first["resolved"].as_bool())
+                    {
+                        out.push((id, resolved));
+                    }
+                }
+            }
+            if n < 100 {
+                break;
+            }
+        }
+        Ok(out)
+    }
 }
 
 #[cfg(test)]

@@ -133,3 +133,27 @@ async fn draft_mr_discussion_status_reviewers_and_ready() {
         "ready = title without Draft:"
     );
 }
+
+#[tokio::test]
+async fn discussion_resolution_skips_unresolvable_notes() {
+    let s = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/projects/acme%2Fshop/merge_requests/3/discussions"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!([
+            {"id": "a", "notes": [{"id": 77, "resolvable": true, "resolved": true}]},
+            {"id": "b", "notes": [{"id": 78, "resolvable": false}]},
+            {"id": "c", "notes": [{"id": 79, "resolvable": true, "resolved": false}]}
+        ])))
+        .mount(&s)
+        .await;
+    let gl = GitLab::new(Some(&s.uri()), "acme/shop", "t".into()).unwrap();
+    let mr = attestmr_forge::MrRef {
+        number: 3,
+        url: String::new(),
+        node_id: None,
+    };
+    assert_eq!(
+        gl.thread_resolution(&mr).await.unwrap(),
+        vec![(77, true), (79, false)]
+    );
+}

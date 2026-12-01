@@ -293,6 +293,30 @@ impl Forge for GitHub {
         description: &str,
         url: Option<&str>,
     ) -> Result<(), ForgeError> {
+        // Check runs carry a summary and show in the checks tab, but only GitHub
+        // Apps may create them; token auth falls back to a commit status.
+        if matches!(self.auth, GithubAuth::App { .. }) {
+            let (status, conclusion) = match state {
+                StatusState::Pending => ("in_progress", None),
+                StatusState::Success => ("completed", Some("success")),
+                StatusState::Failure => ("completed", Some("failure")),
+            };
+            let mut body = json!({
+                "name": context,
+                "head_sha": sha,
+                "status": status,
+                "output": { "title": description.chars().take(200).collect::<String>(), "summary": description },
+            });
+            if let Some(c) = conclusion {
+                body["conclusion"] = json!(c);
+            }
+            if let Some(u) = url {
+                body["details_url"] = json!(u);
+            }
+            self.send(self.http.post(self.url("/check-runs")).json(&body))
+                .await?;
+            return Ok(());
+        }
         let state = match state {
             StatusState::Pending => "pending",
             StatusState::Success => "success",
@@ -403,5 +427,37 @@ impl Forge for GitHub {
                 .await
                 .map_err(transport(NAME))?,
         ))
+    }
+
+    async fn thread_resolution(&self, mr: &MrRef) -> Result<Vec<(u64, bool)>, ForgeError> {
+        // Thread resolution is only exposed through GraphQL.
+        let (owner, name) = self.repo.split_once('/').unwrap_or((&self.repo, ""));
+        let query = "query($owner: String!, $name: String!, $number: Int!) { repository(owner: $owner, name: $name) { pullRequest(number: $number) { reviewThreads(first: 100) { nodes { isResolved comments(first: 1) { nodes { databaseId } } } } } } }";
+        let v: Value = self
+            .send(self.http.post(self.graphql_url()).json(&json!({ "query": query, "variables": { "owner": owner, "name": name, "number": mr.number } })))
+            .await?
+            .json()
+            .await
+            .map_err(transport(NAME))?;
+        if let Some(errors) = v.get("errors") {
+            return Err(ForgeError::Http {
+                forge: NAME,
+                status: 200,
+                message: errors.to_string().chars().take(500).collect(),
+            });
+        }
+        Ok(
+            v.pointer("/data/repository/pullRequest/reviewThreads/nodes")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(|t| {
+                    Some((
+                        t.pointer("/comments/nodes/0/databaseId")?.as_u64()?,
+                        t["isResolved"].as_bool()?,
+                    ))
+                })
+                .collect(),
+        )
     }
 }

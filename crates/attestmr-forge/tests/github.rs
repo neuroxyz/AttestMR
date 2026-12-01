@@ -196,6 +196,21 @@ async fn github_app_tokens_are_fetched_and_cached() {
     };
     gh.comment(&mr, "a").await.unwrap();
     gh.comment(&mr, "b").await.unwrap();
+    // As an App, statuses are check runs with a summary.
+    Mock::given(method("POST"))
+        .and(path("/repos/acme/shop/check-runs"))
+        .respond_with(ResponseTemplate::new(201).set_body_json(json!({"id": 1})))
+        .mount(&s)
+        .await;
+    gh.set_status(
+        "abc123",
+        StatusState::Failure,
+        "attestmr",
+        "blocked: 1 proven finding",
+        Some("https://x"),
+    )
+    .await
+    .unwrap();
     let reqs = s.received_requests().await.unwrap();
     assert_eq!(
         reqs.iter()
@@ -244,4 +259,35 @@ fn no_merge_endpoint_anywhere_in_the_forge_clients() {
             );
         }
     }
+}
+
+#[tokio::test]
+async fn review_thread_resolution_comes_from_graphql() {
+    let s = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/graphql"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(
+            json!({"data": {"repository": {"pullRequest": {"reviewThreads": {"nodes": [
+                {"isResolved": true, "comments": {"nodes": [{"databaseId": 11}]}},
+                {"isResolved": false, "comments": {"nodes": [{"databaseId": 12}]}}
+            ]}}}}}),
+        ))
+        .mount(&s)
+        .await;
+    let gh = GitHub::new(Some(&s.uri()), "acme/shop", GithubAuth::Token("t".into())).unwrap();
+    let mr = MrRef {
+        number: 7,
+        url: String::new(),
+        node_id: None,
+    };
+    assert_eq!(
+        gh.thread_resolution(&mr).await.unwrap(),
+        vec![(11, true), (12, false)]
+    );
+    let reqs = s.received_requests().await.unwrap();
+    let body: serde_json::Value = serde_json::from_slice(&reqs[0].body).unwrap();
+    assert_eq!(
+        body["variables"],
+        json!({"owner": "acme", "name": "shop", "number": 7})
+    );
 }

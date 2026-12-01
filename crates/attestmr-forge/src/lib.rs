@@ -98,6 +98,11 @@ pub trait Forge: Send + Sync {
     /// Usernames that reacted to a comment with thumbs-down.
     async fn thumbs_down(&self, mr: &MrRef, comment_id: u64) -> Result<Vec<String>, ForgeError>;
     async fn read_file(&self, path: &str, git_ref: &str) -> Result<Option<String>, ForgeError>;
+    /// Whether each inline comment's thread is resolved, by the comment's id.
+    /// Comments outside resolvable threads are left out.
+    async fn thread_resolution(&self, _mr: &MrRef) -> Result<Vec<(u64, bool)>, ForgeError> {
+        Ok(Vec::new())
+    }
 }
 
 pub(crate) fn client() -> Result<reqwest::Client, ForgeError> {
