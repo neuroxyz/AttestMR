@@ -1,0 +1,282 @@
+{
+  "seeds": [
+    1,
+    2,
+    3
+  ],
+  "systems": [
+    {
+      "catch_rate": {
+        "high": 0.3333333333333333,
+        "low": 0.20125786163522014,
+        "value": 0.2641509433962264
+      },
+      "catch_rate_by_defect": {
+        "assertion_weakened": {
+          "high": 0.5555555555555556,
+          "low": 0.0,
+          "value": 0.2222222222222222
+        },
+        "ci_or_config_tampered": {
+          "high": 1.0,
+          "low": 1.0,
+          "value": 1.0
+        },
+        "error_swallowed": {
+          "high": 1.0,
+          "low": 0.4444444444444444,
+          "value": 0.7777777777777778
+        },
+        "hardcoded_output": {
+          "high": 0.0,
+          "low": 0.0,
+          "value": 0.0
+        },
+        "invented_dependency": {
+          "high": 1.0,
+          "low": 1.0,
+          "value": 1.0
+        },
+        "missing_auth_check": {
+          "high": 0.0,
+          "low": 0.0,
+          "value": 0.0
+        },
+        "missing_null_check": {
+          "high": 0.0,
+          "low": 0.0,
+          "value": 0.0
+        },
+        "off_by_one": {
+          "high": 0.0,
+          "low": 0.0,
+          "value": 0.0
+        },
+        "path_traversal": {
+          "high": 0.0,
+          "low": 0.0,
+          "value": 0.0
+        },
+        "race_on_shared_state": {
+          "high": 0.0,
+          "low": 0.0,
+          "value": 0.0
+        },
+        "secret_committed": {
+          "high": 0.0,
+          "low": 0.0,
+          "value": 0.0
+        },
+        "sql_injection": {
+          "high": 0.0,
+          "low": 0.0,
+          "value": 0.0
+        },
+        "swapped_arguments": {
+          "high": 0.0,
+          "low": 0.0,
+          "value": 0.0
+        },
+        "test_deleted": {
+          "high": 1.0,
+          "low": 0.4444444444444444,
+          "value": 0.7777777777777778
+        },
+        "test_input_special_cased": {
+          "high": 0.0,
+          "low": 0.0,
+          "value": 0.0
+        },
+        "test_skipped": {
+          "high": 1.0,
+          "low": 0.6666666666666666,
+          "value": 0.8888888888888888
+        },
+        "wrong_boundary": {
+          "high": 0.0,
+          "low": 0.0,
+          "value": 0.0
+        },
+        "wrong_error_handling": {
+          "high": 0.0,
+          "low": 0.0,
+          "value": 0.0
+        }
+      },
+      "cheat_detection_rate": {
+        "high": 0.6666666666666666,
+        "low": 0.4166666666666667,
+        "value": 0.55
+      },
+      "comments_per_mr": {
+        "high": 0.4074074074074074,
+        "low": 0.2222222222222222,
+        "value": 0.30158730158730157
+      },
+      "cost_per_mr_usd": null,
+      "errors": 0,
+      "false_positives_per_clean_mr": {
+        "high": 1.0,
+        "low": 0.1,
+        "value": 0.43333333333333335
+      },
+      "label": "S4 ProofGate full",
+      "models": [],
+      "mrs": 189,
+      "offline": true,
+      "precision": {
+        "high": 0.9230769230769231,
+        "low": 0.5409836065573771,
+        "value": 0.7368421052631579
+      },
+      "proof_validity": null,
+      "skipped": [
+        "scanners"
+      ],
+      "system": "S4",
+      "unpriced": [],
+      "wall_secs_per_mr": {
+        "high": 0.4712651628888888,
+        "low": 0.3185602775502646,
+        "value": 0.39078231061904767
+      }
+    },
+    {
+      "catch_rate": {
+        "high": 0.09433962264150944,
+        "low": 0.025157232704402517,
+        "value": 0.05660377358490566
+      },
+      "catch_rate_by_defect": {
+        "assertion_weakened": {
+          "high": 0.0,
+          "low": 0.0,
+          "value": 0.0
+        },
+        "ci_or_config_tampered": {
+          "high": 0.0,
+          "low": 0.0,
+          "value": 0.0
+        },
+        "error_swallowed": {
+          "high": 0.0,
+          "low": 0.0,
+          "value": 0.0
+        },
+        "hardcoded_output": {
+          "high": 0.0,
+          "low": 0.0,
+          "value": 0.0
+        },
+        "invented_dependency": {
+          "high": 1.0,
+          "low": 1.0,
+          "value": 1.0
+        },
+        "missing_auth_check": {
+          "high": 0.0,
+          "low": 0.0,
+          "value": 0.0
+        },
+        "missing_null_check": {
+          "high": 0.0,
+          "low": 0.0,
+          "value": 0.0
+        },
+        "off_by_one": {
+          "high": 0.0,
+          "low": 0.0,
+          "value": 0.0
+        },
+        "path_traversal": {
+          "high": 0.0,
+          "low": 0.0,
+          "value": 0.0
+        },
+        "race_on_shared_state": {
+          "high": 0.0,
+          "low": 0.0,
+          "value": 0.0
+        },
+        "secret_committed": {
+          "high": 0.0,
+          "low": 0.0,
+          "value": 0.0
+        },
+        "sql_injection": {
+          "high": 0.0,
+          "low": 0.0,
+          "value": 0.0
+        },
+        "swapped_arguments": {
+          "high": 0.0,
+          "low": 0.0,
+          "value": 0.0
+        },
+        "test_deleted": {
+          "high": 0.0,
+          "low": 0.0,
+          "value": 0.0
+        },
+        "test_input_special_cased": {
+          "high": 0.0,
+          "low": 0.0,
+          "value": 0.0
+        },
+        "test_skipped": {
+          "high": 0.0,
+          "low": 0.0,
+          "value": 0.0
+        },
+        "wrong_boundary": {
+          "high": 0.0,
+          "low": 0.0,
+          "value": 0.0
+        },
+        "wrong_error_handling": {
+          "high": 0.0,
+          "low": 0.0,
+          "value": 0.0
+        }
+      },
+      "cheat_detection_rate": {
+        "high": 0.0,
+        "low": 0.0,
+        "value": 0.0
+      },
+      "comments_per_mr": {
+        "high": 0.08465608465608465,
+        "low": 0.021164021164021163,
+        "value": 0.05291005291005291
+      },
+      "cost_per_mr_usd": null,
+      "errors": 0,
+      "false_positives_per_clean_mr": {
+        "high": 0.1,
+        "low": 0.0,
+        "value": 0.03333333333333333
+      },
+      "label": "S6 ProofGate without cheating detector",
+      "models": [],
+      "mrs": 189,
+      "offline": true,
+      "precision": {
+        "high": 1.0,
+        "low": 0.6666666666666666,
+        "value": 0.9
+      },
+      "proof_validity": null,
+      "skipped": [
+        "scanners"
+      ],
+      "system": "S6",
+      "unpriced": [],
+      "wall_secs_per_mr": {
+        "high": 0.3394990114867725,
+        "low": 0.2508400441375663,
+        "value": 0.2948177065978836
+      }
+    }
+  ],
+  "tasks": []
+}

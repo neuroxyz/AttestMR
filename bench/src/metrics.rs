@@ -230,7 +230,12 @@ pub fn summarize(system: System, scored: &[Scored], results: &[MrResult]) -> Sum
             ROUNDS,
             seed,
         ),
-        cost_per_mr_usd: bootstrap(scored, |xs| mean(xs, |s| s.cost_usd), ROUNDS, seed),
+        // Offline runs make no model calls, so their cost is not measured, not zero.
+        cost_per_mr_usd: if results.iter().any(|r| r.offline) {
+            None
+        } else {
+            bootstrap(scored, |xs| mean(xs, |s| s.cost_usd), ROUNDS, seed)
+        },
         wall_secs_per_mr: bootstrap(scored, |xs| mean(xs, |s| s.wall_secs), ROUNDS, seed),
         models,
         unpriced: {

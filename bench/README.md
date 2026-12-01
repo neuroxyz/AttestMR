@@ -94,6 +94,9 @@ a coding agent configured in `bench.toml` (`[workers]`) and its image.
 
 ## Results
 
-See [`results/RESULTS.md`](results/RESULTS.md) once a run has been
-reported, and [`KNOWN_LIMITATIONS.md`](KNOWN_LIMITATIONS.md) for what the
-numbers do not show.
+[`results/RESULTS.md`](results/RESULTS.md) currently holds an **offline**
+run (seeds 1–3, full size). It has no model calls, so it measures only the
+cheating detector and package checks; S1–S3 and the review parts of S4–S6
+are not in it yet. Running `pg-bench all` with provider keys produces the
+full comparison. [`KNOWN_LIMITATIONS.md`](KNOWN_LIMITATIONS.md) lists what
+the numbers do not show, and every miss.
