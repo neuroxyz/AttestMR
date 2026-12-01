@@ -1,0 +1,5 @@
+id = "slugify"
+title = "URL slugs"
+language = "python"
+doc_language = "en"
+module = "app/slugify.py"

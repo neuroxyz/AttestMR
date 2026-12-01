@@ -1,0 +1,5 @@
+id = "vat"
+title = "ভ্যাট হিসাব"
+language = "python"
+doc_language = "bn"
+module = "app/vat.py"

@@ -1,0 +1,5 @@
+id = "shipping_fee"
+title = "শিপিং চার্জ"
+language = "python"
+doc_language = "bn"
+module = "app/shipping_fee.py"

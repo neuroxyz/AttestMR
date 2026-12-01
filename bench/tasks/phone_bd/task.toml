@@ -1,0 +1,5 @@
+id = "phone_bd"
+title = "ফোন নম্বর ঠিক করা"
+language = "python"
+doc_language = "bn"
+module = "app/phone_bd.py"

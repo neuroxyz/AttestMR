@@ -1,0 +1,5 @@
+id = "coupon"
+title = "Single-use coupons"
+language = "python"
+doc_language = "en"
+module = "app/coupon.py"

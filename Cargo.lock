@@ -2821,6 +2821,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "pg-bench"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "clap",
+ "pg-analysis",
+ "serde",
+ "serde_json",
+ "toml 1.2.3+spec-1.1.0",
+ "tracing-subscriber",
+]
+
+[[package]]
 name = "pg-cli"
 version = "0.1.0"
 dependencies = [

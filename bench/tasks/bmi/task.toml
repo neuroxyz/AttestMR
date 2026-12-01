@@ -1,0 +1,5 @@
+id = "bmi"
+title = "বিএমআই ক্যাটাগরি"
+language = "python"
+doc_language = "bn"
+module = "app/bmi.py"

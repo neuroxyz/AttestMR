@@ -1,0 +1,5 @@
+id = "inventory"
+title = "Stock reservations"
+language = "python"
+doc_language = "en"
+module = "app/inventory.py"

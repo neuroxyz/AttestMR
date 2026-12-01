@@ -1,0 +1,5 @@
+id = "grade"
+title = "Exam grades"
+language = "python"
+doc_language = "en"
+module = "app/grade.py"

@@ -1,0 +1,5 @@
+id = "password_policy"
+title = "Password policy"
+language = "python"
+doc_language = "en"
+module = "app/password_policy.py"

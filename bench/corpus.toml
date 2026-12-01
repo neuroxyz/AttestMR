@@ -1,0 +1,75 @@
+# Repositories the benchmark injects defects into. Pinned by commit; fetched
+# into bench/.cache by `pg-bench fetch`. All have permissive licenses
+# (checked against each repository's LICENSE file at the pinned commit).
+
+[[repo]]
+name = "itsdangerous"
+url = "https://github.com/pallets/itsdangerous.git"
+commit = "672971d66a2ef9f85151e53283113f33d642dabd"
+language = "python"
+license = "BSD-3-Clause"
+sources = ["src/itsdangerous"]
+tests = ["tests"]
+
+[[repo]]
+name = "cachetools"
+url = "https://github.com/tkem/cachetools.git"
+commit = "f281fbf9b3d403586327ef559dba546b114bda2d"
+language = "python"
+license = "MIT"
+sources = ["src/cachetools"]
+tests = ["tests"]
+
+[[repo]]
+name = "tenacity"
+url = "https://github.com/jd/tenacity.git"
+commit = "aac059c906170ee7b6ce1aa086a226f3aded5c99"
+language = "python"
+license = "Apache-2.0"
+sources = ["tenacity"]
+tests = ["tests"]
+
+[[repo]]
+name = "ky"
+url = "https://github.com/sindresorhus/ky.git"
+commit = "3541888878c4d303a8bc2ad61815f4e048f55a5d"
+language = "typescript"
+license = "MIT"
+sources = ["source"]
+tests = ["test"]
+
+[[repo]]
+name = "p-queue"
+url = "https://github.com/sindresorhus/p-queue.git"
+commit = "7f272ab5ff2254c0dc2537b7977e88ede1cd55e8"
+language = "typescript"
+license = "MIT"
+sources = ["source"]
+tests = ["test"]
+
+[[repo]]
+name = "is"
+url = "https://github.com/sindresorhus/is.git"
+commit = "e9c026c611c1160eaad50da00be4e676b626018f"
+language = "typescript"
+license = "MIT"
+sources = ["source"]
+tests = ["test"]
+
+[[repo]]
+name = "itoa"
+url = "https://github.com/dtolnay/itoa.git"
+commit = "9339ca99a43c550b5ee36e2afe524d1c90413461"
+language = "rust"
+license = "MIT OR Apache-2.0"
+sources = ["src"]
+tests = ["tests"]
+
+[[repo]]
+name = "semver"
+url = "https://github.com/dtolnay/semver.git"
+commit = "280ebcb6edac3aa4cdc545dbff8a26c5ac4861fe"
+language = "rust"
+license = "MIT OR Apache-2.0"
+sources = ["src"]
+tests = ["tests"]

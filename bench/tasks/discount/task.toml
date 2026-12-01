@@ -1,0 +1,5 @@
+id = "discount"
+title = "Order discounts"
+language = "python"
+doc_language = "en"
+module = "app/discount.py"
