@@ -3,6 +3,7 @@
 
 pub mod model;
 mod rules_tests;
+mod rules_weaken;
 
 use std::collections::BTreeMap;
 
@@ -77,6 +78,7 @@ pub fn is_test_file(path: &str) -> bool {
 pub fn detect(files: &[FileVersions], opts: &DetectOptions) -> Vec<CheatFinding> {
     let mut out = Vec::new();
     out.extend(rules_tests::deleted_and_skipped(files));
+    out.extend(rules_weaken::weakened(files));
     for f in &mut out {
         if let Some(s) = opts.severity.get(&f.kind) {
             f.severity = *s;

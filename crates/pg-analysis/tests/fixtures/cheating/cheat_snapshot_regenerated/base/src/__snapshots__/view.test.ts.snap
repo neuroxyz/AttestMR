@@ -1,0 +1,6 @@
+exports[`a 1`] = `"<div>Total: 10</div>"`;
+exports[`b 1`] = `"<div>Tax: 2</div>"`;
+exports[`c 1`] = `"<div>Sum: 12</div>"`;
+exports[`d 1`] = `"<p>ok</p>"`;
+exports[`e 1`] = `"<p>paid</p>"`;
+exports[`f 1`] = `"<p>due</p>"`;
