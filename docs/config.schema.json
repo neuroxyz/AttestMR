@@ -592,9 +592,28 @@
       "additionalProperties": false,
       "properties": {
         "max_tokens_field": {
-          "$ref": "#/$defs/MaxTokensField",
-          "default": "max_completion_tokens",
-          "description": "Which request field carries the output limit. OpenAI deprecated `max_tokens`,\nbut many local servers still only understand it."
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MaxTokensField"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Which request field carries the output limit. OpenAI deprecated `max_tokens`,\nbut many local servers still only understand it.\nDefaults to the preset's choice, else `max_completion_tokens`."
+        },
+        "response_format": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ResponseFormat"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Defaults to the preset's choice, else the prompt alone."
         },
         "seed": {
           "default": null,
@@ -922,6 +941,18 @@
           ],
           "default": null
         },
+        "preset": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ProviderPreset"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Defaults for a known OpenAI-compatible service: base URL, API key\nvariable, token-limit field and JSON output mode. Settings written\nhere override the preset."
+        },
         "roles": {
           "default": [],
           "items": {
@@ -956,6 +987,51 @@
         }
       ]
     },
+    "ProviderPreset": {
+      "description": "Known services behind the OpenAI chat completions API. Each one's defaults\nfollow its own documentation.",
+      "oneOf": [
+        {
+          "const": "openai",
+          "description": "OpenAI (`OPENAI_API_KEY`).",
+          "type": "string"
+        },
+        {
+          "const": "gemini",
+          "description": "Google Gemini through its OpenAI-compatible endpoint (`GEMINI_API_KEY`).",
+          "type": "string"
+        },
+        {
+          "const": "deepseek",
+          "description": "DeepSeek (`DEEPSEEK_API_KEY`); JSON object mode only.",
+          "type": "string"
+        },
+        {
+          "const": "kimi",
+          "description": "Moonshot Kimi, international endpoint (`MOONSHOT_API_KEY`).",
+          "type": "string"
+        },
+        {
+          "const": "openrouter",
+          "description": "OpenRouter (`OPENROUTER_API_KEY`).",
+          "type": "string"
+        },
+        {
+          "const": "ollama",
+          "description": "Local Ollama server; no key.",
+          "type": "string"
+        },
+        {
+          "const": "vllm",
+          "description": "Local vLLM server (`vllm serve`, port 8000); no key.",
+          "type": "string"
+        },
+        {
+          "const": "lmstudio",
+          "description": "Local LM Studio server; no key.",
+          "type": "string"
+        }
+      ]
+    },
     "QualityPolicy": {
       "additionalProperties": false,
       "properties": {
@@ -974,6 +1050,26 @@
         }
       },
       "type": "object"
+    },
+    "ResponseFormat": {
+      "description": "How a provider is asked for JSON. Output is validated locally either way.",
+      "oneOf": [
+        {
+          "const": "json_schema",
+          "description": "`response_format: {type: \"json_schema\"}`: the server follows the schema.",
+          "type": "string"
+        },
+        {
+          "const": "json_object",
+          "description": "`response_format: {type: \"json_object\"}`: valid JSON, schema from the prompt.",
+          "type": "string"
+        },
+        {
+          "const": "prompt",
+          "description": "No `response_format`; the schema is in the prompt only.",
+          "type": "string"
+        }
+      ]
     },
     "ReviewPolicy": {
       "additionalProperties": false,

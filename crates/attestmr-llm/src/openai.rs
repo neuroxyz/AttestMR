@@ -4,7 +4,9 @@
 use std::time::Duration;
 
 use async_trait::async_trait;
-use attestmr_core::config::{MaxTokensField, OpenAiOptions, ProviderConfig, SystemRole};
+use attestmr_core::config::{
+    MaxTokensField, OpenAiOptions, ProviderConfig, ResponseFormat, SystemRole,
+};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -27,6 +29,8 @@ pub struct OpenAiCompatibleProvider {
     max_retries: u32,
     retry_base: Duration,
     native_structured_output: bool,
+    response_format: ResponseFormat,
+    max_tokens_field: MaxTokensField,
     client: reqwest::Client,
 }
 
@@ -40,8 +44,7 @@ impl OpenAiCompatibleProvider {
             name: name.to_owned(),
             model: config.model.clone(),
             base_url: config
-                .base_url
-                .clone()
+                .effective_base_url()
                 .unwrap_or_else(|| DEFAULT_BASE_URL.to_owned())
                 .trim_end_matches('/')
                 .to_owned(),
@@ -50,7 +53,9 @@ impl OpenAiCompatibleProvider {
             max_output_tokens: config.max_output_tokens,
             max_retries: config.max_retries,
             retry_base: Duration::from_secs(1),
-            native_structured_output: config.native_structured_output,
+            native_structured_output: config.effective_response_format() != ResponseFormat::Prompt,
+            response_format: config.effective_response_format(),
+            max_tokens_field: config.effective_max_tokens_field(),
             client: http::client(config.timeout_secs)?,
         })
     }
@@ -72,7 +77,7 @@ impl OpenAiCompatibleProvider {
         for m in &req.messages {
             messages.push(json!({ "role": m.role, "content": m.content }));
         }
-        let limit_field = match self.options.max_tokens_field {
+        let limit_field = match self.max_tokens_field {
             MaxTokensField::MaxCompletionTokens => "max_completion_tokens",
             MaxTokensField::MaxTokens => "max_tokens",
         };
@@ -85,10 +90,19 @@ impl OpenAiCompatibleProvider {
             body["seed"] = json!(seed);
         }
         if let Some(schema) = &req.json_schema {
-            body["response_format"] = json!({
-                "type": "json_schema",
-                "json_schema": { "name": "attestmr_output", "schema": schema, "strict": false }
-            });
+            match self.response_format {
+                ResponseFormat::JsonSchema => {
+                    body["response_format"] = json!({
+                        "type": "json_schema",
+                        "json_schema": { "name": "attestmr_output", "schema": schema, "strict": false }
+                    });
+                }
+                // The schema is already in the system prompt.
+                ResponseFormat::JsonObject => {
+                    body["response_format"] = json!({ "type": "json_object" })
+                }
+                ResponseFormat::Prompt => {}
+            }
         }
         body
     }

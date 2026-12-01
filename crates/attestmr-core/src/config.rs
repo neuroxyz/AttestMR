@@ -191,6 +191,11 @@ impl std::fmt::Display for Role {
 #[serde(deny_unknown_fields)]
 pub struct ProviderConfig {
     pub kind: ProviderKind,
+    /// Defaults for a known OpenAI-compatible service: base URL, API key
+    /// variable, token-limit field and JSON output mode. Settings written
+    /// here override the preset.
+    #[serde(default)]
+    pub preset: Option<ProviderPreset>,
     pub model: String,
     #[serde(default)]
     pub roles: Vec<Role>,
@@ -226,6 +231,122 @@ fn default_http_retries() -> u32 {
     2
 }
 
+/// Known services behind the OpenAI chat completions API. Each one's defaults
+/// follow its own documentation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ProviderPreset {
+    /// OpenAI (`OPENAI_API_KEY`).
+    Openai,
+    /// Google Gemini through its OpenAI-compatible endpoint (`GEMINI_API_KEY`).
+    Gemini,
+    /// DeepSeek (`DEEPSEEK_API_KEY`); JSON object mode only.
+    Deepseek,
+    /// Moonshot Kimi, international endpoint (`MOONSHOT_API_KEY`).
+    Kimi,
+    /// OpenRouter (`OPENROUTER_API_KEY`).
+    Openrouter,
+    /// Local Ollama server; no key.
+    Ollama,
+    /// Local vLLM server (`vllm serve`, port 8000); no key.
+    Vllm,
+    /// Local LM Studio server; no key.
+    Lmstudio,
+}
+
+/// How a provider is asked for JSON. Output is validated locally either way.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ResponseFormat {
+    /// `response_format: {type: "json_schema"}`: the server follows the schema.
+    JsonSchema,
+    /// `response_format: {type: "json_object"}`: valid JSON, schema from the prompt.
+    JsonObject,
+    /// No `response_format`; the schema is in the prompt only.
+    Prompt,
+}
+
+impl ProviderPreset {
+    pub fn base_url(self) -> &'static str {
+        match self {
+            Self::Openai => "https://api.openai.com/v1",
+            Self::Gemini => "https://generativelanguage.googleapis.com/v1beta/openai",
+            Self::Deepseek => "https://api.deepseek.com",
+            Self::Kimi => "https://api.moonshot.ai/v1",
+            Self::Openrouter => "https://openrouter.ai/api/v1",
+            Self::Ollama => "http://localhost:11434/v1",
+            Self::Vllm => "http://localhost:8000/v1",
+            Self::Lmstudio => "http://localhost:1234/v1",
+        }
+    }
+
+    /// Local servers need no key.
+    pub fn api_key_env(self) -> Option<&'static str> {
+        match self {
+            Self::Openai => Some("OPENAI_API_KEY"),
+            Self::Gemini => Some("GEMINI_API_KEY"),
+            Self::Deepseek => Some("DEEPSEEK_API_KEY"),
+            Self::Kimi => Some("MOONSHOT_API_KEY"),
+            Self::Openrouter => Some("OPENROUTER_API_KEY"),
+            Self::Ollama | Self::Vllm | Self::Lmstudio => None,
+        }
+    }
+
+    pub fn max_tokens_field(self) -> MaxTokensField {
+        match self {
+            // Both document max_tokens as deprecated in favour of max_completion_tokens.
+            Self::Openai | Self::Kimi => MaxTokensField::MaxCompletionTokens,
+            _ => MaxTokensField::MaxTokens,
+        }
+    }
+
+    /// Only modes the service documents; otherwise the prompt carries the schema.
+    pub fn response_format(self) -> ResponseFormat {
+        match self {
+            Self::Openai | Self::Kimi | Self::Openrouter | Self::Lmstudio => {
+                ResponseFormat::JsonSchema
+            }
+            Self::Deepseek => ResponseFormat::JsonObject,
+            Self::Gemini | Self::Ollama | Self::Vllm => ResponseFormat::Prompt,
+        }
+    }
+}
+
+impl ProviderConfig {
+    pub fn effective_base_url(&self) -> Option<String> {
+        self.base_url
+            .clone()
+            .or_else(|| self.preset.map(|p| p.base_url().to_owned()))
+    }
+
+    pub fn effective_api_key_env(&self) -> Option<String> {
+        self.api_key_env
+            .clone()
+            .or_else(|| self.preset.and_then(|p| p.api_key_env().map(String::from)))
+    }
+
+    pub fn effective_max_tokens_field(&self) -> MaxTokensField {
+        self.openai
+            .as_ref()
+            .and_then(|o| o.max_tokens_field)
+            .or_else(|| self.preset.map(ProviderPreset::max_tokens_field))
+            .unwrap_or_default()
+    }
+
+    /// `native_structured_output = true` without a preset or format means JSON schema mode.
+    pub fn effective_response_format(&self) -> ResponseFormat {
+        if let Some(f) = self.openai.as_ref().and_then(|o| o.response_format) {
+            return f;
+        }
+        if self.native_structured_output {
+            return ResponseFormat::JsonSchema;
+        }
+        self.preset
+            .map(ProviderPreset::response_format)
+            .unwrap_or(ResponseFormat::Prompt)
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum ProviderKind {
@@ -251,8 +372,12 @@ pub struct AnthropicOptions {
 pub struct OpenAiOptions {
     /// Which request field carries the output limit. OpenAI deprecated `max_tokens`,
     /// but many local servers still only understand it.
+    /// Defaults to the preset's choice, else `max_completion_tokens`.
     #[serde(default)]
-    pub max_tokens_field: MaxTokensField,
+    pub max_tokens_field: Option<MaxTokensField>,
+    /// Defaults to the preset's choice, else the prompt alone.
+    #[serde(default)]
+    pub response_format: Option<ResponseFormat>,
     /// Role used for the system prompt. Newer OpenAI models prefer `developer`.
     #[serde(default)]
     pub system_role: SystemRole,
@@ -1099,6 +1224,11 @@ impl Config {
             if provider.model.trim().is_empty() {
                 return Err(CoreError::Config(format!(
                     "provider {name}: model is empty"
+                )));
+            }
+            if provider.preset.is_some() && provider.kind != ProviderKind::OpenaiCompatible {
+                return Err(CoreError::Config(format!(
+                    "provider {name}: presets are for kind = \"openai_compatible\""
                 )));
             }
             for role in &provider.roles {

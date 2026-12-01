@@ -34,7 +34,7 @@ impl Providers {
             if pc.roles.is_empty() {
                 continue;
             }
-            let key = match &pc.api_key_env {
+            let key = match &pc.effective_api_key_env() {
                 Some(var) => {
                     let key = env(var)
                         .filter(|k| !k.is_empty())

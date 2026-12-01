@@ -182,6 +182,7 @@ Named LLM providers. The key is a free-form name used in reports.
 | `max_retries` | integer | `2` | Retries for transient HTTP failures (rate limits, overload), not for bad output. |
 | `model` | string |  |  |
 | `native_structured_output` | boolean | `false` | Ask the provider to enforce the JSON schema itself. Output is validated locally either way. |
+| `preset` | one of `"openai"`, `"gemini"`, `"deepseek"`, `"kimi"`, `"openrouter"`, `"ollama"`, `"vllm"`, `"lmstudio"` |  | Defaults for a known OpenAI-compatible service: base URL, API key variable, token-limit field and JSON output mode. Settings written here override the preset. |
 | `roles` | list of one of `"coder"`, `"test_author"`, `"reviewer_a"`, `"reviewer_b"`, `"triage"`, `"summary"`, `"judge"` | `[]` |  |
 | `timeout_secs` | integer | `600` |  |
 
@@ -196,7 +197,8 @@ Named LLM providers. The key is a free-form name used in reports.
 
 | Key | Type | Default | Description |
 |---|---|---|---|
-| `max_tokens_field` | one of `"max_completion_tokens"`, `"max_tokens"` | `"max_completion_tokens"` | Which request field carries the output limit. OpenAI deprecated `max_tokens`, but many local servers still only understand it. |
+| `max_tokens_field` | one of `"max_completion_tokens"`, `"max_tokens"` |  | Which request field carries the output limit. OpenAI deprecated `max_tokens`, but many local servers still only understand it. Defaults to the preset's choice, else `max_completion_tokens`. |
+| `response_format` | one of `"json_schema"`, `"json_object"`, `"prompt"` |  | Defaults to the preset's choice, else the prompt alone. |
 | `seed` | integer |  |  |
 | `system_role` | one of `"system"`, `"developer"` | `"system"` | Role used for the system prompt. Newer OpenAI models prefer `developer`. |
 | `temperature` | number |  |  |

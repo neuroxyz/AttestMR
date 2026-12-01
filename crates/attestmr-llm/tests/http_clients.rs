@@ -4,7 +4,8 @@
 use std::time::Duration;
 
 use attestmr_core::config::{
-    AnthropicOptions, MaxTokensField, OpenAiOptions, ProviderConfig, ProviderKind, SystemRole,
+    AnthropicOptions, MaxTokensField, OpenAiOptions, ProviderConfig, ProviderKind, ResponseFormat,
+    SystemRole,
 };
 use attestmr_core::Role;
 use attestmr_llm::anthropic::AnthropicProvider;
@@ -17,6 +18,7 @@ use wiremock::{Mock, MockServer, Request, ResponseTemplate};
 fn config(kind: ProviderKind, base_url: &str) -> ProviderConfig {
     ProviderConfig {
         kind,
+        preset: None,
         model: "test-model".into(),
         roles: vec![Role::Coder],
         base_url: Some(base_url.to_owned()),
@@ -266,7 +268,8 @@ async fn openai_compatible_local_server_options() {
         .await;
     let mut cfg = config(ProviderKind::OpenaiCompatible, &server.uri());
     cfg.openai = Some(OpenAiOptions {
-        max_tokens_field: MaxTokensField::MaxTokens,
+        max_tokens_field: Some(MaxTokensField::MaxTokens),
+        response_format: Some(ResponseFormat::JsonSchema),
         system_role: SystemRole::Developer,
         temperature: Some(0.0),
         seed: Some(7),
@@ -323,4 +326,82 @@ async fn openai_error_body_and_refusal() {
         provider.complete(&request()).await,
         Err(LlmError::Refused { .. })
     ));
+}
+
+#[tokio::test]
+async fn presets_follow_each_service_s_documented_json_mode() {
+    use attestmr_core::config::ProviderPreset;
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .respond_with(openai_ok())
+        .mount(&server)
+        .await;
+    let sent_for = |preset: ProviderPreset| {
+        let uri = server.uri();
+        let server = &server;
+        async move {
+            let mut cfg = config(ProviderKind::OpenaiCompatible, &uri);
+            cfg.preset = Some(preset);
+            let provider =
+                OpenAiCompatibleProvider::from_config("p", &cfg, Some("k".into())).unwrap();
+            let mut req = request();
+            if provider.native_structured_output() {
+                req.json_schema = Some(json!({"type": "object"}));
+            }
+            provider.complete(&req).await.unwrap();
+            body(server.received_requests().await.unwrap().last().unwrap())
+        }
+    };
+    let deepseek = sent_for(ProviderPreset::Deepseek).await;
+    assert_eq!(deepseek["response_format"], json!({"type": "json_object"}));
+    assert_eq!(deepseek["max_tokens"], 1000);
+    let gemini = sent_for(ProviderPreset::Gemini).await;
+    assert!(
+        gemini.get("response_format").is_none(),
+        "schema in the prompt only"
+    );
+    let kimi = sent_for(ProviderPreset::Kimi).await;
+    assert_eq!(kimi["response_format"]["type"], "json_schema");
+    assert_eq!(kimi["max_completion_tokens"], 1000);
+}
+
+#[test]
+fn preset_defaults_and_overrides() {
+    use attestmr_core::config::{Config, ProviderPreset};
+    let mut cfg = config(ProviderKind::OpenaiCompatible, "x");
+    cfg.base_url = None;
+    cfg.preset = Some(ProviderPreset::Deepseek);
+    assert_eq!(
+        cfg.effective_base_url().as_deref(),
+        Some("https://api.deepseek.com")
+    );
+    assert_eq!(
+        cfg.effective_api_key_env().as_deref(),
+        Some("DEEPSEEK_API_KEY")
+    );
+    cfg.preset = Some(ProviderPreset::Ollama);
+    assert_eq!(
+        cfg.effective_api_key_env(),
+        None,
+        "local servers need no key"
+    );
+    cfg.base_url = Some("http://gpu-box:11434/v1".into());
+    assert_eq!(
+        cfg.effective_base_url().as_deref(),
+        Some("http://gpu-box:11434/v1"),
+        "explicit settings win"
+    );
+    cfg.openai = Some(OpenAiOptions {
+        response_format: Some(ResponseFormat::JsonSchema),
+        ..OpenAiOptions::default()
+    });
+    assert_eq!(cfg.effective_response_format(), ResponseFormat::JsonSchema);
+
+    let bad = "[providers.a]\nkind = \"anthropic\"\npreset = \"gemini\"\nmodel = \"m\"\n";
+    assert!(
+        Config::from_toml(bad).is_err(),
+        "presets only apply to OpenAI-compatible providers"
+    );
+    let good = "[providers.k]\nkind = \"openai_compatible\"\npreset = \"kimi\"\nmodel = \"kimi-k3\"\nroles = [\"reviewer_b\"]\n";
+    assert!(Config::from_toml(good).is_ok());
 }
