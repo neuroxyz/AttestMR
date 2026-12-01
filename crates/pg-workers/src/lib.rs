@@ -1,6 +1,7 @@
 //! Coder workers. ProofGate does not implement a coding agent: it drives
 //! existing agent CLIs headless inside the sandbox, one git worktree per run.
 
+pub mod adapters;
 pub mod error;
 pub mod task;
 pub mod worker;
