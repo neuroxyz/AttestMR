@@ -2,6 +2,7 @@
 
 pub mod claude_code;
 pub mod codex;
+pub mod command;
 pub mod opencode;
 
 use std::sync::Arc;
@@ -10,12 +11,12 @@ use pg_core::config::AgentKind;
 
 use crate::worker::CoderWorker;
 
-/// The adapter for an agent kind, if this build has one.
+/// The adapter for an agent kind.
 pub fn adapter_for(kind: AgentKind) -> Option<Arc<dyn CoderWorker>> {
     match kind {
         AgentKind::ClaudeCode => Some(Arc::new(claude_code::ClaudeCode)),
         AgentKind::Codex => Some(Arc::new(codex::Codex)),
         AgentKind::Opencode => Some(Arc::new(opencode::OpenCode)),
-        _ => None,
+        AgentKind::Command => Some(Arc::new(command::GenericCommand)),
     }
 }
