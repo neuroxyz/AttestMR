@@ -305,3 +305,44 @@ async fn api_requires_the_token_and_health_and_metrics_do_not() {
         "{text}"
     );
 }
+
+#[tokio::test]
+async fn approvals_from_both_forges() {
+    let (app, sink, _d) = server().await;
+    let review = |state: &str| {
+        json!({"action": "submitted", "review": {"state": state, "user": {"login": "alice"}},
+        "pull_request": {"number": 7}, "repository": {"full_name": "acme/shop"}})
+    };
+    let (_, v) = send(
+        &app,
+        gh("pull_request_review", "r-1", &review("commented"), None),
+    )
+    .await;
+    assert_eq!(v["status"], "ignored", "only approvals count");
+    send(
+        &app,
+        gh("pull_request_review", "r-2", &review("approved"), None),
+    )
+    .await;
+    let mr = json!({"object_kind": "merge_request", "user": {"username": "bob"}, "project": {"path_with_namespace": "acme/shop"},
+        "object_attributes": {"iid": 3, "action": "approved"}});
+    send(&app, gl("Merge Request Hook", "u-9", "gl-secret", &mr)).await;
+    let ev = sink.events.lock().unwrap().clone();
+    assert_eq!(
+        ev,
+        vec![
+            ForgeEvent::Approved {
+                forge: "github".into(),
+                project: "acme/shop".into(),
+                mr: 7,
+                by: "alice".into()
+            },
+            ForgeEvent::Approved {
+                forge: "gitlab".into(),
+                project: "acme/shop".into(),
+                mr: 3,
+                by: "bob".into()
+            },
+        ]
+    );
+}

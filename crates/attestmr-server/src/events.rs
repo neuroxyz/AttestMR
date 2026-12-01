@@ -27,6 +27,13 @@ pub enum ForgeEvent {
         head_ref: String,
         base_ref: String,
     },
+    /// A person approved the merge request (GitHub review, or GitLab fully approved).
+    Approved {
+        forge: String,
+        project: String,
+        mr: u64,
+        by: String,
+    },
     /// Closed or merged by a person; feeds the precision study.
     Closed {
         forge: String,
@@ -67,6 +74,27 @@ pub fn github(event: &str, payload: &Value) -> Option<ForgeEvent> {
                     .to_owned(),
                 body,
             })
+        }
+        "pull_request_review" => {
+            let state = payload
+                .pointer("/review/state")
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            (payload["action"] == "submitted" && state.eq_ignore_ascii_case("approved")).then(
+                || ForgeEvent::Approved {
+                    forge: "github".into(),
+                    project,
+                    mr: payload
+                        .pointer("/pull_request/number")
+                        .and_then(Value::as_u64)
+                        .unwrap_or(0),
+                    by: payload
+                        .pointer("/review/user/login")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_owned(),
+                },
+            )
         }
         "pull_request" => {
             let pr = &payload["pull_request"];
@@ -128,6 +156,17 @@ pub fn gitlab(event: &str, payload: &Value) -> Option<ForgeEvent> {
         "Merge Request Hook" => {
             let mr = attrs["iid"].as_u64()?;
             match attrs["action"].as_str()? {
+                // "approved" fires once every required approver has approved.
+                "approved" => Some(ForgeEvent::Approved {
+                    forge: "gitlab".into(),
+                    project,
+                    mr,
+                    by: payload
+                        .pointer("/user/username")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_owned(),
+                }),
                 "merge" | "close" => Some(ForgeEvent::Closed {
                     forge: "gitlab".into(),
                     project,

@@ -172,17 +172,32 @@ pub fn write_tests(
     language: TestLanguage,
     tests: &[&HiddenTest],
 ) -> std::io::Result<()> {
+    write_suite_to(root, HIDDEN_DIR, language, tests)
+}
+
+/// Writes the harness and tests under `root/dir`, e.g. to publish the hidden
+/// suite as a permanent acceptance suite.
+pub fn write_suite_to(
+    root: &Path,
+    dir: &str,
+    language: TestLanguage,
+    tests: &[&HiddenTest],
+) -> std::io::Result<()> {
     match language {
-        TestLanguage::Python => write(root, &format!("{HIDDEN_DIR}/conftest.py"), PY_CONFTEST)?,
+        TestLanguage::Python => write(root, &format!("{dir}/conftest.py"), PY_CONFTEST)?,
         TestLanguage::TypeScript => {
-            write(root, &format!("{HIDDEN_DIR}/harness.ts"), TS_HARNESS)?;
-            write(root, &format!("{HIDDEN_DIR}/vitest.config.mjs"), TS_CONFIG)?;
+            write(root, &format!("{dir}/harness.ts"), TS_HARNESS)?;
+            write(
+                root,
+                &format!("{dir}/vitest.config.mjs"),
+                &TS_CONFIG.replace(HIDDEN_DIR, dir),
+            )?;
         }
     }
     for t in tests {
         write(
             root,
-            &format!("{HIDDEN_DIR}/{}", language.file_name(&t.key)),
+            &format!("{dir}/{}", language.file_name(&t.key)),
             &t.code,
         )?;
     }

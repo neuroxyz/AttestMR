@@ -71,6 +71,21 @@ async fn refresh(ctx: Arc<Context>, run: RunId) -> Result<()> {
     Ok(())
 }
 
+/// Proposes the hidden tests as a permanent suite, when configured.
+async fn publish(ctx: Arc<Context>, run: RunId) -> Result<()> {
+    if !ctx.config.policy.hidden_tests.publish_after_approval {
+        return Ok(());
+    }
+    let services = ctx.services().await?;
+    let open_mr = services.open_mr.context("no [forge] configured")?;
+    if let Some(mr) =
+        attestmr_forge::step::publish_acceptance_suite(&open_mr, &ctx.store, run).await?
+    {
+        tracing::info!(%run, url = %mr.url, "acceptance tests proposed");
+    }
+    Ok(())
+}
+
 impl Handler {
     async fn follow_up<F>(&self, what: &'static str, run: RunId, work: F) -> Result<()>
     where
@@ -188,6 +203,39 @@ impl Handler {
                             &serde_json::json!({ "merged": merged }),
                         )
                         .await?;
+                    // Undecided findings become IGNORED now; record that while it is fresh.
+                    let ctx = self.ctx.clone();
+                    self.follow_up("recording verdicts", run, async move {
+                        let mut out = Vec::new();
+                        commands::learn_sync(&ctx, Some(&run.to_string()), &mut out).await
+                    })
+                    .await?;
+                    // A merge is an approval too; publishing runs at most once per run.
+                    if merged {
+                        self.follow_up(
+                            "publishing acceptance tests",
+                            run,
+                            publish(self.ctx.clone(), run),
+                        )
+                        .await?;
+                    }
+                }
+                Ok(())
+            }
+            ForgeEvent::Approved {
+                forge,
+                project,
+                mr,
+                by,
+            } => {
+                if let Some(run) = store.run_for_mr(&forge, &project, mr).await? {
+                    tracing::info!(%run, %by, "merge request approved");
+                    self.follow_up(
+                        "publishing acceptance tests",
+                        run,
+                        publish(self.ctx.clone(), run),
+                    )
+                    .await?;
                 }
                 Ok(())
             }

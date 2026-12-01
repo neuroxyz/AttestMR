@@ -517,3 +517,139 @@ pub async fn forge_code_owners(
     owners.dedup();
     owners
 }
+
+pub const ACCEPTANCE_EVENT: &str = "forge.acceptance_suite";
+/// Directory the published acceptance suite is written to.
+pub const ACCEPTANCE_DIR: &str = "acceptance";
+
+fn git_in(dir: &Path, args: &[&str]) -> Result<String, StepError> {
+    let out = std::process::Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args([
+            "-c",
+            "core.hooksPath=/dev/null",
+            "-c",
+            "commit.gpgsign=false",
+        ])
+        .args(args)
+        .output()
+        .map_err(failed)?;
+    if !out.status.success() {
+        return Err(failed(format!(
+            "git {}: {}",
+            args.join(" "),
+            String::from_utf8_lossy(&out.stderr).trim()
+        )));
+    }
+    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+/// After a person approves the merge request, proposes the hidden tests as a
+/// permanent acceptance suite in a follow-up draft merge request. Runs once
+/// per run; later calls return the merge request already opened. Off unless
+/// `[policy.hidden_tests] publish_after_approval` is set.
+pub async fn publish_acceptance_suite(
+    services: &OpenMrServices,
+    store: &attestmr_core::Store,
+    run: attestmr_core::RunId,
+) -> Result<Option<MrRef>, StepError> {
+    let s = services;
+    if !s.config.policy.hidden_tests.publish_after_approval {
+        return Ok(None);
+    }
+    let events = store.events(run).await?;
+    if let Some(e) = events.iter().rev().find(|e| e.kind == ACCEPTANCE_EVENT) {
+        return Ok(serde_json::from_value(e.payload["mr"].clone()).ok());
+    }
+    let loaded = store.load_run(run).await?;
+    let branch = loaded
+        .step(StepKind::Code)
+        .and_then(|st| {
+            st.output
+                .as_ref()
+                .and_then(|o| o["branch"].as_str().map(String::from))
+        })
+        .ok_or_else(|| failed("the run has no work branch"))?;
+    let key = std::env::var(&s.config.policy.hidden_tests.seal_key_env).ok();
+    let Some(suite) =
+        attestmr_spec::hidden::read_suite(&s.data_dir, &run.to_string(), key.as_deref())
+            .map_err(failed)?
+    else {
+        return Ok(None);
+    };
+    if suite.tests.is_empty() {
+        return Ok(None);
+    }
+    let repo = PathBuf::from(&loaded.repo);
+    let new_branch = format!("{branch}-acceptance");
+    let tmp = tempfile::tempdir().map_err(failed)?;
+    let wt = tmp.path().join("wt");
+    let wt_s = wt.display().to_string();
+    git_in(
+        &repo,
+        &["worktree", "add", "-q", "-B", &new_branch, &wt_s, &branch],
+    )?;
+    let result = async {
+        let tests: Vec<&attestmr_spec::hidden::HiddenTest> = suite.tests.iter().collect();
+        attestmr_spec::hidden::workspace::write_suite_to(&wt, ACCEPTANCE_DIR, suite.language, &tests).map_err(failed)?;
+        let mut reqs: Vec<&str> = suite.tests.iter().map(|t| t.requirement.as_str()).collect();
+        reqs.sort();
+        reqs.dedup();
+        let run_cmd = match suite.language {
+            attestmr_spec::hidden::TestLanguage::Python => format!("python -m pytest {ACCEPTANCE_DIR}"),
+            attestmr_spec::hidden::TestLanguage::TypeScript => format!("npx vitest run --config {ACCEPTANCE_DIR}/vitest.config.mjs"),
+        };
+        std::fs::write(
+            wt.join(ACCEPTANCE_DIR).join("README.md"),
+            format!(
+                "# Acceptance tests\n\nWritten from the approved spec (hash `{}`) before the code existed, and kept from the coding agent while it worked. They cover {}.\n\nRun them with `{run_cmd}`.\n",
+                suite.spec_hash,
+                reqs.join(", ")
+            ),
+        )
+        .map_err(failed)?;
+        git_in(&wt, &["add", "--", ACCEPTANCE_DIR])?;
+        let message = format!("test({}): add acceptance tests\n", reqs.join(", "));
+        git_in(&wt, &["-c", &format!("user.name={}", s.config.workers.bot_name), "-c", &format!("user.email={}", s.config.workers.bot_email), "commit", "-q", "-m", &message])?;
+        Ok::<_, StepError>((reqs.iter().map(|r| (*r).to_owned()).collect::<Vec<_>>(), run_cmd))
+    }
+    .await;
+    let _ = git_in(&repo, &["worktree", "remove", "--force", &wt_s]);
+    let (reqs, run_cmd) = result?;
+
+    let forge = s.forge.as_ref();
+    forge
+        .push_branch(&repo, &new_branch)
+        .await
+        .map_err(failed)?;
+    let body = s.redactor.redact_str(&format!(
+        "The hidden acceptance tests from run `{run}`, proposed as a permanent suite now that the change was approved.\n\nThey were written from the approved spec before the code existed and were never shown to the coding agent. Requirements covered: {}.\n\nRun them with `{run_cmd}`. AttestMR never merges; a person decides.\n",
+        reqs.join(", ")
+    ));
+    let mr = forge
+        .open_draft(&NewMr {
+            head: new_branch,
+            base: loaded.base_ref.clone(),
+            title: format!("test: add acceptance tests for {}", reqs.join(", ")),
+            body,
+        })
+        .await
+        .map_err(failed)?;
+    store
+        .append_event(
+            run,
+            Some(StepKind::OpenMr),
+            ACCEPTANCE_EVENT,
+            &serde_json::json!({ "mr": mr }),
+        )
+        .await?;
+    let project = s
+        .config
+        .forge
+        .as_ref()
+        .map(|f| f.project.as_str())
+        .unwrap_or("");
+    store.link_mr(forge.name(), project, mr.number, run).await?;
+    Ok(Some(mr))
+}

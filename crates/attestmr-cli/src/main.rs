@@ -92,6 +92,11 @@ enum Command {
         #[arg(long)]
         json: bool,
     },
+    /// The hidden acceptance tests, as a permanent suite.
+    Acceptance {
+        #[command(subcommand)]
+        command: AcceptanceCommand,
+    },
     /// Review findings' executable proofs.
     Proof {
         #[command(subcommand)]
@@ -276,6 +281,13 @@ enum RunCommand {
 }
 
 #[derive(Debug, Subcommand)]
+enum AcceptanceCommand {
+    /// Open a draft merge request adding the run's hidden tests to the
+    /// repository (needs `[policy.hidden_tests] publish_after_approval`).
+    Publish { run: String },
+}
+
+#[derive(Debug, Subcommand)]
 enum ProofCommand {
     /// Run a review finding's proof in the sandbox against the work branch and its base.
     Run { run: String, finding: String },
@@ -431,6 +443,14 @@ async fn main() -> Result<()> {
                 context::Context::load(&cli.config, cli.data_dir.as_deref(), cli.allow_same_model)
                     .await?;
             commands::report(&ctx, &run, check, json, &mut out).await
+        }
+        Command::Acceptance {
+            command: AcceptanceCommand::Publish { run },
+        } => {
+            let ctx =
+                context::Context::load(&cli.config, cli.data_dir.as_deref(), cli.allow_same_model)
+                    .await?;
+            commands::acceptance_publish(&ctx, &run, &mut out).await
         }
         Command::Proof {
             command: ProofCommand::Run { run, finding },

@@ -740,3 +740,21 @@ pub async fn proof_run(ctx: &Context, id: &str, finding: &str, out: &mut impl Wr
     writeln!(out, "{}", ctx.redactor.redact_json(&result))?;
     Ok(())
 }
+
+pub async fn acceptance_publish(ctx: &Context, id: &str, out: &mut impl Write) -> Result<()> {
+    let id = parse_id(id)?;
+    if !ctx.config.policy.hidden_tests.publish_after_approval {
+        bail!(
+            "set [policy.hidden_tests] publish_after_approval = true to publish acceptance tests"
+        );
+    }
+    let services = ctx.services().await?;
+    let open_mr = services
+        .open_mr
+        .context("publishing needs [forge] configured")?;
+    match attestmr_forge::step::publish_acceptance_suite(&open_mr, &ctx.store, id).await? {
+        Some(mr) => writeln!(out, "acceptance tests proposed: {}", mr.url)?,
+        None => writeln!(out, "run {id} has no sealed hidden tests to publish")?,
+    }
+    Ok(())
+}
