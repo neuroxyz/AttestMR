@@ -40,6 +40,8 @@ pub struct Config {
     #[serde(default)]
     pub security: SecurityConfig,
     #[serde(default)]
+    pub memory: MemoryConfig,
+    #[serde(default)]
     pub forge: Option<ForgeConfig>,
     #[serde(default)]
     pub policy: PolicyConfig,
@@ -379,6 +381,48 @@ impl Default for SandboxConfig {
             tmpfs_mb: default_tmpfs_mb(),
             registries: default_registries(),
             egress_proxy_image: None,
+        }
+    }
+}
+
+/// Incident memory: past incidents and bug fixes shown to reviewers.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct MemoryConfig {
+    /// Folders (relative to the repository) with postmortems or incident write-ups.
+    #[serde(default = "default_postmortem_dirs")]
+    pub postmortem_dirs: Vec<String>,
+    /// How many bug-fix commits to index, newest first.
+    #[serde(default = "default_fix_commits")]
+    pub max_fix_commits: usize,
+    /// Matches shown to reviewers per change.
+    #[serde(default = "default_memory_hits")]
+    pub max_notes: usize,
+}
+
+fn default_postmortem_dirs() -> Vec<String> {
+    [
+        "docs/postmortems",
+        "docs/incidents",
+        "postmortems",
+        "incidents",
+    ]
+    .map(str::to_owned)
+    .to_vec()
+}
+fn default_fix_commits() -> usize {
+    2000
+}
+fn default_memory_hits() -> usize {
+    8
+}
+
+impl Default for MemoryConfig {
+    fn default() -> Self {
+        Self {
+            postmortem_dirs: default_postmortem_dirs(),
+            max_fix_commits: default_fix_commits(),
+            max_notes: default_memory_hits(),
         }
     }
 }

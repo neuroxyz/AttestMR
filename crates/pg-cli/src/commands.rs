@@ -410,3 +410,46 @@ pub fn seal_keygen(out: &mut impl Write) -> Result<()> {
     writeln!(out, "{secret}")?;
     Ok(())
 }
+
+pub fn risk(
+    ctx: &Context,
+    repo: &Path,
+    base: &str,
+    head: &str,
+    out: &mut impl Write,
+) -> Result<()> {
+    let changed = pg_analysis::diff::changed_lines(repo, base, head)?;
+    let files: Vec<String> = pg_analysis::diff::changed_files(repo, base, head)?
+        .into_iter()
+        .filter(|(s, _)| *s != 'D')
+        .map(|(_, p)| p)
+        .collect();
+    let report = pg_analysis::risk::score(&pg_analysis::risk::RiskInput {
+        repo,
+        head_dir: repo,
+        head,
+        changed: &changed,
+        changed_files: &files,
+        sensitive_globs: &ctx.config.paths.sensitive,
+        gates: Default::default(),
+        cache_dir: Some(&ctx.data_dir.join("cache").join("symbols")),
+    });
+    let route = ctx
+        .config
+        .policy
+        .route(report.score)
+        .map(|r| r.name.clone())
+        .unwrap_or_default();
+    writeln!(out, "risk {} / 100 (route: {route})", report.score)?;
+    for f in &report.factors {
+        writeln!(
+            out,
+            "  {:<16} {:>3} / {:<3} {}",
+            f.name, f.points, f.max, f.detail
+        )?;
+    }
+    if !report.owners.is_empty() {
+        writeln!(out, "owners: {}", report.owners.join(", "))?;
+    }
+    Ok(())
+}

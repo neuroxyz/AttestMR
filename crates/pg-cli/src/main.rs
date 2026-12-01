@@ -78,6 +78,20 @@ enum Command {
         #[arg(long)]
         kind: Option<String>,
     },
+    /// Risk score of a change, with the contribution of every factor.
+    Risk {
+        #[arg(long, default_value = "main")]
+        base: String,
+        #[arg(long, default_value = "HEAD")]
+        head: String,
+        #[arg(long, default_value = ".")]
+        repo: PathBuf,
+    },
+    /// Incident memory used to give reviewers history notes.
+    Memory {
+        #[command(subcommand)]
+        command: MemoryCommand,
+    },
     /// Security checks.
     Security {
         #[command(subcommand)]
@@ -96,6 +110,15 @@ enum Command {
         /// Comma-separated host names; `*.example.com` allows subdomains.
         #[arg(long, value_delimiter = ',', required = true)]
         allow: Vec<String>,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+enum MemoryCommand {
+    /// Rebuild the index from postmortems and bug-fix commits.
+    Index {
+        #[arg(long, default_value = ".")]
+        repo: PathBuf,
     },
 }
 
@@ -235,6 +258,30 @@ async fn main() -> Result<()> {
                     .await
                 }
             }
+        }
+        Command::Risk { base, head, repo } => {
+            let ctx =
+                context::Context::load(&cli.config, cli.data_dir.as_deref(), cli.allow_same_model)
+                    .await?;
+            commands::risk(&ctx, &repo, &base, &head, &mut out)
+        }
+        Command::Memory {
+            command: MemoryCommand::Index { repo },
+        } => {
+            let ctx =
+                context::Context::load(&cli.config, cli.data_dir.as_deref(), cli.allow_same_model)
+                    .await?;
+            let cfg = &ctx.config.memory;
+            let (_, n) = pg_analysis::memory::index_repo(
+                &ctx.data_dir,
+                &repo,
+                "HEAD",
+                &cfg.postmortem_dirs,
+                cfg.max_fix_commits,
+                None,
+            )?;
+            writeln!(out, "indexed {n} incident document(s)")?;
+            Ok(())
         }
         Command::Security {
             command: SecurityCommand::RefreshPopular { limit },

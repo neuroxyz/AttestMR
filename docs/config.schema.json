@@ -382,6 +382,40 @@
       ],
       "type": "string"
     },
+    "MemoryConfig": {
+      "additionalProperties": false,
+      "description": "Incident memory: past incidents and bug fixes shown to reviewers.",
+      "properties": {
+        "max_fix_commits": {
+          "default": 2000,
+          "description": "How many bug-fix commits to index, newest first.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "max_notes": {
+          "default": 8,
+          "description": "Matches shown to reviewers per change.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "postmortem_dirs": {
+          "default": [
+            "docs/postmortems",
+            "docs/incidents",
+            "postmortems",
+            "incidents"
+          ],
+          "description": "Folders (relative to the repository) with postmortems or incident write-ups.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
     "ModelPricing": {
       "additionalProperties": false,
       "description": "USD per million tokens.",
@@ -1223,6 +1257,19 @@
       "default": {
         "max_document_mb": 20,
         "pdf_image": null
+      }
+    },
+    "memory": {
+      "$ref": "#/$defs/MemoryConfig",
+      "default": {
+        "max_fix_commits": 2000,
+        "max_notes": 8,
+        "postmortem_dirs": [
+          "docs/postmortems",
+          "docs/incidents",
+          "postmortems",
+          "incidents"
+        ]
       }
     },
     "paths": {

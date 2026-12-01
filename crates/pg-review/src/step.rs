@@ -163,6 +163,7 @@ impl StepHandler for ReviewStep {
         let mut hidden_after_fix = None;
         let mut rounds = Vec::new();
         let mut tiers: Vec<TieredFinding> = Vec::new();
+        let mut history = Vec::new();
 
         for round in 0..=policy.max_fix_loops {
             let tmp = tempfile::tempdir().map_err(failed)?;
@@ -178,12 +179,28 @@ impl StepHandler for ReviewStep {
                     visible_tests.push_str(&format!("\n# {file}\n{t}"));
                 }
             }
+            let risk = ctx
+                .run
+                .step(StepKind::Risk)
+                .and_then(|st| st.output.clone())
+                .unwrap_or_default();
+            let symbols: Vec<String> =
+                serde_json::from_value(risk["changed_symbols"].clone()).unwrap_or_default();
+            let files: Vec<String> = changed.files.keys().cloned().collect();
+            let notes = pg_analysis::memory::Memory::open(&pg_analysis::memory::Memory::dir(
+                &s.code.data_dir,
+                &repo,
+            ))
+            .and_then(|m| m.notes(&symbols, &files, config.memory.max_notes))
+            .unwrap_or_default();
+            history = notes.clone();
             let input = ReviewInput {
                 spec: spec.clone(),
                 diff: raw_diff(&repo, &ctx.run.base_ref, &branch).map_err(failed)?,
                 context,
                 visible_tests,
                 prior_findings: serde_json::json!({ "cheating": cheat["findings"], "security": security["findings"], "packages": security["packages"] }).to_string(),
+                history_notes: serde_json::to_string(&notes).unwrap_or_default(),
             };
             let language = conventions::detect(&head_dir, &config.project.languages)
                 .map(|c| c.language)
@@ -321,6 +338,7 @@ impl StepHandler for ReviewStep {
             "blocking": blocking,
             "hidden_after_fix": hidden_after_fix,
             "regression_commit": regression_commit,
+            "related_incidents": history,
         })))
     }
 }

@@ -23,6 +23,8 @@ pub struct ReviewInput {
     pub visible_tests: String,
     /// Cheat-check and security findings from earlier steps, as JSON.
     pub prior_findings: String,
+    /// Past incidents and fixes touching the same code, as JSON.
+    pub history_notes: String,
 }
 
 /// Model family: the model id's first word ("claude", "gpt", "qwen3", ...).
@@ -156,7 +158,8 @@ Every finding needs executable proof unless its category is maintainability or a
 - ReproScript: a command plus files that shows a crash, wrong output or exploit, with the exact signal expected.\n\
 - Counterexample: a function (module.function), an input array, the expected return value, and the violated property.\n\
 - ScannerRef: a security finding id from the earlier findings, ideally with an exploit test.\n\
-expected_behaviour must cite a requirement id (REQ-...) or a general correctness rule. Proofs that fail for any reason other \
+expected_behaviour must cite a requirement id (REQ-...) or a general correctness rule. History notes (past incidents \
+and fixes touching this code) are reasons to look closely; a finding that cites one still needs proof. Proofs that fail for any reason other \
 than the defect (import errors, syntax errors, missing fixtures, timeouts, flakiness) are discarded.";
 
 /// The reviewer prompt. Everything but the rules is data.
@@ -169,12 +172,13 @@ pub fn render(input: &ReviewInput) -> (String, String) {
     }))
     .unwrap_or_default();
     let user = format!(
-        "Approved specification:\n{}\n\nThe change (git diff):\n{}\n\nRelated code:\n{}\n\nVisible tests:\n{}\n\nEarlier gate findings:\n{}\n\nReturn your findings as JSON.",
+        "Approved specification:\n{}\n\nThe change (git diff):\n{}\n\nRelated code:\n{}\n\nVisible tests:\n{}\n\nEarlier gate findings:\n{}\n\nHistory notes:\n{}\n\nReturn your findings as JSON.",
         untrusted_block("approved specification", &spec),
         untrusted_block("diff", &input.diff),
         untrusted_block("related code", &input.context),
         untrusted_block("visible tests", &input.visible_tests),
         untrusted_block("earlier findings", &input.prior_findings),
+        untrusted_block("history notes", &input.history_notes),
     );
     (system, user)
 }

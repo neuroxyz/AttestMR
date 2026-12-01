@@ -57,6 +57,7 @@ fn input() -> ReviewInput {
         context: String::new(),
         visible_tests: String::new(),
         prior_findings: "[]".into(),
+        history_notes: "[]".into(),
     }
 }
 

@@ -3,6 +3,7 @@
 pub mod cheating;
 pub mod diff;
 pub mod interface;
+pub mod memory;
 pub mod risk;
 pub mod syntax;
 

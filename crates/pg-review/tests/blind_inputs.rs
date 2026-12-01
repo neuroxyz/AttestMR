@@ -52,6 +52,7 @@ fn context_has_definitions_and_callers_and_no_transcript() {
         context,
         visible_tests: tests,
         prior_findings: "[]".into(),
+        history_notes: "[]".into(),
     };
     let (system, user) = render(&input);
     let all = format!("{system}{user}");

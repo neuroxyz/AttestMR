@@ -13,6 +13,7 @@ ignore.workspace = true
 regex.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+tantivy.workspace = true
 thiserror.workspace = true
 tree-sitter.workspace = true
 tree-sitter-python.workspace = true
