@@ -131,21 +131,32 @@ async fn handle(mut client: TcpStream, policy: &EgressPolicy) -> std::io::Result
         println!("deny host={host} port={port}");
         return respond(&mut client, 403, "Host not on the allow-list").await;
     }
-    // Connect to the address we checked, not the name, so DNS can't change
+    // Connect to an address we checked, not the name, so DNS can't change
     // between the check and the connection.
-    let addrs: Vec<SocketAddr> = tokio::net::lookup_host((host, port))
+    let mut addrs: Vec<SocketAddr> = tokio::net::lookup_host((host, port))
         .await?
         .filter(|a| policy.allow_private || !is_internal(a.ip()))
         .collect();
-    let Some(addr) = addrs.first().copied() else {
+    if addrs.is_empty() {
         println!("deny host={host} reason=internal-address");
         return respond(&mut client, 403, "Host resolves to an internal address").await;
+    }
+    // Containers often have no IPv6 route even when DNS returns AAAA records
+    // first, so try IPv4 first and fall through the list.
+    addrs.sort_by_key(|a| a.is_ipv6());
+    let mut connected = None;
+    for addr in &addrs {
+        if let Ok(Ok(s)) =
+            tokio::time::timeout(Duration::from_secs(5), TcpStream::connect(addr)).await
+        {
+            connected = Some((s, *addr));
+            break;
+        }
+    }
+    let Some((mut upstream, addr)) = connected else {
+        println!("error host={host} port={port} reason=upstream-unreachable");
+        return respond(&mut client, 502, "Bad Gateway").await;
     };
-    let mut upstream =
-        match tokio::time::timeout(Duration::from_secs(10), TcpStream::connect(addr)).await {
-            Ok(Ok(s)) => s,
-            _ => return respond(&mut client, 502, "Bad Gateway").await,
-        };
     println!("allow host={host} port={port} addr={addr}");
     client
         .write_all(b"HTTP/1.1 200 Connection Established\r\n\r\n")
