@@ -67,6 +67,12 @@ struct RunArgs {
     /// The attestmr binary used for feature tasks.
     #[arg(long, default_value = "target/release/attestmr")]
     attestmr: PathBuf,
+    /// Only MRs whose id contains one of these (comma-separated).
+    #[arg(long, value_delimiter = ',')]
+    only: Vec<String>,
+    /// At most this many MRs per seed (after --only).
+    #[arg(long)]
+    limit: Option<usize>,
 }
 
 #[derive(Debug, Subcommand)]
@@ -146,7 +152,13 @@ async fn run(dir: &Path, args: &RunArgs) -> Result<()> {
     std::fs::create_dir_all(&raw)?;
     let data = cache.join("data");
     for &seed in &args.seeds {
-        let mrs = load_mrs(&cache, seed, args.size)?;
+        let mut mrs = load_mrs(&cache, seed, args.size)?;
+        if !args.only.is_empty() {
+            mrs.retain(|m| args.only.iter().any(|o| m.id.contains(o.as_str())));
+        }
+        if let Some(n) = args.limit {
+            mrs.truncate(n);
+        }
         for &system in &args.systems {
             if args.offline && matches!(system, System::S1 | System::S2 | System::S3) {
                 tracing::info!("skipping {} offline", system.label());
