@@ -7,5 +7,19 @@ rust-version.workspace = true
 license.workspace = true
 authors.workspace = true
 
+[dependencies]
+async-trait.workspace = true
+pg-analysis.workspace = true
+pg-core.workspace = true
+pg-security.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+time.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+tokio.workspace = true
+
 [lints]
 workspace = true

@@ -181,6 +181,7 @@ impl Context {
                 security: services.security.clone(),
             }))),
         );
+        registry.register(StepKind::Learn, Arc::new(pg_learn::capture::LearnStep));
         match &services.open_mr {
             Some(open_mr) => registry.register(
                 StepKind::OpenMr,

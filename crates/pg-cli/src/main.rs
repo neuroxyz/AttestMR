@@ -95,6 +95,11 @@ enum Command {
         #[arg(long, default_value = ".")]
         repo: PathBuf,
     },
+    /// Reviewer verdicts and precision.
+    Learn {
+        #[command(subcommand)]
+        command: LearnCommand,
+    },
     /// Incident memory used to give reviewers history notes.
     Memory {
         #[command(subcommand)]
@@ -133,6 +138,16 @@ enum Command {
         /// Comma-separated host names; `*.example.com` allows subdomains.
         #[arg(long, value_delimiter = ',', required = true)]
         allow: Vec<String>,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+enum LearnCommand {
+    /// Infer verdicts on posted findings from commits, commands and reactions.
+    Sync {
+        /// Only this run; all runs by default.
+        #[arg(long)]
+        run: Option<String>,
     },
 }
 
@@ -305,6 +320,14 @@ async fn main() -> Result<()> {
                     .await
                 }
             }
+        }
+        Command::Learn {
+            command: LearnCommand::Sync { run },
+        } => {
+            let ctx =
+                context::Context::load(&cli.config, cli.data_dir.as_deref(), cli.allow_same_model)
+                    .await?;
+            commands::learn_sync(&ctx, run.as_deref(), &mut out).await
         }
         Command::Report { run, check } => {
             let ctx =

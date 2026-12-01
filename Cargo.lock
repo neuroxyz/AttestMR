@@ -2832,6 +2832,7 @@ dependencies = [
  "pg-core",
  "pg-forge",
  "pg-ingest",
+ "pg-learn",
  "pg-llm",
  "pg-quality",
  "pg-review",
@@ -2925,6 +2926,18 @@ dependencies = [
 [[package]]
 name = "pg-learn"
 version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "pg-analysis",
+ "pg-core",
+ "pg-security",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+ "time",
+ "tokio",
+]
 
 [[package]]
 name = "pg-llm"

@@ -20,6 +20,7 @@ pg-analysis.workspace = true
 pg-core.workspace = true
 pg-forge.workspace = true
 pg-ingest.workspace = true
+pg-learn.workspace = true
 pg-llm.workspace = true
 pg-quality.workspace = true
 pg-review.workspace = true

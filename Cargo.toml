@@ -14,6 +14,7 @@ authors = ["ProofGate contributors"]
 pg-analysis = { path = "crates/pg-analysis", version = "0.1.0" }
 pg-core = { path = "crates/pg-core", version = "0.1.0" }
 pg-ingest = { path = "crates/pg-ingest", version = "0.1.0" }
+pg-learn = { path = "crates/pg-learn", version = "0.1.0" }
 pg-llm = { path = "crates/pg-llm", version = "0.1.0" }
 pg-quality = { path = "crates/pg-quality", version = "0.1.0" }
 pg-review = { path = "crates/pg-review", version = "0.1.0" }

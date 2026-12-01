@@ -378,6 +378,10 @@ pub async fn comment(
                     writeln!(out, "{finding} dismissed by {author}")?;
                 }
             }
+            Ok(pg_spec::Command::Accept { finding }) => {
+                pg_learn::capture::record_accept(&ctx.store, id, &finding, author).await?;
+                writeln!(out, "{finding} accepted by {author}")?;
+            }
             Ok(cmd) => match pg_ingest::apply_command(
                 &pipeline,
                 &services.ingest,
@@ -462,6 +466,53 @@ pub async fn report(ctx: &Context, id: &str, check: bool, out: &mut impl Write) 
     write!(out, "{}", ctx.redactor.redact_str(&report.markdown))?;
     if check && !report.ready() {
         anyhow::bail!("blocked: {}", report.blocking.join("; "));
+    }
+    Ok(())
+}
+
+/// Reactions on posted comments, read through the configured forge.
+pub struct ForgeReactions(pub std::sync::Arc<dyn pg_forge::Forge>);
+
+#[async_trait::async_trait]
+impl pg_learn::capture::Reactions for ForgeReactions {
+    async fn thumbs_down(&self, mr: u64, comment_id: u64) -> Result<Vec<String>, String> {
+        let mr = pg_forge::MrRef {
+            number: mr,
+            url: String::new(),
+            node_id: None,
+        };
+        self.0
+            .thumbs_down(&mr, comment_id)
+            .await
+            .map_err(|e| e.to_string())
+    }
+}
+
+/// Infers verdicts for one run, or for every run when `run` is None.
+pub async fn learn_sync(ctx: &Context, run: Option<&str>, out: &mut impl Write) -> Result<()> {
+    let forge = match &ctx.config.forge {
+        Some(cfg) => Some(pg_forge::from_config(cfg, &ctx.redactor)?),
+        None => None,
+    };
+    let reactions = forge.map(ForgeReactions);
+    let reactions = reactions
+        .as_ref()
+        .map(|r| r as &dyn pg_learn::capture::Reactions);
+    let ids = match run {
+        Some(id) => vec![parse_id(id)?],
+        None => ctx
+            .store
+            .list_runs(u32::MAX)
+            .await?
+            .into_iter()
+            .map(|(id, _, _)| id)
+            .collect(),
+    };
+    for id in ids {
+        let verdicts = pg_learn::capture::sync(&ctx.store, id, reactions).await?;
+        if !verdicts.is_empty() {
+            writeln!(out, "{id}: {} decided finding(s)", verdicts.len())?;
+        }
     }
     Ok(())
 }

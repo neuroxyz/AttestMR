@@ -13,7 +13,7 @@ use pg_spec::Command;
 use crate::commands;
 use crate::context::Context;
 
-const CLOSED_EVENT: &str = "forge.closed";
+use pg_learn::capture::CLOSED_EVENT;
 
 /// How follow-up work runs: in the background for the server, which must
 /// answer webhooks quickly, and inline for CI, whose job must not end first.
