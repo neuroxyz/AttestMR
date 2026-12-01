@@ -139,6 +139,27 @@
       ],
       "type": "string"
     },
+    "IngestConfig": {
+      "additionalProperties": false,
+      "properties": {
+        "max_document_mb": {
+          "default": 20,
+          "description": "Larger documents are refused.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "pdf_image": {
+          "default": null,
+          "description": "Image with `pdftotext` (poppler-utils). PDFs are converted inside the sandbox\nwhen set; otherwise a built-in Rust extractor is used.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
     "Language": {
       "enum": [
         "python",
@@ -604,6 +625,13 @@
         }
       ],
       "default": null
+    },
+    "ingest": {
+      "$ref": "#/$defs/IngestConfig",
+      "default": {
+        "max_document_mb": 20,
+        "pdf_image": null
+      }
     },
     "paths": {
       "$ref": "#/$defs/PathsConfig",

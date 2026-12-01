@@ -58,6 +58,12 @@ typescript = "node:22-slim"
 javascript = "node:22-slim"
 rust = "rust:1-slim"
 
+[ingest]
+# Image with pdftotext (poppler-utils) for converting PDFs inside the sandbox.
+# Without it, a built-in extractor is used, which handles fewer PDFs.
+# pdf_image = "your-registry/poppler:latest"
+max_document_mb = 20
+
 # [forge]
 # kind = "gitlab"            # or "github"
 # project = "group/project"

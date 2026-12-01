@@ -34,6 +34,8 @@ pub struct Config {
     #[serde(default)]
     pub sandbox: SandboxConfig,
     #[serde(default)]
+    pub ingest: IngestConfig,
+    #[serde(default)]
     pub forge: Option<ForgeConfig>,
     #[serde(default)]
     pub policy: PolicyConfig,
@@ -316,6 +318,31 @@ impl Default for SandboxConfig {
             tmpfs_mb: default_tmpfs_mb(),
             registries: default_registries(),
             egress_proxy_image: None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct IngestConfig {
+    /// Image with `pdftotext` (poppler-utils). PDFs are converted inside the sandbox
+    /// when set; otherwise a built-in Rust extractor is used.
+    #[serde(default)]
+    pub pdf_image: Option<String>,
+    /// Larger documents are refused.
+    #[serde(default = "default_max_document_mb")]
+    pub max_document_mb: u64,
+}
+
+fn default_max_document_mb() -> u64 {
+    20
+}
+
+impl Default for IngestConfig {
+    fn default() -> Self {
+        Self {
+            pdf_image: None,
+            max_document_mb: default_max_document_mb(),
         }
     }
 }

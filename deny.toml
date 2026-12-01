@@ -26,6 +26,16 @@ allow = [
 ]
 confidence-threshold = 0.9
 
+# MPL-2.0 is file-level copyleft: using these crates unmodified leaves ProofGate's
+# own licensing untouched. They come in through the HTML parser (scraper). Listed
+# per crate so a new MPL dependency still needs a deliberate decision.
+exceptions = [
+  { allow = ["MPL-2.0"], crate = "cssparser" },
+  { allow = ["MPL-2.0"], crate = "cssparser-macros" },
+  { allow = ["MPL-2.0"], crate = "dtoa-short" },
+  { allow = ["MPL-2.0"], crate = "selectors" },
+]
+
 [bans]
 multiple-versions = "warn"
 wildcards = "deny"
