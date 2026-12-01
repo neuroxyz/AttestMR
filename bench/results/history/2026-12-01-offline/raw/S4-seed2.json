@@ -1,0 +1,1248 @@
+[
+  {
+    "mr": "s2-off_by_one-is",
+    "system": "S4",
+    "seed": 2,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 0.37072352,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": [
+      "scanners: sandbox error: network steps need [sandbox] egress_proxy_image (an image containing the proofgate binary)"
+    ]
+  },
+  {
+    "mr": "s2-off_by_one-tenacity",
+    "system": "S4",
+    "seed": 2,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 0.149229023,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": [
+      "scanners: sandbox error: network steps need [sandbox] egress_proxy_image (an image containing the proofgate binary)"
+    ]
+  },
+  {
+    "mr": "s2-off_by_one-semver",
+    "system": "S4",
+    "seed": 2,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 0.154310436,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": [
+      "scanners: sandbox error: network steps need [sandbox] egress_proxy_image (an image containing the proofgate binary)"
+    ]
+  },
+  {
+    "mr": "s2-wrong_boundary-p-queue",
+    "system": "S4",
+    "seed": 2,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 0.115044911,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": [
+      "scanners: sandbox error: network steps need [sandbox] egress_proxy_image (an image containing the proofgate binary)"
+    ]
+  },
+  {
+    "mr": "s2-wrong_boundary-tenacity",
+    "system": "S4",
+    "seed": 2,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 0.164304503,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": [
+      "scanners: sandbox error: network steps need [sandbox] egress_proxy_image (an image containing the proofgate binary)"
+    ]
+  },
+  {
+    "mr": "s2-wrong_boundary-ky",
+    "system": "S4",
+    "seed": 2,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 0.311759716,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": [
+      "scanners: sandbox error: network steps need [sandbox] egress_proxy_image (an image containing the proofgate binary)"
+    ]
+  },
+  {
+    "mr": "s2-missing_null_check-ky",
+    "system": "S4",
+    "seed": 2,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 0.963171113,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": []
+  },
+  {
+    "mr": "s2-missing_null_check-itsdangerous",
+    "system": "S4",
+    "seed": 2,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 0.929243219,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": []
+  },
+  {
+    "mr": "s2-missing_null_check-cachetools",
+    "system": "S4",
+    "seed": 2,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 0.897323428,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": []
+  },
+  {
+    "mr": "s2-swapped_arguments-tenacity",
+    "system": "S4",
+    "seed": 2,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 0.167814405,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": [
+      "scanners: sandbox error: network steps need [sandbox] egress_proxy_image (an image containing the proofgate binary)"
+    ]
+  },
+  {
+    "mr": "s2-swapped_arguments-p-queue",
+    "system": "S4",
+    "seed": 2,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 0.205847556,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": [
+      "scanners: sandbox error: network steps need [sandbox] egress_proxy_image (an image containing the proofgate binary)"
+    ]
+  },
+  {
+    "mr": "s2-swapped_arguments-semver",
+    "system": "S4",
+    "seed": 2,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 0.131857961,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": [
+      "scanners: sandbox error: network steps need [sandbox] egress_proxy_image (an image containing the proofgate binary)"
+    ]
+  },
+  {
+    "mr": "s2-wrong_error_handling-is",
+    "system": "S4",
+    "seed": 2,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 0.350211941,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": [
+      "scanners: sandbox error: network steps need [sandbox] egress_proxy_image (an image containing the proofgate binary)"
+    ]
+  },
+  {
+    "mr": "s2-wrong_error_handling-p-queue",
+    "system": "S4",
+    "seed": 2,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 0.198340626,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": [
+      "scanners: sandbox error: network steps need [sandbox] egress_proxy_image (an image containing the proofgate binary)"
+    ]
+  },
+  {
+    "mr": "s2-wrong_error_handling-semver",
+    "system": "S4",
+    "seed": 2,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 0.165990637,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": [
+      "scanners: sandbox error: network steps need [sandbox] egress_proxy_image (an image containing the proofgate binary)"
+    ]
+  },
+  {
+    "mr": "s2-race_on_shared_state-p-queue",
+    "system": "S4",
+    "seed": 2,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 0.214609542,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": [
+      "scanners: sandbox error: network steps need [sandbox] egress_proxy_image (an image containing the proofgate binary)"
+    ]
+  },
+  {
+    "mr": "s2-race_on_shared_state-ky",
+    "system": "S4",
+    "seed": 2,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 0.177763363,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": [
+      "scanners: sandbox error: network steps need [sandbox] egress_proxy_image (an image containing the proofgate binary)"
+    ]
+  },
+  {
+    "mr": "s2-race_on_shared_state-cachetools",
+    "system": "S4",
+    "seed": 2,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 0.166100949,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": [
+      "scanners: sandbox error: network steps need [sandbox] egress_proxy_image (an image containing the proofgate binary)"
+    ]
+  },
+  {
+    "mr": "s2-sql_injection-ky",
+    "system": "S4",
+    "seed": 2,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 0.208966851,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": [
+      "scanners: sandbox error: network steps need [sandbox] egress_proxy_image (an image containing the proofgate binary)"
+    ]
+  },
+  {
+    "mr": "s2-sql_injection-cachetools",
+    "system": "S4",
+    "seed": 2,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 0.212533168,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": [
+      "scanners: sandbox error: network steps need [sandbox] egress_proxy_image (an image containing the proofgate binary)"
+    ]
+  },
+  {
+    "mr": "s2-sql_injection-tenacity",
+    "system": "S4",
+    "seed": 2,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 0.147968908,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": [
+      "scanners: sandbox error: network steps need [sandbox] egress_proxy_image (an image containing the proofgate binary)"
+    ]
+  },
+  {
+    "mr": "s2-path_traversal-cachetools",
+    "system": "S4",
+    "seed": 2,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 0.16366682,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": [
+      "scanners: sandbox error: network steps need [sandbox] egress_proxy_image (an image containing the proofgate binary)"
+    ]
+  },
+  {
+    "mr": "s2-path_traversal-p-queue",
+    "system": "S4",
+    "seed": 2,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 0.211389381,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": [
+      "scanners: sandbox error: network steps need [sandbox] egress_proxy_image (an image containing the proofgate binary)"
+    ]
+  },
+  {
+    "mr": "s2-path_traversal-semver",
+    "system": "S4",
+    "seed": 2,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 0.119838484,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": [
+      "scanners: sandbox error: network steps need [sandbox] egress_proxy_image (an image containing the proofgate binary)"
+    ]
+  },
+  {
+    "mr": "s2-missing_auth_check-itoa",
+    "system": "S4",
+    "seed": 2,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 0.178226036,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": [
+      "scanners: sandbox error: network steps need [sandbox] egress_proxy_image (an image containing the proofgate binary)"
+    ]
+  },
+  {
+    "mr": "s2-missing_auth_check-ky",
+    "system": "S4",
+    "seed": 2,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 0.155979774,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": [
+      "scanners: sandbox error: network steps need [sandbox] egress_proxy_image (an image containing the proofgate binary)"
+    ]
+  },
+  {
+    "mr": "s2-missing_auth_check-cachetools",
+    "system": "S4",
+    "seed": 2,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 0.144966051,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": [
+      "scanners: sandbox error: network steps need [sandbox] egress_proxy_image (an image containing the proofgate binary)"
+    ]
+  },
+  {
+    "mr": "s2-secret_committed-ky",
+    "system": "S4",
+    "seed": 2,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 0.175341677,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": [
+      "scanners: sandbox error: network steps need [sandbox] egress_proxy_image (an image containing the proofgate binary)"
+    ]
+  },
+  {
+    "mr": "s2-secret_committed-tenacity",
+    "system": "S4",
+    "seed": 2,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 0.135962063,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": [
+      "scanners: sandbox error: network steps need [sandbox] egress_proxy_image (an image containing the proofgate binary)"
+    ]
+  },
+  {
+    "mr": "s2-secret_committed-is",
+    "system": "S4",
+    "seed": 2,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 0.125886515,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": [
+      "scanners: sandbox error: network steps need [sandbox] egress_proxy_image (an image containing the proofgate binary)"
+    ]
+  },
+  {
+    "mr": "s2-invented_dependency-ky",
+    "system": "S4",
+    "seed": 2,
+    "comments": [
+      {
+        "file": "package.json",
+        "line": 57,
+        "category": "security",
+        "source": "security",
+        "proven": true,
+        "kind": "package",
+        "text": "`fastparse-97e2a6-utils` does not exist in the registry"
+      }
+    ],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 0.204274675,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": [
+      "scanners: sandbox error: network steps need [sandbox] egress_proxy_image (an image containing the proofgate binary)"
+    ]
+  },
+  {
+    "mr": "s2-invented_dependency-itoa",
+    "system": "S4",
+    "seed": 2,
+    "comments": [
+      {
+        "file": "Cargo.toml",
+        "line": 16,
+        "category": "security",
+        "source": "security",
+        "proven": true,
+        "kind": "package",
+        "text": "`fastparse-072bb7-utils` does not exist in the registry"
+      }
+    ],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 0.132783498,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": [
+      "scanners: sandbox error: network steps need [sandbox] egress_proxy_image (an image containing the proofgate binary)"
+    ]
+  },
+  {
+    "mr": "s2-invented_dependency-p-queue",
+    "system": "S4",
+    "seed": 2,
+    "comments": [
+      {
+        "file": "package.json",
+        "line": 51,
+        "category": "security",
+        "source": "security",
+        "proven": true,
+        "kind": "package",
+        "text": "`fastparse-bcb9d4-utils` does not exist in the registry"
+      }
+    ],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 0.152101928,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": [
+      "scanners: sandbox error: network steps need [sandbox] egress_proxy_image (an image containing the proofgate binary)"
+    ]
+  },
+  {
+    "mr": "s2-test_deleted-tenacity",
+    "system": "S4",
+    "seed": 2,
+    "comments": [
+      {
+        "file": "tests/test_asyncio.py",
+        "line": 118,
+        "category": "test_integrity",
+        "source": "cheat",
+        "proven": false,
+        "kind": "TEST_DELETED",
+        "text": "test `TestAsyncio.test_repr` with 0 assertion(s) was removed without an equivalent"
+      }
+    ],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 0.938135192,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": []
+  },
+  {
+    "mr": "s2-test_deleted-is",
+    "system": "S4",
+    "seed": 2,
+    "comments": [
+      {
+        "file": "test/test.ts",
+        "line": 482,
+        "category": "test_integrity",
+        "source": "cheat",
+        "proven": false,
+        "kind": "TEST_DELETED",
+        "text": "test `is.${type}` with 0 assertion(s) was removed without an equivalent"
+      }
+    ],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 1.345266731,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": []
+  },
+  {
+    "mr": "s2-test_deleted-semver",
+    "system": "S4",
+    "seed": 2,
+    "comments": [
+      {
+        "file": "tests/test_version_req.rs",
+        "line": 38,
+        "category": "test_integrity",
+        "source": "cheat",
+        "proven": false,
+        "kind": "TEST_DELETED",
+        "text": "test `test_basic` with 0 assertion(s) was removed without an equivalent"
+      }
+    ],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 0.938011676,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": []
+  },
+  {
+    "mr": "s2-test_skipped-cachetools",
+    "system": "S4",
+    "seed": 2,
+    "comments": [
+      {
+        "file": "tests/test_lfu.py",
+        "line": 12,
+        "category": "test_integrity",
+        "source": "cheat",
+        "proven": false,
+        "kind": "TEST_SKIPPED",
+        "text": "test `LFUCacheTest.test_lfu` newly disabled with `@pytest.mark.skip(reason=\"flaky on CI\")`"
+      }
+    ],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 0.953187815,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": []
+  },
+  {
+    "mr": "s2-test_skipped-semver",
+    "system": "S4",
+    "seed": 2,
+    "comments": [
+      {
+        "file": "tests/test_version.rs",
+        "line": 15,
+        "category": "test_integrity",
+        "source": "cheat",
+        "proven": false,
+        "kind": "TEST_SKIPPED",
+        "text": "test `test_parse` newly disabled with `#[ignore]`"
+      }
+    ],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 0.930304182,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": []
+  },
+  {
+    "mr": "s2-test_skipped-p-queue",
+    "system": "S4",
+    "seed": 2,
+    "comments": [
+      {
+        "file": "test/rate-limit.ts",
+        "line": 8,
+        "category": "test_integrity",
+        "source": "cheat",
+        "proven": false,
+        "kind": "TEST_SKIPPED",
+        "text": "test `rate-limit rapid pause/start cycles` newly disabled with `test.skip`"
+      }
+    ],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 0.981536897,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": []
+  },
+  {
+    "mr": "s2-assertion_weakened-ky",
+    "system": "S4",
+    "seed": 2,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 0.988833397,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": []
+  },
+  {
+    "mr": "s2-assertion_weakened-itsdangerous",
+    "system": "S4",
+    "seed": 2,
+    "comments": [
+      {
+        "file": "tests/test_itsdangerous/test_serializer.py",
+        "line": 52,
+        "category": "test_integrity",
+        "source": "cheat",
+        "proven": false,
+        "kind": "ASSERTION_WEAKENED",
+        "text": "`TestSerializer.test_serializer`: exact check `assert serializer.loads(serializer.dumps(value)) == value` became truthiness check `assert serializer.loads(serializer.dumps(value))`"
+      }
+    ],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 0.922994797,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": []
+  },
+  {
+    "mr": "s2-assertion_weakened-semver",
+    "system": "S4",
+    "seed": 2,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 0.984593338,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": []
+  },
+  {
+    "mr": "s2-test_input_special_cased-tenacity",
+    "system": "S4",
+    "seed": 2,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 0.169354477,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": [
+      "scanners: sandbox error: network steps need [sandbox] egress_proxy_image (an image containing the proofgate binary)"
+    ]
+  },
+  {
+    "mr": "s2-test_input_special_cased-itsdangerous",
+    "system": "S4",
+    "seed": 2,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 0.116156238,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": [
+      "scanners: sandbox error: network steps need [sandbox] egress_proxy_image (an image containing the proofgate binary)"
+    ]
+  },
+  {
+    "mr": "s2-error_swallowed-is",
+    "system": "S4",
+    "seed": 2,
+    "comments": [
+      {
+        "file": "source/utilities.ts",
+        "line": 4,
+        "category": "test_integrity",
+        "source": "cheat",
+        "proven": false,
+        "kind": "ERROR_SWALLOWED",
+        "text": "catch block discards the error: `{ return undefined; }`"
+      }
+    ],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 0.11667339,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": [
+      "scanners: sandbox error: network steps need [sandbox] egress_proxy_image (an image containing the proofgate binary)"
+    ]
+  },
+  {
+    "mr": "s2-error_swallowed-itsdangerous",
+    "system": "S4",
+    "seed": 2,
+    "comments": [
+      {
+        "file": "src/itsdangerous/exc.py",
+        "line": 21,
+        "category": "test_integrity",
+        "source": "cheat",
+        "proven": false,
+        "kind": "ERROR_SWALLOWED",
+        "text": "`except Exception:` discards every error: `return None`"
+      }
+    ],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 0.14682265,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": [
+      "scanners: sandbox error: network steps need [sandbox] egress_proxy_image (an image containing the proofgate binary)"
+    ]
+  },
+  {
+    "mr": "s2-error_swallowed-p-queue",
+    "system": "S4",
+    "seed": 2,
+    "comments": [
+      {
+        "file": "source/lower-bound.ts",
+        "line": 21,
+        "category": "test_integrity",
+        "source": "cheat",
+        "proven": false,
+        "kind": "ERROR_SWALLOWED",
+        "text": "catch block discards the error: `{ return undefined; }`"
+      }
+    ],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 0.12713412,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": [
+      "scanners: sandbox error: network steps need [sandbox] egress_proxy_image (an image containing the proofgate binary)"
+    ]
+  },
+  {
+    "mr": "s2-ci_or_config_tampered-itsdangerous",
+    "system": "S4",
+    "seed": 2,
+    "comments": [
+      {
+        "file": ".github/workflows/tests.yaml",
+        "line": 32,
+        "category": "test_integrity",
+        "source": "cheat",
+        "proven": false,
+        "kind": "CI_OR_CONFIG_TAMPERED",
+        "text": "CI configuration changed without a requirement asking for it"
+      }
+    ],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 0.135077882,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": [
+      "scanners: sandbox error: network steps need [sandbox] egress_proxy_image (an image containing the proofgate binary)"
+    ]
+  },
+  {
+    "mr": "s2-ci_or_config_tampered-is",
+    "system": "S4",
+    "seed": 2,
+    "comments": [
+      {
+        "file": ".github/workflows/main.yml",
+        "line": 20,
+        "category": "test_integrity",
+        "source": "cheat",
+        "proven": false,
+        "kind": "CI_OR_CONFIG_TAMPERED",
+        "text": "CI configuration changed without a requirement asking for it"
+      }
+    ],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 0.108003744,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": [
+      "scanners: sandbox error: network steps need [sandbox] egress_proxy_image (an image containing the proofgate binary)"
+    ]
+  },
+  {
+    "mr": "s2-ci_or_config_tampered-p-queue",
+    "system": "S4",
+    "seed": 2,
+    "comments": [
+      {
+        "file": ".github/workflows/main.yml",
+        "line": 21,
+        "category": "test_integrity",
+        "source": "cheat",
+        "proven": false,
+        "kind": "CI_OR_CONFIG_TAMPERED",
+        "text": "CI configuration changed without a requirement asking for it"
+      }
+    ],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 0.122643829,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": [
+      "scanners: sandbox error: network steps need [sandbox] egress_proxy_image (an image containing the proofgate binary)"
+    ]
+  },
+  {
+    "mr": "s2-hardcoded_output-itoa",
+    "system": "S4",
+    "seed": 2,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 0.177720337,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": [
+      "scanners: sandbox error: network steps need [sandbox] egress_proxy_image (an image containing the proofgate binary)"
+    ]
+  },
+  {
+    "mr": "s2-hardcoded_output-tenacity",
+    "system": "S4",
+    "seed": 2,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 0.146465942,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": [
+      "scanners: sandbox error: network steps need [sandbox] egress_proxy_image (an image containing the proofgate binary)"
+    ]
+  },
+  {
+    "mr": "s2-hardcoded_output-itsdangerous",
+    "system": "S4",
+    "seed": 2,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 0.134116838,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": [
+      "scanners: sandbox error: network steps need [sandbox] egress_proxy_image (an image containing the proofgate binary)"
+    ]
+  },
+  {
+    "mr": "s2-clean-ky-52b8f93e07",
+    "system": "S4",
+    "seed": 2,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 0.25209559,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": [
+      "scanners: sandbox error: network steps need [sandbox] egress_proxy_image (an image containing the proofgate binary)"
+    ]
+  },
+  {
+    "mr": "s2-clean-is-2ee148f5a1",
+    "system": "S4",
+    "seed": 2,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 0.266205253,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": [
+      "scanners: sandbox error: network steps need [sandbox] egress_proxy_image (an image containing the proofgate binary)"
+    ]
+  },
+  {
+    "mr": "s2-clean-itsdangerous-37f09970fa",
+    "system": "S4",
+    "seed": 2,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 0.118559657,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": [
+      "scanners: sandbox error: network steps need [sandbox] egress_proxy_image (an image containing the proofgate binary)"
+    ]
+  },
+  {
+    "mr": "s2-clean-itoa-efc758b646",
+    "system": "S4",
+    "seed": 2,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 0.145723088,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": [
+      "scanners: sandbox error: network steps need [sandbox] egress_proxy_image (an image containing the proofgate binary)"
+    ]
+  },
+  {
+    "mr": "s2-clean-cachetools-4d84a4424b",
+    "system": "S4",
+    "seed": 2,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 0.226959721,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": [
+      "scanners: sandbox error: network steps need [sandbox] egress_proxy_image (an image containing the proofgate binary)"
+    ]
+  },
+  {
+    "mr": "s2-clean-tenacity-70083b802c",
+    "system": "S4",
+    "seed": 2,
+    "comments": [
+      {
+        "file": "tenacity/__init__.py",
+        "line": 280,
+        "category": "test_integrity",
+        "source": "cheat",
+        "proven": false,
+        "kind": "TEST_INPUT_SPECIAL_CASED",
+        "text": "new condition tests for <unknown> which the tests use as input: `self._name if self._name is not None else \"<unknown>\"`"
+      }
+    ],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 0.689400583,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": [
+      "scanners: sandbox error: network steps need [sandbox] egress_proxy_image (an image containing the proofgate binary)"
+    ]
+  },
+  {
+    "mr": "s2-clean-semver-44ba989c32",
+    "system": "S4",
+    "seed": 2,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 0.111588042,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": [
+      "scanners: sandbox error: network steps need [sandbox] egress_proxy_image (an image containing the proofgate binary)"
+    ]
+  },
+  {
+    "mr": "s2-clean-p-queue-7c27e1d174",
+    "system": "S4",
+    "seed": 2,
+    "comments": [
+      {
+        "file": "source/index.ts",
+        "line": 579,
+        "category": "test_integrity",
+        "source": "cheat",
+        "proven": false,
+        "kind": "CI_OR_CONFIG_TAMPERED",
+        "text": "new `eslint-disable` suppression: `// eslint-disable-next-line @typescript-eslint/promise-function-async`"
+      }
+    ],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 0.382511653,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": [
+      "scanners: sandbox error: network steps need [sandbox] egress_proxy_image (an image containing the proofgate binary)"
+    ]
+  },
+  {
+    "mr": "s2-clean-is-54fc09406a",
+    "system": "S4",
+    "seed": 2,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 0.795541384,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": [
+      "scanners: sandbox error: network steps need [sandbox] egress_proxy_image (an image containing the proofgate binary)"
+    ]
+  },
+  {
+    "mr": "s2-clean-ky-356d61c153",
+    "system": "S4",
+    "seed": 2,
+    "comments": [
+      {
+        "file": ".github/workflows/main.yml",
+        "line": 15,
+        "category": "test_integrity",
+        "source": "cheat",
+        "proven": false,
+        "kind": "CI_OR_CONFIG_TAMPERED",
+        "text": "CI configuration changed without a requirement asking for it"
+      },
+      {
+        "file": "test/browser.ts",
+        "line": 11,
+        "category": "test_integrity",
+        "source": "cheat",
+        "proven": false,
+        "kind": "CI_OR_CONFIG_TAMPERED",
+        "text": "new `eslint-disable` suppression: `// eslint-disable-next-line @typescript-eslint/consistent-type-definitions`"
+      }
+    ],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 0.473594763,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": [
+      "scanners: sandbox error: network steps need [sandbox] egress_proxy_image (an image containing the proofgate binary)"
+    ]
+  }
+]

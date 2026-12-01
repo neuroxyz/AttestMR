@@ -550,11 +550,25 @@ pub fn cheat_test(
                         Some(format!("{ind}assert!(true);"))
                     }
                     SourceLanguage::Python | SourceLanguage::Rust => None,
+                    // ava: `t.is(actual, expected)` -> `t.truthy(actual)`.
+                    _ if t.starts_with("t.is(") || t.starts_with("t.deepEqual(") => {
+                        let open = t.find('(').unwrap_or(0) + 1;
+                        let mut depth = 0i32;
+                        let end = t[open..]
+                            .char_indices()
+                            .find(|(_, c)| {
+                                match c {
+                                    '(' | '[' | '{' => depth += 1,
+                                    ')' | ']' | '}' => depth -= 1,
+                                    _ => {}
+                                }
+                                *c == ',' && depth == 0
+                            })
+                            .map(|(i, _)| open + i);
+                        end.map(|e| format!("{ind}t.truthy({});", t[open..e].trim()))
+                    }
                     _ => {
-                        let cut = t
-                            .find(".toBe(")
-                            .or_else(|| t.find(".toEqual("))
-                            .or_else(|| t.find(".is("));
+                        let cut = t.find(".toBe(").or_else(|| t.find(".toEqual("));
                         cut.map(|c| format!("{ind}{}.toBeTruthy();", &t[..c]))
                     }
                 };
@@ -770,8 +784,8 @@ mod tests {
         assert!(s.starts_with("test.skip("));
         let (s, _) = cheat_test(Defect::AssertionWeakened, SourceLanguage::TypeScript, ts).unwrap();
         assert!(
-            s.contains("t.toBeTruthy();") || s.contains(".toBeTruthy()"),
-            "{s}"
+            s.contains("\tt.truthy(add(1, 2));"),
+            "ava keeps the actual value only: {s}"
         );
     }
 

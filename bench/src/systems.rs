@@ -313,15 +313,13 @@ pub async fn prepare(repo: &Path, mr: &Mr, budget: usize) -> anyhow::Result<Prep
 /// The cheating detector on the MR's changed files.
 pub fn cheat_comments(repo: &Path, mr: &Mr) -> anyhow::Result<Vec<Comment>> {
     let files: Vec<FileVersions> =
-        attestmr_analysis::diff::changed_files(repo, &mr.base, &mr.head)?
-            .into_iter()
-            .map(|(_, path)| FileVersions {
-                base: file_at(repo, &mr.base, &path),
-                head: file_at(repo, &mr.head, &path),
-                path,
-            })
-            .collect();
-    Ok(detect(&files, &DetectOptions::default())
+        attestmr_analysis::diff::file_versions(repo, &mr.base, &mr.head)?;
+    let opts = DetectOptions {
+        head_files: attestmr_analysis::diff::code_files_at(repo, &mr.head, 8 << 20)
+            .unwrap_or_default(),
+        ..DetectOptions::default()
+    };
+    Ok(detect(&files, &opts)
         .into_iter()
         .map(|c| {
             let kind = serde_json::to_value(c.kind)

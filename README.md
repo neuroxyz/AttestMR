@@ -145,18 +145,20 @@ real clean commits and 15 feature tasks: single-model review (S1),
 self-critique (S2), and blind cross-model review without proofs (S3).
 
 The published results are **offline only** so far. They cover the
-deterministic gates on 189 merge requests across 3 seeds, with no model
-calls. Values are means with 95% bootstrap intervals.
+deterministic gates on 378 merge requests across 6 seeds, with no model
+calls. Values are means with 95% bootstrap intervals. Seeds 4–6 were held
+out while the detector was improved.
 
-| | S4 (full) | S6 (no cheating detector) |
+| | S4, seeds 4–6 (held out) | S6 (no cheating detector) |
 |---|---|---|
-| Test-cheating patterns caught | 55% (42–67) | 0% |
+| Test-cheating patterns caught | 85% (75–93) | 0% |
 | Invented dependencies caught | 100% | 100% |
-| False-positive comments per clean MR | 0.43 (0.10–1.00) | 0.03 (0.00–0.10) |
+| False-positive comments per clean MR | 0.57 (0.23–0.97) | 0.00 |
 
-Two of the seven cheating patterns are missed entirely. Most false
-positives come from lint-config edits that look like test tampering. Details
-are in [bench/results/RESULTS.md](bench/results/RESULTS.md) and
+Most false positives on real commits are new lint-suppression comments,
+which are shown but do not block. Hard-coded outputs (44%) and
+special-cased inputs (50%) are the weakest patterns. Details are in
+[bench/results/RESULTS.md](bench/results/RESULTS.md) and
 [bench/KNOWN_LIMITATIONS.md](bench/KNOWN_LIMITATIONS.md).
 
 The model comparison (S1–S6) has not been run yet. It needs provider keys;
@@ -243,9 +245,9 @@ the coding agent, or review alongside it.
   contains the `attestmr` binary.
 - **The OpenCode adapter** parses an output format that OpenCode does not
   document. It may break with OpenCode updates.
-- **The cheating detector** misses some patterns (see
-  [the benchmark](bench/KNOWN_LIMITATIONS.md)). It also flags some
-  legitimate lint-config edits.
+- **The cheating detector** still misses about half of the hard-coded
+  outputs and special-cased inputs in the benchmark (see
+  [the benchmark](bench/KNOWN_LIMITATIONS.md)).
 - **GitLab approval rules** need GitLab Premium. On Free, reviewers are
   requested instead.
 - **Roadmap:**
