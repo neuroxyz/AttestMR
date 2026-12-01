@@ -1,5 +1,6 @@
 //! Blind reviewers, proof verification and debate.
 
+pub mod debate;
 pub mod inputs;
 pub mod model;
 pub mod verify;
