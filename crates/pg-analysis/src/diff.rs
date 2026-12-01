@@ -100,6 +100,20 @@ pub fn parse_unified(text: &str) -> ChangedLines {
     out
 }
 
+/// The unified diff of `head` since it forked from `base`, as `git diff` prints it.
+pub fn raw_diff(repo: &Path, base: &str, head: &str) -> Result<String, DiffError> {
+    git(
+        repo,
+        &[
+            "diff",
+            "--no-color",
+            "--no-ext-diff",
+            "--no-renames",
+            &format!("{base}...{head}"),
+        ],
+    )
+}
+
 /// Content of `path` at `rev`, or `None` if it does not exist there.
 pub fn file_at(repo: &Path, rev: &str, path: &str) -> Option<String> {
     git(repo, &["show", &format!("{rev}:{path}")]).ok()

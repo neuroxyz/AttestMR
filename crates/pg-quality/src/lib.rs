@@ -2,6 +2,8 @@
 
 pub mod cheat_step;
 pub mod coverage;
+pub mod mutation;
+pub mod mutation_step;
 pub mod step;
 pub mod visible;
 

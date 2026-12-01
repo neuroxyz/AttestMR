@@ -530,6 +530,39 @@ pub struct PolicyConfig {
     pub quality: QualityPolicy,
     #[serde(default)]
     pub cheating: CheatingPolicy,
+    #[serde(default)]
+    pub mutation: MutationPolicy,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct MutationPolicy {
+    /// Run mutation testing on every run. Risk routing can also require it.
+    #[serde(default)]
+    pub enabled: bool,
+    /// Time box for each mutation run (visible and hidden tests run separately).
+    #[serde(default = "default_mutation_timeout")]
+    pub timeout_secs: u64,
+    /// Above this many changed lines, a deterministic sample is mutated and the report says so.
+    #[serde(default = "default_mutation_lines")]
+    pub max_changed_lines: usize,
+}
+
+fn default_mutation_timeout() -> u64 {
+    1800
+}
+fn default_mutation_lines() -> usize {
+    300
+}
+
+impl Default for MutationPolicy {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            timeout_secs: default_mutation_timeout(),
+            max_changed_lines: default_mutation_lines(),
+        }
+    }
 }
 
 #[derive(

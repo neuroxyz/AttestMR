@@ -2605,6 +2605,7 @@ dependencies = [
  "pg-spec",
  "pg-testkit",
  "pg-workers",
+ "regex",
  "serde",
  "serde_json",
  "tempfile",

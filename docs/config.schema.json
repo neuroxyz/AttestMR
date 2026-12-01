@@ -383,6 +383,31 @@
       ],
       "type": "object"
     },
+    "MutationPolicy": {
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "default": false,
+          "description": "Run mutation testing on every run. Risk routing can also require it.",
+          "type": "boolean"
+        },
+        "max_changed_lines": {
+          "default": 300,
+          "description": "Above this many changed lines, a deterministic sample is mutated and the report says so.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "timeout_secs": {
+          "default": 1800,
+          "description": "Time box for each mutation run (visible and hidden tests run separately).",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    },
     "OpenAiOptions": {
       "additionalProperties": false,
       "properties": {
@@ -463,6 +488,14 @@
             "max_retries": 2,
             "publish_after_approval": false,
             "seal_key_env": "PROOFGATE_SEAL_KEY"
+          }
+        },
+        "mutation": {
+          "$ref": "#/$defs/MutationPolicy",
+          "default": {
+            "enabled": false,
+            "max_changed_lines": 300,
+            "timeout_secs": 1800
           }
         },
         "quality": {
@@ -973,6 +1006,11 @@
           "max_retries": 2,
           "publish_after_approval": false,
           "seal_key_env": "PROOFGATE_SEAL_KEY"
+        },
+        "mutation": {
+          "enabled": false,
+          "max_changed_lines": 300,
+          "timeout_secs": 1800
         },
         "quality": {
           "add_tests_attempts": 1,
