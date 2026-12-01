@@ -9,6 +9,7 @@ authors.workspace = true
 
 [dependencies]
 ignore.workspace = true
+regex.workspace = true
 serde.workspace = true
 thiserror.workspace = true
 tree-sitter.workspace = true

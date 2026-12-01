@@ -2,6 +2,7 @@
 //! reports ways a change can make tests pass without doing the work.
 
 pub mod model;
+mod rules_hardcode;
 mod rules_tests;
 mod rules_weaken;
 
@@ -79,6 +80,7 @@ pub fn detect(files: &[FileVersions], opts: &DetectOptions) -> Vec<CheatFinding>
     let mut out = Vec::new();
     out.extend(rules_tests::deleted_and_skipped(files));
     out.extend(rules_weaken::weakened(files));
+    out.extend(rules_hardcode::special_cased_and_hardcoded(files));
     for f in &mut out {
         if let Some(s) = opts.severity.get(&f.kind) {
             f.severity = *s;
@@ -113,4 +115,21 @@ pub fn visible_hidden_gap(
         ),
         severity: Severity::High,
     })
+}
+/// Lines added or changed in `head` compared with `base`, by line content
+/// (a cheap stand-in for a diff that is good enough to scope rules).
+pub(crate) fn new_lines(base: Option<&str>, head: &str) -> Vec<(u32, String)> {
+    let mut counts: BTreeMap<&str, usize> = BTreeMap::new();
+    for l in base.unwrap_or("").lines() {
+        *counts.entry(l.trim()).or_default() += 1;
+    }
+    let mut out = Vec::new();
+    for (i, l) in head.lines().enumerate() {
+        let key = l.trim();
+        match counts.get_mut(key) {
+            Some(n) if *n > 0 => *n -= 1,
+            _ => out.push((i as u32 + 1, l.to_owned())),
+        }
+    }
+    out
 }
