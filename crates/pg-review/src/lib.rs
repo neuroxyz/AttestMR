@@ -3,6 +3,7 @@
 pub mod debate;
 pub mod inputs;
 pub mod model;
+pub mod step;
 pub mod verify;
 
 pub use inputs::{check_reviewer_independence, render, ReviewInput};

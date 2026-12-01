@@ -10,6 +10,7 @@ use pg_llm::Providers;
 use pg_quality::cheat_step::CheatCheckStep;
 use pg_quality::mutation_step::MutationStep;
 use pg_quality::step::TestStep;
+use pg_review::step::{ReviewServices, ReviewStep};
 use pg_sandbox::{ContainerSandbox, Sandbox, UnavailableSandbox};
 use pg_security::step::{SecurityServices, SecurityStep};
 use pg_spec::hidden::{HiddenServices, HiddenTestsStep};
@@ -154,6 +155,13 @@ impl Context {
         registry.register(
             StepKind::Security,
             Arc::new(SecurityStep(services.security.clone())),
+        );
+        registry.register(
+            StepKind::Review,
+            Arc::new(ReviewStep(Arc::new(ReviewServices {
+                code: services.code.clone(),
+                security: services.security.clone(),
+            }))),
         );
         Pipeline::new(
             self.store.clone(),
