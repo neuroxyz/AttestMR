@@ -2,5 +2,7 @@
 //! Unit tests use these instead of real services.
 
 pub mod llm;
+pub mod sandbox;
 
 pub use llm::FakeLlm;
+pub use sandbox::FakeSandbox;

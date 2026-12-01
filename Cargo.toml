@@ -13,6 +13,7 @@ authors = ["ProofGate contributors"]
 # Workspace crates. The version is required for publishing.
 pg-core = { path = "crates/pg-core", version = "0.1.0" }
 pg-llm = { path = "crates/pg-llm", version = "0.1.0" }
+pg-sandbox = { path = "crates/pg-sandbox", version = "0.1.0" }
 pg-testkit = { path = "crates/pg-testkit" }
 
 # Third-party crates.

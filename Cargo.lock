@@ -1595,6 +1595,15 @@ version = "0.1.0"
 [[package]]
 name = "pg-sandbox"
 version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "pg-core",
+ "tempfile",
+ "thiserror",
+ "tokio",
+ "tracing",
+ "uuid",
+]
 
 [[package]]
 name = "pg-security"
@@ -1615,6 +1624,7 @@ dependencies = [
  "async-trait",
  "pg-core",
  "pg-llm",
+ "pg-sandbox",
 ]
 
 [[package]]
