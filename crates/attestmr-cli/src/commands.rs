@@ -521,6 +521,18 @@ impl attestmr_learn::capture::Reactions for ForgeReactions {
             .await
             .map_err(|e| e.to_string())
     }
+
+    async fn resolutions(&self, mr: u64) -> Result<Vec<(u64, bool)>, String> {
+        let mr = attestmr_forge::MrRef {
+            number: mr,
+            url: String::new(),
+            node_id: None,
+        };
+        self.0
+            .thread_resolution(&mr)
+            .await
+            .map_err(|e| e.to_string())
+    }
 }
 
 /// Infers verdicts for one run, or for every run when `run` is None.

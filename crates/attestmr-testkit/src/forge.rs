@@ -55,6 +55,8 @@ pub struct FakeForge {
     thumbs_down: Mutex<Vec<(u64, String)>>,
     /// (path, content) served by `read_file`.
     files: Mutex<Vec<(String, String)>>,
+    /// (comment id, resolved) served by `thread_resolution`.
+    threads: Mutex<Vec<(u64, bool)>>,
 }
 
 impl FakeForge {
@@ -80,6 +82,12 @@ impl FakeForge {
 
     pub fn add_thumbs_down(&self, comment_id: u64, user: &str) {
         lock(&self.thumbs_down).push((comment_id, user.to_owned()));
+    }
+
+    pub fn set_thread(&self, comment_id: u64, resolved: bool) {
+        let mut t = lock(&self.threads);
+        t.retain(|(c, _)| *c != comment_id);
+        t.push((comment_id, resolved));
     }
 
     pub fn add_file(&self, path: &str, content: &str) {
@@ -207,5 +215,9 @@ impl Forge for FakeForge {
             .iter()
             .find(|(p, _)| p == path)
             .map(|(_, c)| c.clone()))
+    }
+
+    async fn thread_resolution(&self, _mr: &MrRef) -> Result<Vec<(u64, bool)>, ForgeError> {
+        Ok(lock(&self.threads).clone())
     }
 }
