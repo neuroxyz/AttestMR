@@ -8,6 +8,10 @@ license.workspace = true
 authors.workspace = true
 repository.workspace = true
 
+[features]
+# Tests that run real agent CLIs. Also need ATTESTMR_LIVE=1 and a logged-in agent.
+live = []
+
 [dependencies]
 async-trait.workspace = true
 globset.workspace = true

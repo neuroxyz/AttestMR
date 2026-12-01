@@ -58,6 +58,21 @@ the repository's own Claude Code configuration explicitly:
 The repository is untrusted, and in headless mode its hooks and MCP servers
 would otherwise run without asking.
 
+A live test checks this against the real `claude` CLI, opt-in because it
+uses your login:
+
+```sh
+ATTESTMR_LIVE=1 cargo test -p attestmr-workers --features live --test live_claude_canary
+```
+
+It plants a hook, an MCP server, a CLAUDE.md, a subagent, a skill and a
+command in a scratch repository, and checks that none of them loads with
+the adapter's flags. It also checks that hooks, the MCP server and the
+subagent do load in a control run without those flags. With Claude Code
+2.1.333 it passes. In that version, CLAUDE.md is not loaded from an
+untrusted folder in either run; the adapter turns it off as well in case
+that changes.
+
 `ANTHROPIC_API_KEY` must not be passed to the same agent, because an API key
 always takes precedence in headless runs. The configuration is rejected if
 it is.
