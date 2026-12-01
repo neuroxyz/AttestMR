@@ -1,0 +1,38 @@
+# Benchmark configuration: providers, pricing and sandbox, in proofgate.toml
+# format. Copy to bench/bench.toml (git-ignored) and fill in model ids and
+# prices. API keys come from the environment variables named below.
+#
+# Use the same reviewer models for S1-S6 so systems differ only in design.
+# reviewer_a and reviewer_b must be different model families (S3-S6).
+
+[providers.first]
+kind = "anthropic"
+model = "claude-sonnet-5-5"
+roles = ["reviewer_a", "coder", "triage", "summary"]
+api_key_env = "ANTHROPIC_API_KEY"
+
+[providers.second]
+kind = "openai_compatible"
+model = "set-a-model-id"
+base_url = "https://api.openai.com/v1"
+roles = ["reviewer_b", "test_author", "judge"]
+api_key_env = "OPENAI_API_KEY"
+
+# USD per million tokens, from each provider's pricing page. Without an entry
+# a model's cost is reported as unknown, not as zero.
+# [pricing."claude-sonnet-5-5"]
+# input_per_mtok = 0.0
+# output_per_mtok = 0.0
+
+[sandbox]
+runtime = "auto"
+timeout_secs = 600
+# Scanners and dependency installation need an egress proxy image that
+# contains the proofgate binary; without it they are skipped and the report
+# says so.
+# egress_proxy_image = "your-registry/proofgate:0.1.0"
+
+[sandbox.images]
+python = "python:3.13-slim"
+typescript = "node:22-slim"
+rust = "rust:1-slim"

@@ -2825,11 +2825,23 @@ name = "pg-bench"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "async-trait",
  "clap",
  "pg-analysis",
+ "pg-core",
+ "pg-llm",
+ "pg-review",
+ "pg-sandbox",
+ "pg-security",
+ "pg-spec",
+ "pg-testkit",
  "serde",
  "serde_json",
+ "tempfile",
+ "time",
+ "tokio",
  "toml 1.2.3+spec-1.1.0",
+ "tracing",
  "tracing-subscriber",
 ]
 
