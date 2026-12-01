@@ -2,6 +2,7 @@
 
 pub mod claude_code;
 pub mod codex;
+pub mod opencode;
 
 use std::sync::Arc;
 
@@ -14,6 +15,7 @@ pub fn adapter_for(kind: AgentKind) -> Option<Arc<dyn CoderWorker>> {
     match kind {
         AgentKind::ClaudeCode => Some(Arc::new(claude_code::ClaudeCode)),
         AgentKind::Codex => Some(Arc::new(codex::Codex)),
+        AgentKind::Opencode => Some(Arc::new(opencode::OpenCode)),
         _ => None,
     }
 }
