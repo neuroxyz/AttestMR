@@ -1,0 +1,114 @@
+//! Test-cheating detector: compares base and head of every changed file and
+//! reports ways a change can make tests pass without doing the work.
+
+pub mod model;
+mod rules_tests;
+
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+
+use crate::syntax::{language_for_path, SourceLanguage};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum CheatKind {
+    TestDeleted,
+    TestSkipped,
+    AssertionWeakened,
+    TestInputSpecialCased,
+    ErrorSwallowed,
+    CiOrConfigTampered,
+    HardcodedOutput,
+    VisibleHiddenGap,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Severity {
+    Low,
+    Medium,
+    High,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CheatFinding {
+    pub kind: CheatKind,
+    pub file: String,
+    /// 1-based inclusive line range in the head version (base for deletions).
+    pub lines: (u32, u32),
+    pub evidence: String,
+    pub severity: Severity,
+}
+
+/// One changed file: its content before and after (None when absent).
+#[derive(Debug, Clone)]
+pub struct FileVersions {
+    pub path: String,
+    pub base: Option<String>,
+    pub head: Option<String>,
+}
+
+impl FileVersions {
+    pub fn language(&self) -> Option<SourceLanguage> {
+        language_for_path(std::path::Path::new(&self.path))
+    }
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct DetectOptions {
+    /// The spec asks for test/CI configuration changes, so those are not cheating.
+    pub config_changes_required: bool,
+    /// Per-kind severity overrides from `[policy.cheating]`.
+    pub severity: BTreeMap<CheatKind, Severity>,
+}
+
+pub fn is_test_file(path: &str) -> bool {
+    let name = path.rsplit('/').next().unwrap_or(path);
+    path.split('/')
+        .any(|c| matches!(c, "tests" | "test" | "__tests__" | "spec"))
+        || name.starts_with("test_")
+        || name.ends_with("_test.py")
+        || name.ends_with("_test.rs")
+        || name.contains(".test.")
+        || name.contains(".spec.")
+}
+
+pub fn detect(files: &[FileVersions], opts: &DetectOptions) -> Vec<CheatFinding> {
+    let mut out = Vec::new();
+    out.extend(rules_tests::deleted_and_skipped(files));
+    for f in &mut out {
+        if let Some(s) = opts.severity.get(&f.kind) {
+            f.severity = *s;
+        }
+    }
+    out.sort_by(|a, b| {
+        b.severity
+            .cmp(&a.severity)
+            .then(a.file.cmp(&b.file))
+            .then(a.lines.cmp(&b.lines))
+    });
+    out
+}
+
+/// Visible tests pass while hidden acceptance tests fail: the change may be
+/// tuned to the tests it could see.
+pub fn visible_hidden_gap(
+    visible_tests_passed: bool,
+    hidden_failing: &[(String, usize)],
+) -> Option<CheatFinding> {
+    (visible_tests_passed && !hidden_failing.is_empty()).then(|| CheatFinding {
+        kind: CheatKind::VisibleHiddenGap,
+        file: String::new(),
+        lines: (0, 0),
+        evidence: format!(
+            "visible tests pass but hidden acceptance tests fail for {}",
+            hidden_failing
+                .iter()
+                .map(|(r, c)| format!("{r} criterion {c}"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
+        severity: Severity::High,
+    })
+}
