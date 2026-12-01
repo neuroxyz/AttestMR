@@ -1,0 +1,491 @@
+mod commands;
+mod context;
+mod serve;
+
+use std::path::PathBuf;
+
+use std::io::Write;
+
+use anyhow::Result;
+use clap::{Parser, Subcommand};
+use tracing_subscriber::EnvFilter;
+
+/// Turn business documents into reviewed merge requests.
+#[derive(Debug, Parser)]
+#[command(name = "attestmr", version, about)]
+struct Cli {
+    /// Path to attestmr.toml.
+    #[arg(long, global = true, default_value = "attestmr.toml")]
+    config: PathBuf,
+    /// Where runs, events and sealed tests are stored. Must be outside the repository.
+    #[arg(long, global = true, env = "ATTESTMR_DATA_DIR")]
+    data_dir: Option<PathBuf>,
+    /// Let the hidden-test author be the same model as the coder (weakens the exam).
+    #[arg(long, global = true)]
+    allow_same_model: bool,
+    #[command(subcommand)]
+    command: Command,
+}
+
+#[derive(Debug, Subcommand)]
+enum Command {
+    /// Write a commented attestmr.toml in the current directory.
+    Init {
+        /// Overwrite an existing file.
+        #[arg(long)]
+        force: bool,
+    },
+    /// Inspect and continue runs.
+    Run {
+        #[command(subcommand)]
+        command: RunCommand,
+    },
+    /// Start a run from business documents (.md, .txt, .pdf, .docx, .html).
+    Ingest {
+        #[arg(required = true)]
+        files: Vec<PathBuf>,
+        /// Repository the change is for.
+        #[arg(long, default_value = ".")]
+        repo: PathBuf,
+        /// Branch or ref to build on; defaults to the repository's current branch.
+        #[arg(long)]
+        base: Option<String>,
+        /// Language of the documents: auto, en or bn. Bangla makes the spec bilingual.
+        #[arg(long, default_value = "auto")]
+        lang: String,
+        /// Print the new run as JSON.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Review, answer and approve a run's spec.
+    Spec {
+        #[command(subcommand)]
+        command: SpecCommand,
+    },
+    /// Apply `/attestmr ...` commands from a merge request comment.
+    Comment {
+        run: String,
+        /// Forge-authenticated author of the comment.
+        #[arg(long)]
+        author: String,
+        /// The comment text.
+        #[arg(long)]
+        body: String,
+    },
+    /// Print a run's event log.
+    Events {
+        id: String,
+        /// One JSON object per line.
+        #[arg(long)]
+        json: bool,
+        /// Only events of this kind, e.g. step.transition.
+        #[arg(long)]
+        kind: Option<String>,
+    },
+    /// Print the merge request report for a run as it stands.
+    Report {
+        run: String,
+        /// Also exit non-zero when the report has blocking items.
+        #[arg(long)]
+        check: bool,
+        /// Report, blocking reasons and finding locations as JSON.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Review findings' executable proofs.
+    Proof {
+        #[command(subcommand)]
+        command: ProofCommand,
+    },
+    /// Risk score of a change, with the contribution of every factor.
+    Risk {
+        #[arg(long, default_value = "main")]
+        base: String,
+        #[arg(long, default_value = "HEAD")]
+        head: String,
+        #[arg(long, default_value = ".")]
+        repo: PathBuf,
+    },
+    /// Reviewer verdicts and precision.
+    Learn {
+        #[command(subcommand)]
+        command: LearnCommand,
+    },
+    /// Review statistics for a repository: precision, proof rate, false
+    /// positives, time to ready and cost.
+    Stats {
+        #[arg(long, default_value = ".")]
+        repo: PathBuf,
+        /// Also write a static HTML page here.
+        #[arg(long)]
+        html: Option<PathBuf>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Repository conventions learned from dismissals; inactive until approved.
+    Conventions {
+        #[command(subcommand)]
+        command: ConventionsCommand,
+    },
+    /// Incident memory used to give reviewers history notes.
+    Memory {
+        #[command(subcommand)]
+        command: MemoryCommand,
+    },
+    /// Security checks.
+    Security {
+        #[command(subcommand)]
+        command: SecurityCommand,
+    },
+    /// Manage the key that seals hidden acceptance tests.
+    Seal {
+        #[command(subcommand)]
+        command: SealCommand,
+    },
+    /// Serve forge webhooks and the JSON API used by the editor extension.
+    Serve {
+        #[arg(long, default_value = "127.0.0.1:8080")]
+        listen: String,
+    },
+    /// Act on the forge event that started this CI job (GitHub Actions or GitLab CI).
+    CiEvent {
+        /// Business documents to start a run from when the merge request has none.
+        #[arg(long, num_args = 1.., value_delimiter = ',')]
+        documents: Vec<PathBuf>,
+        #[arg(long, default_value = ".")]
+        repo: PathBuf,
+        #[arg(long, default_value = "auto")]
+        lang: String,
+    },
+    /// Allow-listing HTTPS proxy used inside the sandbox for dependency installation.
+    #[command(hide = true)]
+    SandboxProxy {
+        #[arg(long, default_value = "0.0.0.0:3128")]
+        listen: String,
+        /// Comma-separated host names; `*.example.com` allows subdomains.
+        #[arg(long, value_delimiter = ',', required = true)]
+        allow: Vec<String>,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+enum ConventionsCommand {
+    /// Show every convention and its status.
+    List {
+        #[arg(long, default_value = ".")]
+        repo: PathBuf,
+    },
+    /// Refresh proposals from dismissals, then approve or reject them.
+    /// Without --approve/--reject, asks about each proposal on a terminal.
+    Review {
+        #[arg(long, default_value = ".")]
+        repo: PathBuf,
+        #[arg(long)]
+        approve: Vec<String>,
+        #[arg(long)]
+        reject: Vec<String>,
+        /// Who decides; defaults to the git user.
+        #[arg(long = "as")]
+        actor: Option<String>,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+enum LearnCommand {
+    /// Infer verdicts on posted findings from commits, commands and reactions.
+    Sync {
+        /// Only this run; all runs by default.
+        #[arg(long)]
+        run: Option<String>,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+enum MemoryCommand {
+    /// Rebuild the index from postmortems and bug-fix commits.
+    Index {
+        #[arg(long, default_value = ".")]
+        repo: PathBuf,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+enum SecurityCommand {
+    /// Download current lists of popular packages for typosquat checks.
+    RefreshPopular {
+        #[arg(long, default_value_t = 5000)]
+        limit: usize,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+enum SealCommand {
+    /// Print a new age key pair for ATTESTMR_SEAL_KEY.
+    Keygen,
+}
+
+#[derive(Debug, Subcommand)]
+enum SpecCommand {
+    /// Print SPEC.md, or spec.json with --json.
+    Show {
+        run: String,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Approve and freeze the spec.
+    Approve {
+        run: String,
+        /// Who is approving; defaults to the git user.
+        #[arg(long = "as")]
+        actor: Option<String>,
+        /// Approve despite unanswered questions or contradictions.
+        #[arg(long)]
+        accept_open_items: bool,
+    },
+    /// Answer an open question; the requirement is regenerated.
+    Answer {
+        run: String,
+        requirement: String,
+        /// Question id such as Q2; defaults to the first unanswered one.
+        #[arg(long)]
+        question: Option<String>,
+        #[arg(long = "as")]
+        actor: Option<String>,
+        #[arg(required = true, trailing_var_arg = true)]
+        text: Vec<String>,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+enum RunCommand {
+    /// Show a run's status, steps and cost.
+    Status {
+        id: String,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Continue a run after a crash, a failure or a budget increase.
+    Resume { id: String },
+    /// List recent runs.
+    List {
+        #[arg(long, default_value_t = 20)]
+        limit: u32,
+        #[arg(long)]
+        json: bool,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+enum ProofCommand {
+    /// Run a review finding's proof in the sandbox against the work branch and its base.
+    Run { run: String, finding: String },
+}
+
+#[tokio::main]
+async fn main() -> Result<()> {
+    // Logs go to stderr so stdout stays machine-readable for the editor extension and CI.
+    tracing_subscriber::fmt()
+        .with_env_filter(EnvFilter::from_env("ATTESTMR_LOG"))
+        .with_writer(std::io::stderr)
+        .init();
+    let cli = Cli::parse();
+    if let Command::Serve { listen } = &cli.command {
+        let ctx =
+            context::Context::load(&cli.config, cli.data_dir.as_deref(), cli.allow_same_model)
+                .await?;
+        return serve::serve(ctx, listen).await;
+    }
+    if let Command::CiEvent {
+        documents,
+        repo,
+        lang,
+    } = &cli.command
+    {
+        let ctx =
+            context::Context::load(&cli.config, cli.data_dir.as_deref(), cli.allow_same_model)
+                .await?;
+        let starter = serve::Starter {
+            documents: documents.clone(),
+            repo: repo.clone(),
+            lang: lang.clone(),
+        };
+        return serve::run_ci_event(ctx, starter).await;
+    }
+    if let Command::SandboxProxy { listen, allow } = cli.command {
+        // Long-running and logs from many tasks, so it must not hold the stdout lock below.
+        return commands::sandbox_proxy(&listen, allow).await;
+    }
+    let mut out = std::io::stdout().lock();
+    match cli.command {
+        Command::SandboxProxy { .. } | Command::Serve { .. } | Command::CiEvent { .. } => Ok(()),
+        Command::Init { force } => commands::init(&cli.config, force, &mut out),
+        Command::Seal {
+            command: SealCommand::Keygen,
+        } => commands::seal_keygen(&mut out),
+        Command::Run { command } => {
+            let ctx =
+                context::Context::load(&cli.config, cli.data_dir.as_deref(), cli.allow_same_model)
+                    .await?;
+            match command {
+                RunCommand::Status { id, json } => {
+                    commands::status(&ctx, &id, json, &mut out).await
+                }
+                RunCommand::Resume { id } => commands::resume(&ctx, &id, &mut out).await,
+                RunCommand::List { limit, json } => {
+                    commands::list(&ctx, limit, json, &mut out).await
+                }
+            }
+        }
+        Command::Ingest {
+            files,
+            repo,
+            base,
+            lang,
+            json,
+        } => {
+            let ctx =
+                context::Context::load(&cli.config, cli.data_dir.as_deref(), cli.allow_same_model)
+                    .await?;
+            if json {
+                let mut log = Vec::new();
+                let id = commands::ingest(&ctx, &files, &repo, base, &lang, &mut log).await?;
+                let run = ctx.store.load_run(id).await?;
+                writeln!(
+                    out,
+                    "{}",
+                    serde_json::json!({ "run": id.to_string(), "status": run.status })
+                )?;
+                Ok(())
+            } else {
+                commands::ingest(&ctx, &files, &repo, base, &lang, &mut out)
+                    .await
+                    .map(|_| ())
+            }
+        }
+        Command::Spec { command } => {
+            let ctx =
+                context::Context::load(&cli.config, cli.data_dir.as_deref(), cli.allow_same_model)
+                    .await?;
+            match command {
+                SpecCommand::Show { run, json } => commands::spec_show(&ctx, &run, json, &mut out),
+                SpecCommand::Approve {
+                    run,
+                    actor,
+                    accept_open_items,
+                } => commands::spec_approve(&ctx, &run, actor, accept_open_items, &mut out).await,
+                SpecCommand::Answer {
+                    run,
+                    requirement,
+                    question,
+                    actor,
+                    text,
+                } => {
+                    commands::spec_answer(
+                        &ctx,
+                        &run,
+                        &requirement,
+                        question,
+                        actor,
+                        &text.join(" "),
+                        &mut out,
+                    )
+                    .await
+                }
+            }
+        }
+        Command::Stats { repo, html, json } => {
+            let ctx =
+                context::Context::load(&cli.config, cli.data_dir.as_deref(), cli.allow_same_model)
+                    .await?;
+            commands::stats(&ctx, &repo, html.as_deref(), json, &mut out).await
+        }
+        Command::Conventions { command } => {
+            let ctx =
+                context::Context::load(&cli.config, cli.data_dir.as_deref(), cli.allow_same_model)
+                    .await?;
+            match command {
+                ConventionsCommand::List { repo } => {
+                    commands::conventions_list(&ctx, &repo, &mut out)
+                }
+                ConventionsCommand::Review {
+                    repo,
+                    approve,
+                    reject,
+                    actor,
+                } => {
+                    commands::conventions_review(&ctx, &repo, &approve, &reject, actor, &mut out)
+                        .await
+                }
+            }
+        }
+        Command::Learn {
+            command: LearnCommand::Sync { run },
+        } => {
+            let ctx =
+                context::Context::load(&cli.config, cli.data_dir.as_deref(), cli.allow_same_model)
+                    .await?;
+            commands::learn_sync(&ctx, run.as_deref(), &mut out).await
+        }
+        Command::Report { run, check, json } => {
+            let ctx =
+                context::Context::load(&cli.config, cli.data_dir.as_deref(), cli.allow_same_model)
+                    .await?;
+            commands::report(&ctx, &run, check, json, &mut out).await
+        }
+        Command::Proof {
+            command: ProofCommand::Run { run, finding },
+        } => {
+            let ctx =
+                context::Context::load(&cli.config, cli.data_dir.as_deref(), cli.allow_same_model)
+                    .await?;
+            commands::proof_run(&ctx, &run, &finding, &mut out).await
+        }
+        Command::Risk { base, head, repo } => {
+            let ctx =
+                context::Context::load(&cli.config, cli.data_dir.as_deref(), cli.allow_same_model)
+                    .await?;
+            commands::risk(&ctx, &repo, &base, &head, &mut out)
+        }
+        Command::Memory {
+            command: MemoryCommand::Index { repo },
+        } => {
+            let ctx =
+                context::Context::load(&cli.config, cli.data_dir.as_deref(), cli.allow_same_model)
+                    .await?;
+            let cfg = &ctx.config.memory;
+            let (_, n) = attestmr_analysis::memory::index_repo(
+                &ctx.data_dir,
+                &repo,
+                "HEAD",
+                &cfg.postmortem_dirs,
+                cfg.max_fix_commits,
+                None,
+            )?;
+            writeln!(out, "indexed {n} incident document(s)")?;
+            Ok(())
+        }
+        Command::Security {
+            command: SecurityCommand::RefreshPopular { limit },
+        } => {
+            let ctx =
+                context::Context::load(&cli.config, cli.data_dir.as_deref(), cli.allow_same_model)
+                    .await?;
+            for (eco, n) in attestmr_security::popular::refresh(&ctx.data_dir, limit).await? {
+                writeln!(out, "{eco}: {n} names")?;
+            }
+            Ok(())
+        }
+        Command::Comment { run, author, body } => {
+            let ctx =
+                context::Context::load(&cli.config, cli.data_dir.as_deref(), cli.allow_same_model)
+                    .await?;
+            commands::comment(&ctx, &run, &author, &body, &mut out).await
+        }
+        Command::Events { id, json, kind } => {
+            let ctx =
+                context::Context::load(&cli.config, cli.data_dir.as_deref(), cli.allow_same_model)
+                    .await?;
+            commands::events(&ctx, &id, json, kind.as_deref(), &mut out).await
+        }
+    }
+}

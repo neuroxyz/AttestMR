@@ -142,7 +142,7 @@ export function proof(v: unknown): ProofResult {
   return { finding: str(o.finding, "finding"), head: outcome(o.head), base: outcome(o.base) };
 }
 
-/** The run id printed by `proofgate ingest --json`. */
+/** The run id printed by `attestmr ingest --json`. */
 export function ingested(v: unknown): string {
   return str(obj(v, "ingest").run, "run id");
 }

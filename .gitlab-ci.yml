@@ -75,11 +75,11 @@ release-build:
   stage: build
   needs: [fmt, clippy:linux, test:linux]
   script:
-    - cargo build --release --locked -p pg-cli
-    - ./target/release/proofgate --version
+    - cargo build --release --locked -p attestmr-cli
+    - ./target/release/attestmr --version
   artifacts:
-    name: proofgate-linux-x86_64
-    paths: [target/release/proofgate]
+    name: attestmr-linux-x86_64
+    paths: [target/release/attestmr]
     expire_in: 1 week
 
 vscode:

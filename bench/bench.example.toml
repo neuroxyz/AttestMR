@@ -1,4 +1,4 @@
-# Benchmark configuration: providers, pricing and sandbox, in proofgate.toml
+# Benchmark configuration: providers, pricing and sandbox, in attestmr.toml
 # format. Copy to bench/bench.toml (git-ignored) and fill in model ids and
 # prices. API keys come from the environment variables named below.
 #
@@ -28,9 +28,9 @@ api_key_env = "OPENAI_API_KEY"
 runtime = "auto"
 timeout_secs = 600
 # Scanners and dependency installation need an egress proxy image that
-# contains the proofgate binary; without it they are skipped and the report
+# contains the attestmr binary; without it they are skipped and the report
 # says so.
-# egress_proxy_image = "your-registry/proofgate:0.1.0"
+# egress_proxy_image = "your-registry/attestmr:0.1.0"
 
 [sandbox.images]
 python = "python:3.13-slim"

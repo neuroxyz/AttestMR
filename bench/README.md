@@ -1,6 +1,6 @@
-# ProofGate benchmark
+# AttestMR benchmark
 
-`pg-bench` compares ProofGate with simpler review setups on the same merge
+`attestmr-bench` compares AttestMR with simpler review setups on the same merge
 requests, with the same models where possible.
 
 ## What it measures
@@ -36,7 +36,7 @@ never sees.
 | S1 | one reviewer, plain prompt, every finding posted |
 | S2 | S1 with a checklist prompt and a self-critique pass |
 | S3 | two blind reviewers from different model families, no proofs; deduplicated union posted |
-| S4 | ProofGate: proof-required blind review with debate and tiers, plus the cheating detector and security gate |
+| S4 | AttestMR: proof-required blind review with debate and tiers, plus the cheating detector and security gate |
 | S5 | S4 without hidden tests (differs from S4 only on feature tasks) |
 | S6 | S4 without the cheating detector |
 
@@ -66,22 +66,22 @@ files, the right file is enough.
 ```sh
 cp bench/bench.example.toml bench/bench.toml   # set model ids and prices
 export ANTHROPIC_API_KEY=... OPENAI_API_KEY=...
-cargo build --release -p pg-cli -p pg-bench
+cargo build --release -p attestmr-cli -p attestmr-bench
 
 # Everything, small: one MR per defect type, 3 clean MRs and 5 tasks per seed.
-./target/release/pg-bench all --size quick --tasks
+./target/release/attestmr-bench all --size quick --tasks
 
 # The full corpus: three MRs per defect type, 10 clean MRs and all 15 tasks per seed.
-./target/release/pg-bench all --size full --tasks
+./target/release/attestmr-bench all --size full --tasks
 ```
 
 The steps can also run separately:
 
-- `pg-bench fetch` clones the corpus into `bench/.cache`; `bench/fetch.sh`
+- `attestmr-bench fetch` clones the corpus into `bench/.cache`; `bench/fetch.sh`
   wraps fetch and inject.
-- `pg-bench inject --seeds 1,2,3` builds the MRs.
-- `pg-bench run --systems s1,s4 --seeds 1` runs systems on them.
-- `pg-bench report` writes `results/RESULTS.md`, `results/summary.json` and
+- `attestmr-bench inject --seeds 1,2,3` builds the MRs.
+- `attestmr-bench run --systems s1,s4 --seeds 1` runs systems on them.
+- `attestmr-bench report` writes `results/RESULTS.md`, `results/summary.json` and
   `results/plots/*.svg`.
 
 `--offline` runs only the deterministic parts: the cheating detector,
@@ -89,7 +89,7 @@ scanners and package checks, with no model calls. It is useful for checking
 the setup and for the cheating-detection rate. Offline results are labelled
 as such and are not comparable to online runs.
 
-Feature tasks run the real pipeline through the `proofgate` binary. They need
+Feature tasks run the real pipeline through the `attestmr` binary. They need
 a coding agent configured in `bench.toml` (`[workers]`) and its image.
 
 ## Results
@@ -97,6 +97,6 @@ a coding agent configured in `bench.toml` (`[workers]`) and its image.
 [`results/RESULTS.md`](results/RESULTS.md) currently holds an **offline**
 run (seeds 1–3, full size). It has no model calls, so it measures only the
 cheating detector and package checks; S1–S3 and the review parts of S4–S6
-are not in it yet. Running `pg-bench all` with provider keys produces the
+are not in it yet. Running `attestmr-bench all` with provider keys produces the
 full comparison. [`KNOWN_LIMITATIONS.md`](KNOWN_LIMITATIONS.md) lists what
 the numbers do not show, and every miss.

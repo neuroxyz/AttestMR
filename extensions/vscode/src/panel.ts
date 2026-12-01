@@ -15,7 +15,7 @@ export class Panel {
   private constructor(context: vscode.ExtensionContext, key: string, script: string, title: string) {
     const media = vscode.Uri.joinPath(context.extensionUri, "dist", "media");
     const styles = vscode.Uri.joinPath(context.extensionUri, "media");
-    this.panel = vscode.window.createWebviewPanel(`proofgate.${script}`, title, vscode.ViewColumn.Active, {
+    this.panel = vscode.window.createWebviewPanel(`attestmr.${script}`, title, vscode.ViewColumn.Active, {
       enableScripts: true,
       // Only the bundled script and stylesheet can load; nothing from the workspace or the network.
       localResourceRoots: [media, styles],

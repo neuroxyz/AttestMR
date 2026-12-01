@@ -1,0 +1,43 @@
+[package]
+name = "attestmr-cli"
+description = "The attestmr command-line tool"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[[bin]]
+name = "attestmr"
+path = "src/main.rs"
+
+[dependencies]
+tempfile.workspace = true
+async-trait.workspace = true
+axum.workspace = true
+anyhow.workspace = true
+clap.workspace = true
+attestmr-analysis.workspace = true
+attestmr-core.workspace = true
+attestmr-forge.workspace = true
+attestmr-ingest.workspace = true
+attestmr-learn.workspace = true
+attestmr-llm.workspace = true
+attestmr-quality.workspace = true
+attestmr-review.workspace = true
+attestmr-sandbox.workspace = true
+attestmr-security.workspace = true
+attestmr-server.workspace = true
+attestmr-spec.workspace = true
+attestmr-workers.workspace = true
+serde_json.workspace = true
+time.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+
+[dev-dependencies]
+wiremock.workspace = true
+
+[lints]
+workspace = true

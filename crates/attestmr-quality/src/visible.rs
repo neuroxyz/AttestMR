@@ -1,0 +1,238 @@
+//! Runs the repository's own build, test and lint commands on a fresh checkout
+//! of the work branch, plus tests with coverage.
+
+use std::collections::BTreeMap;
+use std::path::Path;
+
+use attestmr_core::config::{CoverageFormat, Language, ProjectConfig, SandboxConfig};
+use attestmr_core::Redactor;
+use attestmr_sandbox::{Limits, Network, Sandbox, SandboxSpec};
+use serde::{Deserialize, Serialize};
+
+use crate::coverage::{parse, CoverageMap};
+use crate::QualityError;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CommandKind {
+    Install,
+    Build,
+    Test,
+    Lint,
+    Coverage,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CommandResult {
+    pub kind: CommandKind,
+    pub command: String,
+    pub exit: Option<i32>,
+    pub timed_out: bool,
+    pub passed: bool,
+    /// Last lines of output, redacted.
+    pub tail: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct VisibleRun {
+    pub commands: Vec<CommandResult>,
+    pub coverage: Option<CoverageMap>,
+    pub coverage_error: Option<String>,
+}
+
+impl VisibleRun {
+    /// Every build, test and lint command passed.
+    pub fn passed(&self) -> bool {
+        self.commands
+            .iter()
+            .filter(|c| c.kind != CommandKind::Coverage)
+            .all(|c| c.passed)
+    }
+
+    pub fn tests_passed(&self) -> bool {
+        self.commands
+            .iter()
+            .filter(|c| c.kind == CommandKind::Test)
+            .all(|c| c.passed)
+    }
+}
+
+const REPORT: &str = ".pg-coverage.json";
+
+/// Default coverage command, report path and format for the project's first language.
+pub fn coverage_plan(project: &ProjectConfig) -> Option<(String, String, CoverageFormat)> {
+    if let Some(cmd) = &project.coverage_command {
+        let report = project
+            .coverage_report
+            .clone()
+            .unwrap_or_else(|| REPORT.to_owned());
+        let format = project
+            .coverage_format
+            .unwrap_or(CoverageFormat::CoveragePy);
+        return Some((cmd.clone(), report, format));
+    }
+    let tests = project.test_commands.join(" && ");
+    match project.languages.first()? {
+        Language::Python => Some((
+            format!("python -m coverage run -m pytest -q -p no:cacheprovider; python -m coverage json -q -o /work/{REPORT}"),
+            REPORT.to_owned(),
+            CoverageFormat::CoveragePy,
+        )),
+        Language::Typescript | Language::Javascript if !tests.is_empty() => Some((
+            format!("./node_modules/.bin/c8 --reporter=json --reports-dir=/work/.pg-cov sh -c {}", shell_quote(&tests)),
+            ".pg-cov/coverage-final.json".to_owned(),
+            CoverageFormat::Istanbul,
+        )),
+        Language::Rust => Some((
+            format!("cargo llvm-cov --json --output-path /work/{REPORT}"),
+            REPORT.to_owned(),
+            CoverageFormat::LlvmCov,
+        )),
+        _ => None,
+    }
+}
+
+fn shell_quote(s: &str) -> String {
+    format!("'{}'", s.replace('\'', "'\\''"))
+}
+
+fn image(config: &SandboxConfig, project: &ProjectConfig) -> Result<String, QualityError> {
+    let lang = project
+        .languages
+        .first()
+        .copied()
+        .unwrap_or(Language::Python);
+    config
+        .images
+        .get(&lang)
+        .cloned()
+        .ok_or_else(|| QualityError::Config(format!("no sandbox image for {lang:?}")))
+}
+
+fn tail(stdout: &str, stderr: &str, redactor: &Redactor) -> String {
+    let text = format!("{stdout}\n{stderr}");
+    let lines: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty()).collect();
+    let start = lines.len().saturating_sub(40);
+    redactor.redact_str(&lines[start..].join("\n"))
+}
+
+pub(crate) async fn clone_branch(
+    repo: &Path,
+    branch: &str,
+    into: &Path,
+) -> Result<(), QualityError> {
+    let out = tokio::process::Command::new("git")
+        .args([
+            "-c",
+            "core.hooksPath=/dev/null",
+            "clone",
+            "--quiet",
+            "--no-hardlinks",
+            "--single-branch",
+            "--branch",
+            branch,
+            "--",
+        ])
+        .arg(repo)
+        .arg(into)
+        .output()
+        .await?;
+    if !out.status.success() {
+        return Err(QualityError::Config(format!(
+            "cannot check out {branch}: {}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        )));
+    }
+    Ok(())
+}
+
+/// Runs everything on a clean checkout of `branch`. Installation has registry
+/// access; every other command runs with the network off.
+pub async fn run_visible(
+    repo: &Path,
+    branch: &str,
+    project: &ProjectConfig,
+    sandbox: &dyn Sandbox,
+    config: &SandboxConfig,
+    redactor: &Redactor,
+) -> Result<VisibleRun, QualityError> {
+    let tmp = tempfile::tempdir()?;
+    let work = tmp.path().join("work");
+    clone_branch(repo, branch, &work).await?;
+    let image = image(config, project)?;
+    let mut env = BTreeMap::new();
+    env.insert(
+        "PYTHONPATH".to_owned(),
+        "/work/.pg-deps:/work:/work/src".to_owned(),
+    );
+    let spec = |cmd: &str, network: Network| SandboxSpec {
+        image: image.clone(),
+        command: vec!["sh".into(), "-c".into(), cmd.to_owned()],
+        workdir: work.clone(),
+        env: env.clone(),
+        network,
+        limits: Limits::from_config(config),
+        output_limit: config.output_limit_bytes,
+        mounts: vec![],
+    };
+
+    let mut run = VisibleRun::default();
+    let plan: Vec<(CommandKind, &String)> = project
+        .install_commands
+        .iter()
+        .map(|c| (CommandKind::Install, c))
+        .chain(
+            project
+                .build_commands
+                .iter()
+                .map(|c| (CommandKind::Build, c)),
+        )
+        .chain(project.test_commands.iter().map(|c| (CommandKind::Test, c)))
+        .chain(project.lint_commands.iter().map(|c| (CommandKind::Lint, c)))
+        .collect();
+    for (kind, cmd) in plan {
+        let network = if kind == CommandKind::Install {
+            Network::Registries(config.registries.clone())
+        } else {
+            Network::Off
+        };
+        let out = sandbox.run(&spec(cmd, network)).await?;
+        let passed = out.success();
+        run.commands.push(CommandResult {
+            kind,
+            command: cmd.clone(),
+            exit: out.exit_code,
+            timed_out: out.timed_out,
+            passed,
+            tail: tail(&out.stdout, &out.stderr, redactor),
+        });
+        if kind == CommandKind::Install && !passed {
+            // Nothing else can run meaningfully without dependencies.
+            return Ok(run);
+        }
+    }
+
+    if let Some((cmd, report, format)) = coverage_plan(project) {
+        let out = sandbox.run(&spec(&cmd, Network::Off)).await?;
+        run.commands.push(CommandResult {
+            kind: CommandKind::Coverage,
+            command: cmd,
+            exit: out.exit_code,
+            timed_out: out.timed_out,
+            passed: out.success(),
+            tail: tail(&out.stdout, &out.stderr, redactor),
+        });
+        match std::fs::read_to_string(work.join(&report)) {
+            Ok(json) => match parse(format, &json) {
+                Ok(map) => run.coverage = Some(map),
+                Err(e) => run.coverage_error = Some(e),
+            },
+            Err(_) => {
+                run.coverage_error = Some(format!(
+                    "no coverage report at {report}; is the coverage tool installed in the image?"
+                ))
+            }
+        }
+    }
+    Ok(run)
+}

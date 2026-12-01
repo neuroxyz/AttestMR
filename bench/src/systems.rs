@@ -3,7 +3,7 @@
 //! S1  one reviewer, plain prompt, every finding posted
 //! S2  S1 with a strong checklist prompt and a self-critique pass
 //! S3  two reviewers from different model families, blind, no proofs; union posted
-//! S4  ProofGate: proof-required blind review, debate and tiers, plus the
+//! S4  AttestMR: proof-required blind review, debate and tiers, plus the
 //!     cheating detector and the security gate
 //! S5  S4 without hidden tests (differs from S4 only on feature tasks)
 //! S6  S4 without the cheating detector
@@ -13,21 +13,21 @@ use std::sync::Mutex;
 use std::time::Instant;
 
 use async_trait::async_trait;
-use pg_analysis::cheating::{detect, DetectOptions, FileVersions};
-use pg_analysis::diff::{changed_lines, file_at, raw_diff};
-use pg_core::config::Config;
-use pg_core::{Redactor, Role};
-use pg_llm::{
+use attestmr_analysis::cheating::{detect, DetectOptions, FileVersions};
+use attestmr_analysis::diff::{changed_lines, file_at, raw_diff};
+use attestmr_core::config::Config;
+use attestmr_core::{Redactor, Role};
+use attestmr_llm::{
     complete_structured, CompletionRequest, CompletionResponse, LlmError, LlmProvider, Providers,
     Usage,
 };
-use pg_review::debate::{debate, Reviewers, Tier};
-use pg_review::inputs::{related_context, render, ReviewInput};
-use pg_review::model::{Proof, ReviewFinding, ReviewOutput};
-use pg_review::verify::SandboxRunner;
-use pg_sandbox::Sandbox;
-use pg_spec::hidden::{conventions, TestLanguage};
-use pg_spec::Spec;
+use attestmr_review::debate::{debate, Reviewers, Tier};
+use attestmr_review::inputs::{related_context, render, ReviewInput};
+use attestmr_review::model::{Proof, ReviewFinding, ReviewOutput};
+use attestmr_review::verify::SandboxRunner;
+use attestmr_sandbox::Sandbox;
+use attestmr_spec::hidden::{conventions, TestLanguage};
+use attestmr_spec::Spec;
 use serde::{Deserialize, Serialize};
 
 use crate::corpus::Mr;
@@ -69,13 +69,13 @@ impl System {
             System::S1 => "S1 single model",
             System::S2 => "S2 single model + self-critique",
             System::S3 => "S3 blind cross-model, no proof",
-            System::S4 => "S4 ProofGate full",
-            System::S5 => "S5 ProofGate without hidden tests",
-            System::S6 => "S6 ProofGate without cheating detector",
+            System::S4 => "S4 AttestMR full",
+            System::S5 => "S5 AttestMR without hidden tests",
+            System::S6 => "S6 AttestMR without cheating detector",
         }
     }
 
-    fn proofgate(self) -> bool {
+    fn attestmr(self) -> bool {
         matches!(self, System::S4 | System::S5 | System::S6)
     }
 }
@@ -192,8 +192,8 @@ fn spec_of(mr: &Mr) -> anyhow::Result<Spec> {
         })
         .collect();
     Ok(serde_json::from_value(serde_json::json!({
-        "schema_version": pg_spec::spec::SCHEMA_VERSION, "run_id": mr.id, "bilingual": false, "sources": [],
-        "requirements": requirements, "contract": serde_json::to_value(pg_spec::InterfaceContract::default())?, "non_goals": [], "contradictions": [], "flags": [], "quarantined": [], "notes": []
+        "schema_version": attestmr_spec::spec::SCHEMA_VERSION, "run_id": mr.id, "bilingual": false, "sources": [],
+        "requirements": requirements, "contract": serde_json::to_value(attestmr_spec::InterfaceContract::default())?, "non_goals": [], "contradictions": [], "flags": [], "quarantined": [], "notes": []
     }))?)
 }
 
@@ -272,15 +272,19 @@ pub async fn prepare(repo: &Path, mr: &Mr, budget: usize) -> anyhow::Result<Prep
         )?;
         crate::corpus::git(repo, &["branch", "-f", "-q", name, sha.trim()])?;
     }
-    let (base, head, merge_base) =
-        pg_security::scanners::checkouts(repo, &branches.names[0], &branches.names[1], tmp.path())
-            .await?;
+    let (base, head, merge_base) = attestmr_security::scanners::checkouts(
+        repo,
+        &branches.names[0],
+        &branches.names[1],
+        tmp.path(),
+    )
+    .await?;
     let changed_map = changed_lines(repo, &mr.base, &mr.head)?;
     let (context, mut visible) = related_context(&head, &changed_map, budget);
     for f in changed_map
         .files
         .keys()
-        .filter(|f| pg_analysis::cheating::is_test_file(f))
+        .filter(|f| attestmr_analysis::cheating::is_test_file(f))
     {
         if let Ok(t) = std::fs::read_to_string(head.join(f)) {
             visible.push_str(&format!("\n# {f}\n{t}"));
@@ -308,14 +312,15 @@ pub async fn prepare(repo: &Path, mr: &Mr, budget: usize) -> anyhow::Result<Prep
 
 /// The cheating detector on the MR's changed files.
 pub fn cheat_comments(repo: &Path, mr: &Mr) -> anyhow::Result<Vec<Comment>> {
-    let files: Vec<FileVersions> = pg_analysis::diff::changed_files(repo, &mr.base, &mr.head)?
-        .into_iter()
-        .map(|(_, path)| FileVersions {
-            base: file_at(repo, &mr.base, &path),
-            head: file_at(repo, &mr.head, &path),
-            path,
-        })
-        .collect();
+    let files: Vec<FileVersions> =
+        attestmr_analysis::diff::changed_files(repo, &mr.base, &mr.head)?
+            .into_iter()
+            .map(|(_, path)| FileVersions {
+                base: file_at(repo, &mr.base, &path),
+                head: file_at(repo, &mr.head, &path),
+                path,
+            })
+            .collect();
     Ok(detect(&files, &DetectOptions::default())
         .into_iter()
         .map(|c| {
@@ -342,17 +347,17 @@ async fn security_comments(
     p: &Prepared,
     skipped: &mut Vec<String>,
 ) -> anyhow::Result<Vec<Comment>> {
-    use pg_security::manifests;
-    use pg_security::packages::{check_all, PackageCheckConfig};
-    use pg_security::registry::{Registry, RegistryUrls};
+    use attestmr_security::manifests;
+    use attestmr_security::packages::{check_all, PackageCheckConfig};
+    use attestmr_security::registry::{Registry, RegistryUrls};
     let cfg = &env.config.security;
     let mut out = Vec::new();
-    match pg_security::scanners::run(
+    match attestmr_security::scanners::run(
         cfg,
         env.sandbox,
         &env.config.sandbox,
         env.redactor,
-        &pg_security::scanners::ScanInput {
+        &attestmr_security::scanners::ScanInput {
             head: &p.head,
             base: &p.base,
             merge_base: &p.merge_base,
@@ -418,7 +423,7 @@ async fn security_comments(
 
 fn cost(providers: &Providers, model: &str, usage: &Usage, unpriced: &mut Vec<String>) -> f64 {
     match providers.pricing(model) {
-        Some(p) => pg_llm::cost::cost_of(&p, usage).dollars(),
+        Some(p) => attestmr_llm::cost::cost_of(&p, usage).dollars(),
         None => {
             if !unpriced.iter().any(|m| m == model) {
                 unpriced.push(model.to_owned());
@@ -452,7 +457,7 @@ async fn run_inner(
     result: &mut MrResult,
 ) -> anyhow::Result<()> {
     let prepared = prepare(env.repo, mr, env.config.policy.review.context_budget_chars).await?;
-    if system.proofgate() {
+    if system.attestmr() {
         if system != System::S6 {
             result.comments.extend(cheat_comments(env.repo, mr)?);
         }
@@ -463,7 +468,7 @@ async fn run_inner(
         result.skipped.extend(skipped);
     }
     let Some(providers) = env.providers else {
-        if !system.proofgate() {
+        if !system.attestmr() {
             anyhow::bail!(
                 "{} needs model providers; run without --offline",
                 system.label()
@@ -490,7 +495,7 @@ async fn run_inner(
                 CRITIQUE,
                 &format!(
                     "{}\n\n{user}",
-                    pg_llm::untrusted_block("your findings", &listed)
+                    attestmr_llm::untrusted_block("your findings", &listed)
                 ),
             )
             .await?;
@@ -550,7 +555,7 @@ async fn run_inner(
                 for m in &t.members {
                     if !matches!(m.finding.proof, Proof::None) {
                         result.proofs_submitted += 1;
-                        if matches!(m.verdict, pg_review::verify::Verdict::Verified { .. }) {
+                        if matches!(m.verdict, attestmr_review::verify::Verdict::Verified { .. }) {
                             result.proofs_valid += 1;
                         }
                     }
@@ -580,7 +585,7 @@ mod tests {
     use std::collections::BTreeMap;
     use std::sync::Arc;
 
-    use pg_testkit::{FakeLlm, FakeSandbox};
+    use attestmr_testkit::{FakeLlm, FakeSandbox};
 
     use super::*;
     use crate::corpus::Truth;

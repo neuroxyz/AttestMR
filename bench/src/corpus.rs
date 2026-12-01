@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Context, Result};
-use pg_analysis::syntax::SourceLanguage;
+use attestmr_analysis::syntax::SourceLanguage;
 use serde::{Deserialize, Serialize};
 
 use crate::inject::{self, Defect};
@@ -45,9 +45,9 @@ pub fn git(dir: &Path, args: &[&str]) -> Result<String> {
             "-c",
             "core.hooksPath=/dev/null",
             "-c",
-            "user.name=pg-bench",
+            "user.name=attestmr-bench",
             "-c",
-            "user.email=bench@proofgate.invalid",
+            "user.email=bench@attestmr.invalid",
             "-c",
             "commit.gpgsign=false",
         ])

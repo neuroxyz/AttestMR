@@ -8,9 +8,9 @@ import { applyDiagnostics, openReport } from "./report";
 import { poll, RunsProvider } from "./runs";
 import { openSpec } from "./spec";
 
-const TOKEN_KEY = "proofgate.serverToken";
+const TOKEN_KEY = "attestmr.serverToken";
 
-/** execFile, never a shell: arguments reach proofgate exactly as given. */
+/** execFile, never a shell: arguments reach attestmr exactly as given. */
 export const exec: Exec = (file, args, cwd) =>
   new Promise((resolve) => {
     execFile(file, args, { cwd, maxBuffer: 64 * 1024 * 1024, windowsHide: true }, (err, stdout, stderr) => {
@@ -28,9 +28,9 @@ function workspaceRoot(): string {
 }
 
 export async function makeBackend(context: vscode.ExtensionContext): Promise<Backend> {
-  const cfg = vscode.workspace.getConfiguration("proofgate");
+  const cfg = vscode.workspace.getConfiguration("attestmr");
   const root = workspaceRoot();
-  const cli = new CliBackend(exec, cfg.get<string>("cliPath", "proofgate"), root, path.resolve(root, cfg.get<string>("configPath", "proofgate.toml")));
+  const cli = new CliBackend(exec, cfg.get<string>("cliPath", "attestmr"), root, path.resolve(root, cfg.get<string>("configPath", "attestmr.toml")));
   const server = cfg.get<string>("serverUrl", "").trim();
   if (server === "") {
     return cli;
@@ -67,11 +67,11 @@ async function newRun(context: vscode.ExtensionContext): Promise<string | undefi
   }
   const backend = await makeBackend(context);
   const run = await vscode.window.withProgress(
-    { location: vscode.ProgressLocation.Notification, title: "ProofGate: reading documents and extracting requirements…" },
+    { location: vscode.ProgressLocation.Notification, title: "AttestMR: reading documents and extracting requirements…" },
     () => backend.ingest(files.map((f) => f.fsPath), lang.value),
   );
-  await vscode.commands.executeCommand("proofgate.runStarted", run);
-  void vscode.window.showInformationMessage(`ProofGate run ${run} started; review and approve its spec.`);
+  await vscode.commands.executeCommand("attestmr.runStarted", run);
+  void vscode.window.showInformationMessage(`AttestMR run ${run} started; review and approve its spec.`);
   return run;
 }
 
@@ -82,14 +82,14 @@ export function activate(context: vscode.ExtensionContext): { makeBackend: () =>
       try {
         return await fn(...args);
       } catch (e) {
-        void vscode.window.showErrorMessage(`ProofGate: ${errorMessage(e)}`);
+        void vscode.window.showErrorMessage(`AttestMR: ${errorMessage(e)}`);
         return undefined;
       }
     };
 
   const backend = () => makeBackend(context);
   const runs = new RunsProvider(backend);
-  const view = vscode.window.createTreeView("proofgate.runs", { treeDataProvider: runs, showCollapseAll: true });
+  const view = vscode.window.createTreeView("attestmr.runs", { treeDataProvider: runs, showCollapseAll: true });
   const runId = (arg: unknown): string | undefined => {
     if (typeof arg === "string") {
       return arg;
@@ -100,37 +100,37 @@ export function activate(context: vscode.ExtensionContext): { makeBackend: () =>
   const requireRun = (arg: unknown): string => {
     const id = runId(arg);
     if (id === undefined) {
-      throw new Error("choose a run in the ProofGate view");
+      throw new Error("choose a run in the AttestMR view");
     }
     return id;
   };
-  const diagnostics = vscode.languages.createDiagnosticCollection("proofgate");
+  const diagnostics = vscode.languages.createDiagnosticCollection("attestmr");
 
   context.subscriptions.push(
     diagnostics,
     vscode.commands.registerCommand(
-      "proofgate.openReport",
+      "attestmr.openReport",
       guarded(async (arg: unknown) => {
         await openReport(context, backend, requireRun(arg), workspaceRoot(), diagnostics);
       }),
     ),
     vscode.commands.registerCommand(
-      "proofgate.showFindings",
+      "attestmr.showFindings",
       guarded(async (arg: unknown) => {
         const report = await (await backend()).report(requireRun(arg));
         const n = applyDiagnostics(diagnostics, workspaceRoot(), report.findings);
-        void vscode.window.showInformationMessage(`ProofGate: ${n} finding(s) shown in the Problems view.`);
+        void vscode.window.showInformationMessage(`AttestMR: ${n} finding(s) shown in the Problems view.`);
         return n;
       }),
     ),
-    vscode.commands.registerCommand("proofgate.clearFindings", () => {
+    vscode.commands.registerCommand("attestmr.clearFindings", () => {
       diagnostics.clear();
     }),
     view,
     poll(view, runs),
-    vscode.commands.registerCommand("proofgate.newRun", guarded(() => newRun(context))),
+    vscode.commands.registerCommand("attestmr.newRun", guarded(() => newRun(context))),
     vscode.commands.registerCommand(
-      "proofgate.runStarted",
+      "attestmr.runStarted",
       guarded(async (run: unknown) => {
         runs.refresh();
         const id = runId(run);
@@ -141,11 +141,11 @@ export function activate(context: vscode.ExtensionContext): { makeBackend: () =>
         }
       }),
     ),
-    vscode.commands.registerCommand("proofgate.refreshRuns", () => {
+    vscode.commands.registerCommand("attestmr.refreshRuns", () => {
       runs.refresh();
     }),
     vscode.commands.registerCommand(
-      "proofgate.openSpec",
+      "attestmr.openSpec",
       guarded(async (arg: unknown) => {
         await openSpec(context, backend, requireRun(arg), () => {
           runs.refresh();
@@ -153,20 +153,20 @@ export function activate(context: vscode.ExtensionContext): { makeBackend: () =>
       }),
     ),
     vscode.commands.registerCommand(
-      "proofgate.setToken",
+      "attestmr.setToken",
       guarded(async () => {
-        const token = await vscode.window.showInputBox({ title: "ProofGate server token", password: true, ignoreFocusOut: true, prompt: "Stored in the editor's secret storage, not in settings." });
+        const token = await vscode.window.showInputBox({ title: "AttestMR server token", password: true, ignoreFocusOut: true, prompt: "Stored in the editor's secret storage, not in settings." });
         if (token !== undefined && token.trim() !== "") {
           await context.secrets.store(TOKEN_KEY, token.trim());
-          void vscode.window.showInformationMessage("ProofGate token saved.");
+          void vscode.window.showInformationMessage("AttestMR token saved.");
         }
       }),
     ),
     vscode.commands.registerCommand(
-      "proofgate.clearToken",
+      "attestmr.clearToken",
       guarded(async () => {
         await context.secrets.delete(TOKEN_KEY);
-        void vscode.window.showInformationMessage("ProofGate token removed.");
+        void vscode.window.showInformationMessage("AttestMR token removed.");
       }),
     ),
   );

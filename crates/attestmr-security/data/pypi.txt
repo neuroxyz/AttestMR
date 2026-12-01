@@ -1,0 +1,2 @@
+# Most-downloaded PyPI projects. Not bundled: the usual source has no declared
+# license. Fetch it with `attestmr security refresh-popular`.

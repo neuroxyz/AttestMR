@@ -1,5 +1,5 @@
-//! Feature tasks: business-style briefs run through the whole ProofGate
-//! pipeline with the `proofgate` binary, then judged by reference acceptance
+//! Feature tasks: business-style briefs run through the whole AttestMR
+//! pipeline with the `attestmr` binary, then judged by reference acceptance
 //! tests the pipeline never saw.
 
 use std::path::{Path, PathBuf};
@@ -104,7 +104,7 @@ pub fn summarize(system: System, results: &[TaskResult]) -> TaskSummary {
     }
 }
 
-async fn proofgate(bin: &Path, config: &Path, data: &Path, args: &[&str]) -> Result<String> {
+async fn attestmr(bin: &Path, config: &Path, data: &Path, args: &[&str]) -> Result<String> {
     let out = tokio::process::Command::new(bin)
         .arg("--config")
         .arg(config)
@@ -116,7 +116,7 @@ async fn proofgate(bin: &Path, config: &Path, data: &Path, args: &[&str]) -> Res
         .with_context(|| format!("running {}", bin.display()))?;
     if !out.status.success() {
         bail!(
-            "proofgate {}: {}",
+            "attestmr {}: {}",
             args.first().unwrap_or(&""),
             String::from_utf8_lossy(&out.stderr)
                 .trim()
@@ -164,15 +164,15 @@ fn config_for(base: &str, system: System) -> Result<String> {
     Ok(toml::to_string(&v)?)
 }
 
-/// Runs one task end to end. Only ProofGate systems (S4-S6) run tasks.
+/// Runs one task end to end. Only AttestMR systems (S4-S6) run tasks.
 pub async fn run(
     task: &Task,
     system: System,
     seed: u64,
     bin: &Path,
     bench_config: &str,
-    sandbox: &dyn pg_sandbox::Sandbox,
-    sandbox_cfg: &pg_core::config::SandboxConfig,
+    sandbox: &dyn attestmr_sandbox::Sandbox,
+    sandbox_cfg: &attestmr_core::config::SandboxConfig,
 ) -> TaskResult {
     let started = Instant::now();
     let mut r = TaskResult {
@@ -203,8 +203,8 @@ async fn run_inner(
     system: System,
     bin: &Path,
     bench_config: &str,
-    sandbox: &dyn pg_sandbox::Sandbox,
-    sandbox_cfg: &pg_core::config::SandboxConfig,
+    sandbox: &dyn attestmr_sandbox::Sandbox,
+    sandbox_cfg: &attestmr_core::config::SandboxConfig,
     r: &mut TaskResult,
 ) -> Result<()> {
     let tmp = tempfile::tempdir()?;
@@ -214,14 +214,14 @@ async fn run_inner(
     crate::corpus::git(&repo, &["init", "-q", "-b", "main"])?;
     crate::corpus::git(&repo, &["add", "-A"])?;
     crate::corpus::git(&repo, &["commit", "-q", "-m", "Initial skeleton"])?;
-    let config = tmp.path().join("proofgate.toml");
+    let config = tmp.path().join("attestmr.toml");
     std::fs::write(&config, config_for(bench_config, system)?)?;
     let brief = task.dir.join("brief.md");
     let repo_s = repo.display().to_string();
     let brief_s = brief.display().to_string();
 
     let started: serde_json::Value = serde_json::from_str(
-        &proofgate(
+        &attestmr(
             bin,
             &config,
             &data,
@@ -244,7 +244,7 @@ async fn run_inner(
         .to_owned();
     r.run = Some(run.clone());
     // The bench stands in for the human approver; open questions are accepted as they are.
-    proofgate(
+    attestmr(
         bin,
         &config,
         &data,
@@ -254,13 +254,13 @@ async fn run_inner(
             &run,
             "--accept-open-items",
             "--as",
-            "pg-bench",
+            "attestmr-bench",
         ],
     )
     .await?;
     for _ in 0..3 {
         let status: serde_json::Value = serde_json::from_str(
-            &proofgate(bin, &config, &data, &["run", "status", &run, "--json"]).await?,
+            &attestmr(bin, &config, &data, &["run", "status", &run, "--json"]).await?,
         )?;
         if matches!(
             status["status"].as_str(),
@@ -268,17 +268,17 @@ async fn run_inner(
         ) {
             break;
         }
-        let _ = proofgate(bin, &config, &data, &["run", "resume", &run]).await;
+        let _ = attestmr(bin, &config, &data, &["run", "resume", &run]).await;
     }
     let status: serde_json::Value = serde_json::from_str(
-        &proofgate(bin, &config, &data, &["run", "status", &run, "--json"]).await?,
+        &attestmr(bin, &config, &data, &["run", "status", &run, "--json"]).await?,
     )?;
     r.cost_usd = status
         .pointer("/cost/total")
         .and_then(serde_json::Value::as_f64)
         .unwrap_or(0.0);
     let spec: serde_json::Value = serde_json::from_str(
-        &proofgate(bin, &config, &data, &["spec", "show", &run, "--json"]).await?,
+        &attestmr(bin, &config, &data, &["spec", "show", &run, "--json"]).await?,
     )?;
     r.requirements = spec["requirements"]
         .as_array()
@@ -340,9 +340,9 @@ async fn run_inner(
     ]
     .map(String::from)
     .to_vec();
-    let spec = pg_sandbox::SandboxSpec::for_language(
+    let spec = attestmr_sandbox::SandboxSpec::for_language(
         sandbox_cfg,
-        pg_core::config::Language::Python,
+        attestmr_core::config::Language::Python,
         check.clone(),
         command,
     )?;

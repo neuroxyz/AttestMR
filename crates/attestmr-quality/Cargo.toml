@@ -1,0 +1,30 @@
+[package]
+name = "attestmr-quality"
+description = "Test agent and mutation testing"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[dependencies]
+async-trait.workspace = true
+attestmr-analysis.workspace = true
+attestmr-core.workspace = true
+attestmr-sandbox.workspace = true
+attestmr-spec.workspace = true
+attestmr-workers.workspace = true
+regex.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tempfile.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+
+[dev-dependencies]
+async-trait.workspace = true
+attestmr-testkit.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

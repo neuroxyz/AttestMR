@@ -33,7 +33,7 @@ export function applyDiagnostics(collection: vscode.DiagnosticCollection, root: 
       d.message,
       d.severity === "error" ? vscode.DiagnosticSeverity.Error : vscode.DiagnosticSeverity.Warning,
     );
-    diag.source = "ProofGate";
+    diag.source = "AttestMR";
     diag.code = d.code;
     const list = byFile.get(uri.toString()) ?? [];
     list.push(diag);
@@ -91,7 +91,7 @@ export async function openReport(
           }
           const backend = await makeBackend();
           const result = await vscode.window.withProgress(
-            { location: vscode.ProgressLocation.Notification, title: `ProofGate: running the proof for ${finding.id} in the sandbox…` },
+            { location: vscode.ProgressLocation.Notification, title: `AttestMR: running the proof for ${finding.id} in the sandbox…` },
             () => backend.runProof(run, finding.id),
           );
           await panel.post({ type: "proof", result });

@@ -1,4 +1,4 @@
-//! pg-bench: measures ProofGate against simpler review setups on injected
+//! attestmr-bench: measures AttestMR against simpler review setups on injected
 //! defects, clean changes and small feature tasks.
 
 mod corpus;
@@ -14,17 +14,17 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use anyhow::{bail, Context, Result};
+use attestmr_core::config::Config;
+use attestmr_core::Redactor;
+use attestmr_sandbox::{ContainerSandbox, Sandbox, UnavailableSandbox};
 use clap::{Parser, Subcommand};
-use pg_core::config::Config;
-use pg_core::Redactor;
-use pg_sandbox::{ContainerSandbox, Sandbox, UnavailableSandbox};
 
 use crate::corpus::Mr;
 use crate::systems::{MrResult, System};
 use crate::tasks::TaskResult;
 
 #[derive(Debug, Parser)]
-#[command(name = "pg-bench", about = "ProofGate benchmark")]
+#[command(name = "attestmr-bench", about = "AttestMR benchmark")]
 struct Cli {
     /// The bench/ directory (corpus.toml, tasks/, results/).
     #[arg(long, default_value = "bench")]
@@ -55,7 +55,7 @@ struct RunArgs {
     seeds: Vec<u64>,
     #[arg(long, value_enum, default_value_t = Size::Quick)]
     size: Size,
-    /// proofgate.toml-style file with providers, roles, pricing and sandbox images.
+    /// attestmr.toml-style file with providers, roles, pricing and sandbox images.
     #[arg(long, default_value = "bench/bench.toml")]
     config: PathBuf,
     /// Run only the deterministic parts: no model calls (S1-S3 are skipped).
@@ -64,9 +64,9 @@ struct RunArgs {
     /// Also run the feature tasks (S4-S6 only; needs a coding agent configured).
     #[arg(long)]
     tasks: bool,
-    /// The proofgate binary used for feature tasks.
-    #[arg(long, default_value = "target/release/proofgate")]
-    proofgate: PathBuf,
+    /// The attestmr binary used for feature tasks.
+    #[arg(long, default_value = "target/release/attestmr")]
+    attestmr: PathBuf,
 }
 
 #[derive(Debug, Subcommand)]
@@ -95,10 +95,10 @@ enum Command {
 
 fn load_mrs(cache: &Path, seed: u64, size: Size) -> Result<Vec<Mr>> {
     let path = cache.join(format!("mrs-seed{seed}.json"));
-    let all: Vec<Mr> = serde_json::from_str(
-        &std::fs::read_to_string(&path)
-            .with_context(|| format!("{} missing; run `pg-bench inject`", path.display()))?,
-    )?;
+    let all: Vec<Mr> =
+        serde_json::from_str(&std::fs::read_to_string(&path).with_context(|| {
+            format!("{} missing; run `attestmr-bench inject`", path.display())
+        })?)?;
     if size == Size::Full {
         return Ok(all);
     }
@@ -133,7 +133,7 @@ async fn run(dir: &Path, args: &RunArgs) -> Result<()> {
     let providers = if args.offline {
         None
     } else {
-        Some(pg_llm::Providers::from_config(&config, &redactor)?)
+        Some(attestmr_llm::Providers::from_config(&config, &redactor)?)
     };
     let sandbox: Arc<dyn Sandbox> =
         match ContainerSandbox::from_config(&config.sandbox, redactor.clone()).await {
@@ -196,7 +196,7 @@ async fn run(dir: &Path, args: &RunArgs) -> Result<()> {
                         t,
                         system,
                         seed,
-                        &args.proofgate,
+                        &args.attestmr,
                         &bench_config,
                         sandbox.as_ref(),
                         &config.sandbox,
@@ -271,7 +271,7 @@ fn report(dir: &Path, seeds: &[u64]) -> Result<()> {
     }
     if summaries.is_empty() {
         bail!(
-            "no raw results in {}; run `pg-bench run` first",
+            "no raw results in {}; run `attestmr-bench run` first",
             raw.display()
         );
     }

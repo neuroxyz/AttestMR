@@ -1,0 +1,40 @@
+[package]
+name = "attestmr-ingest"
+description = "Document parsing and requirement extraction"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[dependencies]
+async-trait.workspace = true
+ego-tree.workspace = true
+hex.workspace = true
+pdf-extract.workspace = true
+attestmr-analysis.workspace = true
+attestmr-core.workspace = true
+attestmr-llm.workspace = true
+attestmr-sandbox.workspace = true
+attestmr-spec.workspace = true
+pulldown-cmark.workspace = true
+regex.workspace = true
+roxmltree.workspace = true
+schemars.workspace = true
+scraper.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tempfile.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+unicode-normalization.workspace = true
+whatlang.workspace = true
+zip.workspace = true
+
+[dev-dependencies]
+attestmr-testkit.workspace = true
+
+[lints]
+workspace = true

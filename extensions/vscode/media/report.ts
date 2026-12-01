@@ -64,7 +64,7 @@ function show(): void {
       "section",
       { class: `card ${r.ready ? "ready" : "blocked"}` },
       h("h1", {}, r.ready ? "Ready for human review" : "Blocked"),
-      r.ready ? h("p", { class: "muted" }, "Nothing blocks this change. ProofGate never merges; a person decides.") : h("ul", {}, ...list<string>(r.blocking).map((b) => h("li", {}, b))),
+      r.ready ? h("p", { class: "muted" }, "Nothing blocks this change. AttestMR never merges; a person decides.") : h("ul", {}, ...list<string>(r.blocking).map((b) => h("li", {}, b))),
       h("div", { class: "actions" }, button("Refresh", () => {
         vscode().postMessage({ type: "refresh" });
       })),

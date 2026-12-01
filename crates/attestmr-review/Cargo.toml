@@ -1,0 +1,34 @@
+[package]
+name = "attestmr-review"
+description = "Blind reviewers, proof verification and debate"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[dependencies]
+async-trait.workspace = true
+ignore.workspace = true
+attestmr-analysis.workspace = true
+attestmr-core.workspace = true
+attestmr-learn.workspace = true
+attestmr-llm.workspace = true
+attestmr-quality.workspace = true
+attestmr-sandbox.workspace = true
+attestmr-security.workspace = true
+attestmr-spec.workspace = true
+attestmr-workers.workspace = true
+schemars.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tempfile.workspace = true
+tokio.workspace = true
+
+[dev-dependencies]
+async-trait.workspace = true
+attestmr-testkit.workspace = true
+tokio.workspace = true
+
+[lints]
+workspace = true

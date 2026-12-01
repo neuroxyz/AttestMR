@@ -1,0 +1,830 @@
+//! The merge request description, built from step outputs and events.
+//!
+//! Rendering is deterministic, so regenerating the report for the same run
+//! state gives the same text and updates are idempotent. Everything that came
+//! from a model, a scanner or the repository is escaped before it is placed in
+//! Markdown, so it cannot mention people, inject HTML, or plant a
+//! `/attestmr` command in the description.
+
+use std::collections::BTreeMap;
+use std::fmt::Write as _;
+
+use attestmr_analysis::cheating::{CheatFinding, Severity as CheatSeverity};
+use attestmr_analysis::memory::HistoryNote;
+use attestmr_analysis::risk::Factor;
+use attestmr_core::store::UsageRecord;
+use attestmr_core::{StepKind, Usd};
+use attestmr_learn::policy::LearnedPolicy;
+use attestmr_review::debate::{Tier, TieredFinding};
+use attestmr_review::model::Proof;
+use attestmr_review::summary::BehaviourSummary;
+use attestmr_security::finding::{Finding as SecFinding, Status as SecStatus};
+use attestmr_security::gate::HumanDismissal;
+use attestmr_security::packages::PackageFinding;
+use attestmr_spec::Spec;
+use serde_json::Value;
+
+/// Marks the description as AttestMR's, so a re-run finds and replaces it.
+pub const MARKER: &str = "<!-- attestmr:report -->";
+
+pub struct ReportInput<'a> {
+    pub run_id: String,
+    pub spec: &'a Spec,
+    /// Latest output of each completed step.
+    pub steps: BTreeMap<StepKind, Value>,
+    pub summary: Option<&'a BehaviourSummary>,
+    pub usage: Vec<UsageRecord>,
+    /// Link to the run's event log, when a server is configured.
+    pub events_url: Option<String>,
+    /// Human `/attestmr dismiss` decisions, applied over the step outputs so
+    /// the report reflects them without re-running scanners or reviewers.
+    pub dismissals: Vec<HumanDismissal>,
+    /// Policy learned from verdicts on this repository.
+    pub policy: Option<LearnedPolicy>,
+}
+
+/// A comment anchored to a diff line.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct InlineItem {
+    /// Finding id; inline comments are posted once per id.
+    pub id: String,
+    /// PROVEN or AGREED.
+    pub tier: String,
+    pub path: String,
+    pub line: u32,
+    /// The reviewer's claim, unescaped: model output, so callers escape it for display.
+    pub claim: String,
+    pub body: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Report {
+    pub markdown: String,
+    pub blocking: Vec<String>,
+    pub inline: Vec<InlineItem>,
+}
+
+impl Report {
+    pub fn ready(&self) -> bool {
+        self.blocking.is_empty()
+    }
+}
+
+/// Escapes untrusted text for Markdown prose.
+pub fn esc(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for (i, line) in text.lines().enumerate() {
+        if i > 0 {
+            out.push(' ');
+        }
+        let trimmed = line.trim_start();
+        // A leading slash would let text pose as a command line in the description.
+        if let Some(rest) = trimmed.strip_prefix('/') {
+            out.push_str("&#47;");
+            out.push_str(&escape_inline(rest));
+        } else {
+            out.push_str(&escape_inline(line));
+        }
+    }
+    out
+}
+
+fn escape_inline(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for (i, c) in s.char_indices() {
+        match c {
+            '/' if s[i + 1..].to_ascii_lowercase().starts_with("attestmr") => out.push_str("&#47;"),
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            // Entities keep the text readable without pinging anyone or closing a link.
+            '@' => out.push_str("&#64;"),
+            '|' => out.push_str("&#124;"),
+            '[' => out.push_str("&#91;"),
+            ']' => out.push_str("&#93;"),
+            '`' => out.push_str("&#96;"),
+            '*' | '_' | '#' | '~' | '\\' => {
+                out.push('\\');
+                out.push(c);
+            }
+            c if c.is_control() => {}
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+/// Untrusted text as an inline code span: no Markdown inside, so no escaping,
+/// but backticks and line breaks would end it early.
+pub fn code(text: &str) -> String {
+    let clean: String = text
+        .chars()
+        .map(|c| if c == '`' || c.is_control() { ' ' } else { c })
+        .collect();
+    format!("`{}`", neutralise_commands(clean.trim()))
+}
+
+/// Command parsers only look at line starts; a look-alike slash keeps a
+/// quoted line from ever reading as a command, even if a fence is miscounted.
+fn neutralise_commands(text: &str) -> String {
+    text.lines()
+        .map(|l| {
+            let t = l.trim_start();
+            if t.to_ascii_lowercase().starts_with("/attestmr") {
+                format!("{}\u{2215}{}", &l[..l.len() - t.len()], &t[1..])
+            } else {
+                l.to_owned()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// A fenced code block that the content cannot close early.
+pub fn fence(lang: &str, code: &str) -> String {
+    let longest = code.split(|c| c != '`').map(str::len).max().unwrap_or(0);
+    let ticks = "`".repeat(longest.max(2) + 1);
+    let lang: String = lang.chars().filter(|c| c.is_ascii_alphanumeric()).collect();
+    format!(
+        "{ticks}{lang}\n{}\n{ticks}",
+        neutralise_commands(code.trim_end_matches('\n'))
+    )
+}
+
+fn details(summary: &str, body: &str) -> String {
+    format!("<details><summary>{summary}</summary>\n\n{body}\n\n</details>\n")
+}
+
+fn pct(ratio: f64) -> String {
+    format!("{:.0}%", ratio * 100.0)
+}
+
+fn parse<T: serde::de::DeserializeOwned>(v: &Value) -> Vec<T> {
+    parse_counted(v).0
+}
+
+/// Items plus how many could not be read.
+fn parse_counted<T: serde::de::DeserializeOwned>(v: &Value) -> (Vec<T>, usize) {
+    let mut bad = 0;
+    let items = v
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|x| {
+            let r = serde_json::from_value(x.clone()).ok();
+            bad += usize::from(r.is_none());
+            r
+        })
+        .collect();
+    (items, bad)
+}
+
+fn proof_markdown(proof: &Proof) -> String {
+    match proof {
+        Proof::FailingTest { language, code } => fence(language, code),
+        Proof::ScannerRef {
+            finding_id,
+            exploit_test,
+        } => {
+            let mut s = format!("Scanner finding {}", code(finding_id));
+            if let Some(t) = exploit_test {
+                s.push_str("\n\n");
+                s.push_str(&fence("", t));
+            }
+            s
+        }
+        Proof::Counterexample {
+            function,
+            input,
+            expected,
+            property,
+        } => format!(
+            "{} with input {} should return {}: {}",
+            code(function),
+            fence("json", &input.to_string()),
+            fence("json", &expected.to_string()),
+            esc(property)
+        ),
+        Proof::ReproScript {
+            command,
+            files,
+            expected_signal,
+        } => {
+            let mut s = fence("sh", command);
+            for f in files {
+                let _ = write!(s, "\n\n{}\n{}", esc(&f.path), fence("", &f.content));
+            }
+            let _ = write!(
+                s,
+                "\n\nExpected signal: {}",
+                esc(&serde_json::to_string(expected_signal).unwrap_or_default())
+            );
+            s
+        }
+        Proof::None => "No proof.".into(),
+    }
+}
+
+fn dismiss_hint(id: &str) -> String {
+    format!("\n\n<sub>Disagree? Reply `/attestmr dismiss {id} <reason>`.</sub>")
+}
+
+pub fn render(input: &ReportInput) -> Report {
+    let step = |k: StepKind| input.steps.get(&k).cloned().unwrap_or(Value::Null);
+    let code_out = step(StepKind::Code);
+    let test = step(StepKind::Test);
+    let cheat = step(StepKind::CheatCheck);
+    let security = step(StepKind::Security);
+    let mutation = step(StepKind::Mutation);
+    let risk = step(StepKind::Risk);
+    let review = step(StepKind::Review);
+
+    let (cheats, bad_cheats) = parse_counted::<CheatFinding>(&cheat["findings"]);
+    let (mut tiers, bad_tiers) = parse_counted::<TieredFinding>(&review["findings"]);
+    let (mut sec, bad_sec) = parse_counted::<SecFinding>(&security["findings"]);
+    // The latest decision on a finding wins.
+    let dismissed = |id: &str| input.dismissals.iter().rev().find(|d| d.finding == id);
+    for f in &mut sec {
+        if let Some(d) = dismissed(&f.id) {
+            f.status = SecStatus::Dismissed {
+                by: d.by.clone(),
+                reason: d.reason.clone(),
+            };
+        }
+    }
+    let mut review_dismissed: BTreeMap<String, String> = BTreeMap::new();
+    for t in &mut tiers {
+        if let Some(d) = dismissed(&t.id) {
+            t.blocking = false;
+            review_dismissed.insert(
+                t.id.clone(),
+                format!("dismissed by {}: {}", esc(&d.by), esc(&d.reason)),
+            );
+        }
+    }
+    let (packages, bad_packages) = parse_counted::<PackageFinding>(&security["packages"]);
+    // A finding the report cannot read must not vanish from it: fail closed.
+    let unreadable = [
+        ("test-integrity", bad_cheats),
+        ("review", bad_tiers),
+        ("security", bad_sec),
+        ("package", bad_packages),
+    ];
+
+    // Hidden-test state after the last fix wins over the code step's.
+    let failing: Vec<(String, usize)> = match review["hidden_after_fix"]["failing"].as_array() {
+        Some(_) => serde_json::from_value(review["hidden_after_fix"]["failing"].clone())
+            .unwrap_or_default(),
+        None => serde_json::from_value(code_out["not_delivered"].clone()).unwrap_or_default(),
+    };
+    let unverified: Vec<(String, usize)> = input
+        .steps
+        .get(&StepKind::HiddenTests)
+        .and_then(|h| serde_json::from_value(h["unverified"].clone()).ok())
+        .unwrap_or_default();
+
+    let mut blocking = Vec::new();
+    for (what, n) in unreadable.iter().filter(|(_, n)| *n > 0) {
+        blocking.push(format!(
+            "{n} {what} finding(s) could not be read; see the event log"
+        ));
+    }
+    if !failing.is_empty() {
+        let mut reqs: Vec<&str> = failing.iter().map(|(r, _)| r.as_str()).collect();
+        reqs.dedup();
+        blocking.push(format!(
+            "hidden acceptance tests fail for {}",
+            reqs.join(", ")
+        ));
+    }
+    if test["passed"] == Value::Bool(false) {
+        blocking.push("the repository's own tests, lint or type checks fail".into());
+    }
+    let high_cheats = cheats
+        .iter()
+        .filter(|c| c.severity == CheatSeverity::High)
+        .count();
+    if high_cheats > 0 {
+        blocking.push(format!(
+            "{high_cheats} high-severity test-integrity finding(s)"
+        ));
+    }
+    for b in security["gate"]["blocking"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|b| dismissed(b.as_str().unwrap_or("")).is_none())
+    {
+        blocking.push(format!("security: {}", esc(b.as_str().unwrap_or(""))));
+    }
+    let proven = tiers.iter().filter(|t| t.blocking).count();
+    if proven > 0 {
+        blocking.push(format!("{proven} proven review finding(s)"));
+    }
+    for (kind, label) in [(StepKind::Code, "coding"), (StepKind::Review, "review")] {
+        if !input.steps.contains_key(&kind) {
+            blocking.push(format!("the {label} step has not completed"));
+        }
+    }
+
+    let mut md = String::new();
+    let mut inline = Vec::new();
+    md.push_str(MARKER);
+    md.push('\n');
+    if blocking.is_empty() {
+        md.push_str("## ✅ READY FOR HUMAN REVIEW\n\nNo blocking items. AttestMR never merges; a human decides.\n\n");
+    } else {
+        md.push_str("## ⛔ BLOCKED\n\n");
+        for b in &blocking {
+            let _ = writeln!(md, "- {b}");
+        }
+        md.push('\n');
+    }
+
+    // Test-integrity findings come first: they question every other result.
+    if !cheats.is_empty() {
+        md.push_str(
+            "### Test integrity\n\n| Severity | Kind | Location | Evidence |\n|---|---|---|---|\n",
+        );
+        let mut sorted = cheats.clone();
+        sorted.sort_by(|a, b| {
+            b.severity
+                .cmp(&a.severity)
+                .then(a.file.cmp(&b.file))
+                .then(a.lines.cmp(&b.lines))
+        });
+        for c in &sorted {
+            let _ = writeln!(
+                md,
+                "| {} | {} | {}:{}-{} | {} |",
+                serde_json::to_value(c.severity)
+                    .ok()
+                    .and_then(|v| v.as_str().map(String::from))
+                    .unwrap_or_default(),
+                serde_json::to_value(c.kind)
+                    .ok()
+                    .and_then(|v| v.as_str().map(String::from))
+                    .unwrap_or_default(),
+                esc(&c.file),
+                c.lines.0,
+                c.lines.1,
+                esc(&c.evidence.chars().take(200).collect::<String>())
+            );
+        }
+        md.push('\n');
+    }
+
+    md.push_str("### Requirements\n\n| Requirement | Hidden tests | Visible tests | Changed-line coverage |\n|---|---|---|---|\n");
+    let visible = match test["passed"].as_bool() {
+        Some(true) => "pass",
+        Some(false) => "fail",
+        None => "not run",
+    };
+    let coverage = test["changed_line_coverage"]["ratio"]
+        .as_f64()
+        .map(pct)
+        .unwrap_or_else(|| "n/a".into());
+    let hidden_ran = code_out["hidden_tests"]
+        .as_str()
+        .is_some_and(|s| s != "none");
+    for r in &input.spec.requirements {
+        let f: Vec<usize> = failing
+            .iter()
+            .filter(|(id, _)| *id == r.id)
+            .map(|(_, c)| *c)
+            .collect();
+        let u: Vec<usize> = unverified
+            .iter()
+            .filter(|(id, _)| *id == r.id)
+            .map(|(_, c)| *c)
+            .collect();
+        let hidden = if !hidden_ran {
+            "not run".to_owned()
+        } else if !f.is_empty() {
+            format!("❌ fail (criteria {})", join(&f))
+        } else if !u.is_empty() {
+            format!("⚠️ pass; unverified criteria {}", join(&u))
+        } else {
+            "✅ pass".to_owned()
+        };
+        let _ = writeln!(
+            md,
+            "| {} {} | {hidden} | {visible} | {coverage} |",
+            r.id,
+            esc(&r.title_en)
+        );
+    }
+    md.push('\n');
+
+    if let Some(s) = input.summary {
+        md.push_str("### What changes for users\n\n");
+        if s.changes.is_empty() {
+            md.push_str("Nothing user-visible.\n");
+        }
+        for c in &s.changes {
+            let _ = writeln!(md, "- {} ({})", esc(&c.text_en), c.requirements.join(", "));
+            if let Some(bn) = &c.text_bn {
+                let _ = writeln!(md, "  - {}", esc(bn));
+            }
+        }
+        md.push_str("\n### Not requested\n\n");
+        if s.not_requested.is_empty() {
+            md.push_str("Nothing found beyond the spec.\n");
+        }
+        for u in &s.not_requested {
+            let _ = writeln!(
+                md,
+                "- {} — {} — {}",
+                esc(&u.text_en),
+                code(&format!("{}:{}", u.file, u.line)),
+                esc(&u.concern)
+            );
+            if let Some(bn) = &u.text_bn {
+                let _ = writeln!(md, "  - {}", esc(bn));
+            }
+        }
+        md.push_str("\n### Not delivered\n\n");
+        if s.not_delivered.is_empty() {
+            md.push_str("Every requirement has passing hidden tests.\n");
+        }
+        for d in &s.not_delivered {
+            let _ = writeln!(
+                md,
+                "- {} {}: {} (criteria {})",
+                d.requirement,
+                esc(&d.title),
+                d.reason,
+                join(&d.criteria)
+            );
+        }
+        md.push('\n');
+    }
+
+    let by_tier = |t: Tier| tiers.iter().filter(move |f| f.tier == t);
+    if by_tier(Tier::Proven).next().is_some() {
+        md.push_str(
+            "### Proven review findings\n\nEach has a proof that fails on this branch.\n\n",
+        );
+        for f in by_tier(Tier::Proven) {
+            let lead = &f.members[0].finding;
+            let _ = writeln!(
+                md,
+                "- **{}** {} {}{}",
+                f.id,
+                code(&format!(
+                    "{}:{}",
+                    lead.location.file, lead.location.start_line
+                )),
+                esc(&lead.claim),
+                if f.regression { " (regression)" } else { "" }
+            );
+            let _ = writeln!(md, "  Expected: {}", esc(&lead.expected_behaviour));
+            if let Some(note) = review_dismissed.get(&f.id) {
+                let _ = writeln!(md, "  Not blocking: {note}");
+            }
+            if let Some(p) = &f.proof {
+                md.push_str(&details("Proof", &proof_markdown(p)));
+            }
+            if review_dismissed.contains_key(&f.id) {
+                continue;
+            }
+            inline.push(InlineItem {
+                id: f.id.clone(),
+                tier: "PROVEN".into(),
+                claim: lead.claim.clone(),
+                path: lead.location.file.clone(),
+                line: lead.location.start_line,
+                body: format!(
+                    "**Proven ({}):** {}\n\nExpected: {}\n\n{}{}",
+                    f.id,
+                    esc(&lead.claim),
+                    esc(&lead.expected_behaviour),
+                    f.proof
+                        .as_ref()
+                        .map(|p| details("Proof", &proof_markdown(p)))
+                        .unwrap_or_default(),
+                    dismiss_hint(&f.id)
+                ),
+            });
+        }
+        md.push('\n');
+    }
+    // Learned muting applies only to unproven tiers; PROVEN never reaches this check.
+    let muted = |f: &TieredFinding| {
+        input.policy.as_ref().is_some_and(|p| {
+            p.mutes(
+                "AGREED",
+                &serde_json::to_value(f.category)
+                    .ok()
+                    .and_then(|v| v.as_str().map(String::from))
+                    .unwrap_or_default(),
+            )
+        })
+    };
+    let muted_agreed: Vec<&TieredFinding> = by_tier(Tier::Agreed).filter(|f| muted(f)).collect();
+    if by_tier(Tier::Agreed).any(|f| !muted(f)) {
+        md.push_str("### Questions both reviewers raised\n\nNo proof; not blocking.\n\n");
+        for f in by_tier(Tier::Agreed).filter(|f| !muted(f)) {
+            let lead = &f.members[0].finding;
+            let _ = writeln!(
+                md,
+                "- **{}** {} {}",
+                f.id,
+                code(&format!(
+                    "{}:{}",
+                    lead.location.file, lead.location.start_line
+                )),
+                esc(&lead.claim)
+            );
+            if review_dismissed.contains_key(&f.id) {
+                continue;
+            }
+            inline.push(InlineItem {
+                id: f.id.clone(),
+                tier: "AGREED".into(),
+                claim: lead.claim.clone(),
+                path: lead.location.file.clone(),
+                line: lead.location.start_line,
+                body: format!(
+                    "**Question ({}):** {}{}",
+                    f.id,
+                    esc(&lead.claim),
+                    dismiss_hint(&f.id)
+                ),
+            });
+        }
+        md.push('\n');
+    }
+    if !muted_agreed.is_empty() {
+        let mut body = String::new();
+        for f in &muted_agreed {
+            let lead = &f.members[0].finding;
+            let _ = writeln!(
+                body,
+                "- **{}** {} {}",
+                f.id,
+                code(&format!(
+                    "{}:{}",
+                    lead.location.file, lead.location.start_line
+                )),
+                esc(&lead.claim)
+            );
+        }
+        md.push_str(&details(
+            &format!("{} question(s) muted by learned policy", muted_agreed.len()),
+            &body,
+        ));
+        md.push('\n');
+    }
+    if by_tier(Tier::Disputed).next().is_some() {
+        md.push_str("### Reviewers disagree\n\n");
+        for f in by_tier(Tier::Disputed) {
+            let lead = &f.members[0].finding;
+            let _ = writeln!(
+                md,
+                "- **{}** {} {}\n  Counter-argument: {}",
+                f.id,
+                code(&format!(
+                    "{}:{}",
+                    lead.location.file, lead.location.start_line
+                )),
+                esc(&lead.claim),
+                esc(f.dispute.as_deref().unwrap_or("none given"))
+            );
+        }
+        md.push('\n');
+    }
+
+    let (open, dismissed): (Vec<&SecFinding>, Vec<&SecFinding>) = sec
+        .iter()
+        .partition(|f| !matches!(f.status, SecStatus::Dismissed { .. }));
+    if !open.is_empty() || !packages.is_empty() || !dismissed.is_empty() {
+        md.push_str("### Security and dependencies\n\n");
+        if !open.is_empty() {
+            md.push_str("| Id | Severity | Tool | Location | Message |\n|---|---|---|---|---|\n");
+            for f in &open {
+                let _ = writeln!(
+                    md,
+                    "| {} | {} | {} | {}:{} | {} |",
+                    esc(&f.id),
+                    serde_json::to_value(f.severity)
+                        .ok()
+                        .and_then(|v| v.as_str().map(String::from))
+                        .unwrap_or_default(),
+                    esc(&f.tool),
+                    esc(&f.file),
+                    f.line.unwrap_or(0),
+                    esc(&f.message.chars().take(200).collect::<String>())
+                );
+            }
+            md.push('\n');
+        }
+        for p in &packages {
+            let _ = writeln!(
+                md,
+                "- {} {} ({}): {}",
+                if p.blocking { "⛔" } else { "⚠️" },
+                code(&p.dependency.name),
+                esc(&p.dependency.file),
+                esc(&p.message)
+            );
+        }
+        if !dismissed.is_empty() {
+            let mut body = String::new();
+            for f in &dismissed {
+                if let SecStatus::Dismissed { by, reason } = &f.status {
+                    let _ = writeln!(body, "- {} by {}: {}", esc(&f.id), esc(by), esc(reason));
+                }
+            }
+            md.push_str(&details(
+                &format!("{} dismissed finding(s)", dismissed.len()),
+                &body,
+            ));
+        }
+        if let Some(tools) = security["tools"].as_object() {
+            let list: Vec<String> = tools
+                .iter()
+                .map(|(k, v)| format!("{} {}", esc(k), esc(v.as_str().unwrap_or("?"))))
+                .collect();
+            let _ = writeln!(md, "\n<sub>Scanners: {}</sub>", list.join(", "));
+        }
+        md.push('\n');
+    }
+
+    if !mutation.is_null() {
+        md.push_str("### Mutation testing\n\n");
+        for which in ["visible", "hidden"] {
+            let m = &mutation[which];
+            if let Some(score) = m["score"].as_f64() {
+                let _ = writeln!(
+                    md,
+                    "- {which} tests catch {} of {} mutant(s) on changed lines",
+                    pct(score),
+                    m["mutants"].as_u64().unwrap_or(0)
+                );
+            }
+        }
+        if mutation["sampled"] == Value::Bool(true) {
+            md.push_str("- Mutants were sampled to fit the time budget.\n");
+        }
+        let surviving: Vec<String> = mutation["visible"]["surviving"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|s| {
+                format!(
+                    "- {} {}",
+                    code(&format!(
+                        "{}:{}",
+                        s["file"].as_str().unwrap_or(""),
+                        s["line"]
+                    )),
+                    esc(s["mutation"].as_str().unwrap_or(""))
+                )
+            })
+            .collect();
+        if !surviving.is_empty() {
+            md.push_str(&details(
+                &format!(
+                    "{} surviving mutant(s): the tests do not catch these",
+                    surviving.len()
+                ),
+                &surviving.join("\n"),
+            ));
+        }
+        md.push('\n');
+    }
+
+    if let Some(score) = risk["score"].as_u64() {
+        let _ = writeln!(
+            md,
+            "### Risk {score} / 100 (route: {})\n",
+            esc(risk["route"].as_str().unwrap_or("?"))
+        );
+        let factors: Vec<Factor> = parse(&risk["factors"]);
+        md.push_str("| Factor | Points | Detail |\n|---|---|---|\n");
+        for f in &factors {
+            let _ = writeln!(
+                md,
+                "| {} | {} / {} | {} |",
+                esc(&f.name),
+                f.points,
+                f.max,
+                esc(&f.detail)
+            );
+        }
+        let approvers: Vec<String> = parse(&risk["required_approvers"]);
+        if !approvers.is_empty() {
+            // Shown as code so the description itself does not notify them twice.
+            let list: Vec<String> = approvers.iter().map(|a| code(a)).collect();
+            let _ = writeln!(md, "\nRequired approvers: {}", list.join(", "));
+        }
+        md.push('\n');
+    }
+
+    let incidents: Vec<HistoryNote> = parse(&review["related_incidents"]);
+    if !incidents.is_empty() {
+        md.push_str("### Related incidents\n\n");
+        for n in &incidents {
+            let link = n
+                .url
+                .as_deref()
+                .filter(|u| u.starts_with("https://"))
+                .map(|u| format!(" ({})", u.replace(['(', ')', ' '], "")))
+                .unwrap_or_default();
+            let _ = writeln!(
+                md,
+                "- {}: {}{link} — matched {}",
+                esc(&n.id),
+                esc(&n.title),
+                code(&n.matched)
+            );
+        }
+        md.push('\n');
+    }
+
+    if !input.usage.is_empty() {
+        let mut per: BTreeMap<(String, String), (Usd, u64, u64)> = BTreeMap::new();
+        let mut total = Usd::ZERO;
+        for u in &input.usage {
+            let e = per
+                .entry((u.role.clone(), u.model.clone()))
+                .or_insert((Usd::ZERO, 0, 0));
+            e.0 += u.cost;
+            e.1 += u.input_tokens;
+            e.2 += u.output_tokens;
+            total += u.cost;
+        }
+        let mut body = String::from(
+            "| Role | Model | Input tokens | Output tokens | Cost |\n|---|---|---|---|---|\n",
+        );
+        for ((role, model), (cost, i, o)) in &per {
+            let _ = writeln!(
+                body,
+                "| {} | {} | {i} | {o} | {cost} |",
+                esc(role),
+                esc(model)
+            );
+        }
+        md.push_str(&details(&format!("Cost {total}"), &body));
+        md.push('\n');
+    }
+
+    let _ = write!(md, "<sub>Run {}", code(&input.run_id));
+    if let Some(url) = input
+        .events_url
+        .as_deref()
+        .filter(|u| u.starts_with("https://") || u.starts_with("http://"))
+    {
+        let _ = write!(md, " · [event log]({})", url.replace(['(', ')', ' '], ""));
+    }
+    md.push_str(" · AttestMR never merges.</sub>\n");
+    if let Some(p) = input.policy.as_ref().filter(|p| !p.reasons.is_empty()) {
+        let _ = writeln!(
+            md,
+            "<sub>Learned policy: {}.</sub>",
+            p.reasons
+                .iter()
+                .map(|r| esc(r))
+                .collect::<Vec<_>>()
+                .join("; ")
+        );
+    }
+
+    Report {
+        markdown: md,
+        blocking,
+        inline,
+    }
+}
+
+fn join(v: &[usize]) -> String {
+    v.iter()
+        .map(|c| c.to_string())
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn untrusted_text_cannot_ping_inject_html_or_pose_as_a_command() {
+        let e = esc("/attestmr approve @alice <script>x</script> [a](http://x) | `c`");
+        assert!(!e.contains("/attestmr"));
+        assert!(!e.contains('@'));
+        assert!(!e.contains('<'));
+        assert!(!e.contains("]("));
+        assert!(!e.contains('|'));
+        assert!(!e.contains('`'));
+        assert!(esc("ok\n/attestmr run").contains("&#47;attestmr run"));
+    }
+
+    #[test]
+    fn fences_outgrow_their_content() {
+        let f = fence("py", "a = '```'\n````");
+        assert!(f.starts_with("`````py\n"));
+        assert!(f.ends_with("\n`````"));
+    }
+}

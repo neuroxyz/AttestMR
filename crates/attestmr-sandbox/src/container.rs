@@ -1,0 +1,328 @@
+//! Docker/Podman-backed sandbox.
+
+use std::io::Write as _;
+use std::path::PathBuf;
+use std::process::Stdio;
+use std::time::{Duration, Instant};
+
+use async_trait::async_trait;
+use attestmr_core::config::SandboxConfig;
+use attestmr_core::Redactor;
+use tokio::process::Command;
+
+use crate::capture::capture;
+use crate::error::SandboxError;
+use crate::runtime::{self, RuntimeInfo};
+use crate::spec::{Mount, Network, Output, SandboxSpec};
+use crate::Sandbox;
+
+const PROXY_PORT: u16 = 3128;
+
+/// How to start the egress proxy container for registry-access steps.
+#[derive(Debug, Clone)]
+pub struct ProxySetup {
+    pub image: String,
+    /// Command that starts the proxy; `--listen` and `--allow` are appended.
+    pub command: Vec<String>,
+    pub mounts: Vec<Mount>,
+}
+
+impl ProxySetup {
+    pub fn from_image(image: String) -> Self {
+        Self {
+            image,
+            command: vec!["attestmr".into(), "sandbox-proxy".into()],
+            mounts: Vec::new(),
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct ContainerSandbox {
+    runtime: RuntimeInfo,
+    proxy: Option<ProxySetup>,
+    redactor: Option<Redactor>,
+}
+
+impl ContainerSandbox {
+    pub async fn from_config(
+        config: &SandboxConfig,
+        redactor: Redactor,
+    ) -> Result<Self, SandboxError> {
+        let runtime = runtime::detect(config.runtime).await?;
+        Ok(Self {
+            runtime,
+            proxy: config
+                .egress_proxy_image
+                .clone()
+                .map(ProxySetup::from_image),
+            redactor: Some(redactor),
+        })
+    }
+
+    pub fn new(runtime: RuntimeInfo) -> Self {
+        Self {
+            runtime,
+            proxy: None,
+            redactor: None,
+        }
+    }
+
+    pub fn with_proxy(mut self, proxy: ProxySetup) -> Self {
+        self.proxy = Some(proxy);
+        self
+    }
+
+    pub fn with_redactor(mut self, redactor: Redactor) -> Self {
+        self.redactor = Some(redactor);
+        self
+    }
+
+    pub fn runtime(&self) -> &RuntimeInfo {
+        &self.runtime
+    }
+
+    fn cli(&self) -> Command {
+        let mut c = Command::new(&self.runtime.binary);
+        c.stdin(Stdio::null());
+        c
+    }
+
+    async fn cli_ok(&self, args: &[&str]) -> Result<String, SandboxError> {
+        let out = self.cli().args(args).output().await?;
+        if !out.status.success() {
+            return Err(SandboxError::Spawn {
+                what: format!(
+                    "{} {}",
+                    self.runtime.binary.display(),
+                    args.first().unwrap_or(&"")
+                ),
+                message: String::from_utf8_lossy(&out.stderr)
+                    .trim()
+                    .chars()
+                    .take(500)
+                    .collect(),
+            });
+        }
+        Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+    }
+
+    /// Internal network plus proxy container; returns the proxy URL.
+    async fn start_egress(
+        &self,
+        id: &str,
+        hosts: &[String],
+        cleanup: &mut Cleanup,
+    ) -> Result<String, SandboxError> {
+        let proxy = self.proxy.as_ref().ok_or(SandboxError::NoProxyImage)?;
+        let network = format!("pg-net-{id}");
+        let proxy_name = format!("pg-proxy-{id}");
+        self.cli_ok(&["network", "create", "--internal", &network])
+            .await?;
+        cleanup.networks.push(network.clone());
+
+        let mut args: Vec<String> = [
+            "run",
+            "-d",
+            "--rm",
+            "--name",
+            &proxy_name,
+            "--network",
+            "bridge",
+            "--read-only",
+            "--cap-drop",
+            "ALL",
+            "--security-opt",
+            "no-new-privileges",
+            "--user",
+            "65534:65534",
+            "--memory",
+            "128m",
+            "--pids-limit",
+            "128",
+        ]
+        .map(String::from)
+        .to_vec();
+        for m in &proxy.mounts {
+            args.push("--mount".into());
+            let mut s = format!(
+                "type=bind,source={},target={}",
+                m.host.display(),
+                m.container
+            );
+            if m.read_only {
+                s.push_str(",readonly");
+            }
+            args.push(s);
+        }
+        args.push(proxy.image.clone());
+        args.extend(proxy.command.iter().cloned());
+        args.extend([
+            "--listen".into(),
+            format!("0.0.0.0:{PROXY_PORT}"),
+            "--allow".into(),
+            hosts.join(","),
+        ]);
+        let refs: Vec<&str> = args.iter().map(String::as_str).collect();
+        self.cli_ok(&refs).await?;
+        cleanup.containers.push(proxy_name.clone());
+        self.cli_ok(&["network", "connect", &network, &proxy_name])
+            .await?;
+
+        // Wait for the listening line rather than racing the proxy's startup.
+        let deadline = Instant::now() + Duration::from_secs(15);
+        loop {
+            let logs = self.cli().args(["logs", &proxy_name]).output().await?;
+            if String::from_utf8_lossy(&logs.stdout).contains("listening") {
+                break;
+            }
+            if Instant::now() > deadline {
+                return Err(SandboxError::Spawn {
+                    what: "egress proxy".into(),
+                    message: String::from_utf8_lossy(&logs.stderr)
+                        .chars()
+                        .take(500)
+                        .collect(),
+                });
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        Ok(format!("http://{proxy_name}:{PROXY_PORT}"))
+    }
+}
+
+/// Removes containers and networks even if the run future is dropped mid-way,
+/// e.g. when the pipeline is cancelled or the process is shutting down.
+struct Cleanup {
+    binary: PathBuf,
+    containers: Vec<String>,
+    networks: Vec<String>,
+}
+
+impl Drop for Cleanup {
+    fn drop(&mut self) {
+        for c in &self.containers {
+            let _ = std::process::Command::new(&self.binary)
+                .args(["rm", "-f", c])
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status();
+        }
+        for n in &self.networks {
+            let _ = std::process::Command::new(&self.binary)
+                .args(["network", "rm", n])
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status();
+        }
+    }
+}
+
+#[async_trait]
+impl Sandbox for ContainerSandbox {
+    async fn run(&self, spec: &SandboxSpec) -> Result<Output, SandboxError> {
+        spec.validate()?;
+        let id = uuid::Uuid::new_v4().simple().to_string();
+        let name = format!("pg-sbx-{id}");
+        let mut cleanup = Cleanup {
+            binary: self.runtime.binary.clone(),
+            containers: Vec::new(),
+            networks: Vec::new(),
+        };
+
+        let mut env = spec.env.clone();
+        env.entry("HOME".into()).or_insert_with(|| "/tmp".into());
+        let network = match &spec.network {
+            Network::Off => "none".to_owned(),
+            Network::Registries(hosts) => {
+                let url = self.start_egress(&id, hosts, &mut cleanup).await?;
+                for var in ["HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy"] {
+                    env.insert(var.into(), url.clone());
+                }
+                format!("pg-net-{id}")
+            }
+        };
+
+        let mut env_file = tempfile::Builder::new().prefix("pg-env-").tempfile()?;
+        for (k, v) in &env {
+            writeln!(env_file, "{k}={v}")?;
+        }
+        env_file.flush()?;
+
+        let user = runtime::container_user(&spec.workdir)?;
+        let args = runtime::run_args(&self.runtime, spec, &name, &user, env_file.path(), &network);
+        cleanup.containers.push(name.clone());
+
+        let started = Instant::now();
+        let mut child = self
+            .cli()
+            .args(&args)
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .kill_on_drop(true)
+            .spawn()
+            .map_err(|e| SandboxError::Spawn {
+                what: self.runtime.binary.display().to_string(),
+                message: e.to_string(),
+            })?;
+        let stdout = child.stdout.take().ok_or_else(|| SandboxError::Spawn {
+            what: "stdout".into(),
+            message: "not captured".into(),
+        })?;
+        let stderr = child.stderr.take().ok_or_else(|| SandboxError::Spawn {
+            what: "stderr".into(),
+            message: "not captured".into(),
+        })?;
+        let out_task = tokio::spawn(capture(stdout, spec.output_limit));
+        let err_task = tokio::spawn(capture(stderr, spec.output_limit));
+
+        let (status, timed_out) =
+            match tokio::time::timeout(spec.limits.timeout, child.wait()).await {
+                Ok(status) => (Some(status?), false),
+                Err(_) => {
+                    // Killing the CLI would leave the container running; kill the container.
+                    let _ = self.cli().args(["kill", &name]).output().await;
+                    let status = tokio::time::timeout(Duration::from_secs(30), child.wait())
+                        .await
+                        .ok()
+                        .transpose()?;
+                    (status, true)
+                }
+            };
+        let duration = started.elapsed();
+        let join =
+            |r: Result<std::io::Result<crate::capture::Captured>, tokio::task::JoinError>| {
+                r.map_err(|e| SandboxError::Io(std::io::Error::other(e)))?
+                    .map_err(SandboxError::Io)
+            };
+        let out = join(out_task.await)?;
+        let err = join(err_task.await)?;
+        let exit_code = if timed_out {
+            None
+        } else {
+            status.and_then(|s| s.code())
+        };
+
+        // 125 is the runtime's own failure (bad image, bad flag), not the command's.
+        if exit_code == Some(125) {
+            return Err(SandboxError::Spawn {
+                what: format!("container {}", spec.image),
+                message: err.text.trim().chars().take(1000).collect(),
+            });
+        }
+
+        let redact = |s: String| match &self.redactor {
+            Some(r) => r.redact_str(&s),
+            None => s,
+        };
+        Ok(Output {
+            exit_code,
+            stdout: redact(out.text),
+            stderr: redact(err.text),
+            stdout_truncated: out.truncated,
+            stderr_truncated: err.truncated,
+            duration,
+            timed_out,
+        })
+    }
+}

@@ -1,4 +1,4 @@
-// Two ways to reach ProofGate: the CLI on this machine, or a team server.
+// Two ways to reach AttestMR: the CLI on this machine, or a team server.
 // The extension holds no pipeline logic; it only calls one of these.
 
 import * as parse from "./parse";
@@ -55,7 +55,7 @@ export class CliBackend implements Backend {
     const r = await this.exec(this.cli, ["--config", this.config, ...args], this.cwd);
     if (r.code !== 0) {
       const msg = r.stderr.trim().split("\n").slice(-3).join("\n") || `exit code ${r.code}`;
-      throw new BackendError(`proofgate ${args[0] ?? ""}: ${msg}`);
+      throw new BackendError(`attestmr ${args[0] ?? ""}: ${msg}`);
     }
     return r.stdout;
   }
@@ -79,7 +79,7 @@ export class CliBackend implements Backend {
   }
 
   async approve(id: string): Promise<string> {
-    // The approver is the git user, recorded by the CLI as for `proofgate spec approve`.
+    // The approver is the git user, recorded by the CLI as for `attestmr spec approve`.
     return (await this.call(["spec", "approve", check(id, RUN_ID, "run id")])).trim();
   }
 
@@ -122,7 +122,7 @@ export class ServerBackend implements Backend {
 
   private async get(path: string): Promise<unknown> {
     if (this.token === undefined || this.token === "") {
-      throw new BackendError("no server token; run “ProofGate: Set server token”");
+      throw new BackendError("no server token; run “AttestMR: Set server token”");
     }
     const url = `${this.base.replace(/\/+$/, "")}${path}`;
     const r = await this.fetchFn(url, { headers: { authorization: `Bearer ${this.token}`, accept: "application/json" } });
@@ -161,7 +161,7 @@ export class ServerBackend implements Backend {
 
   private viaCli(what: string): Backend {
     if (this.local === undefined) {
-      throw new BackendError(`${what} needs the proofgate CLI here, or a /proofgate comment on the merge request`);
+      throw new BackendError(`${what} needs the attestmr CLI here, or a /attestmr comment on the merge request`);
     }
     return this.local;
   }

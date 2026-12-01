@@ -1,6 +1,6 @@
 [package]
-name = "pg-bench"
-description = "Benchmark for ProofGate against simpler review setups"
+name = "attestmr-bench"
+description = "Benchmark for AttestMR against simpler review setups"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -9,20 +9,20 @@ authors.workspace = true
 publish = false
 
 [[bin]]
-name = "pg-bench"
+name = "attestmr-bench"
 path = "src/main.rs"
 
 [dependencies]
 anyhow.workspace = true
 async-trait.workspace = true
 clap.workspace = true
-pg-analysis.workspace = true
-pg-core.workspace = true
-pg-llm.workspace = true
-pg-review.workspace = true
-pg-sandbox.workspace = true
-pg-security.workspace = true
-pg-spec.workspace = true
+attestmr-analysis.workspace = true
+attestmr-core.workspace = true
+attestmr-llm.workspace = true
+attestmr-review.workspace = true
+attestmr-sandbox.workspace = true
+attestmr-security.workspace = true
+attestmr-spec.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tempfile.workspace = true
@@ -33,7 +33,7 @@ tracing.workspace = true
 tracing-subscriber.workspace = true
 
 [dev-dependencies]
-pg-testkit.workspace = true
+attestmr-testkit.workspace = true
 
 [lints]
 workspace = true

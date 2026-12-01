@@ -31,24 +31,24 @@ describe("CliBackend", () => {
         }),
       },
     });
-    const b = new CliBackend(exec, "/bin/proofgate", "/repo", "/repo/proofgate.toml");
+    const b = new CliBackend(exec, "/bin/attestmr", "/repo", "/repo/attestmr.toml");
     expect(await b.listRuns()).toEqual([{ id: RUN, status: "waiting_for_human", createdAt: "2026-12-01" }]);
     const r = await b.report(RUN);
     expect(r.findings.map((f) => f.id)).toEqual(["RF-1"]);
     expect(r.blocking).toEqual(["1 proven review finding(s)"]);
-    expect(calls[0]).toEqual(["/bin/proofgate", "--config", "/repo/proofgate.toml", "run", "list", "--json"]);
+    expect(calls[0]).toEqual(["/bin/attestmr", "--config", "/repo/attestmr.toml", "run", "list", "--json"]);
   });
 
   it("passes answers as one argument after --, never through a shell", async () => {
     const { exec, calls } = fakeExec({ "spec answer": { stdout: "REQ-004 updated\n" } });
-    const b = new CliBackend(exec, "proofgate", "/repo", "c.toml");
+    const b = new CliBackend(exec, "attestmr", "/repo", "c.toml");
     await b.answer(RUN, "REQ-004", "Q2", "; rm -rf / $(whoami) --as eve");
     expect(calls[0]?.slice(-2)).toEqual(["--", "; rm -rf / $(whoami) --as eve"]);
   });
 
   it("rejects ids that could smuggle options", async () => {
     const { exec, calls } = fakeExec({});
-    const b = new CliBackend(exec, "proofgate", "/repo", "c.toml");
+    const b = new CliBackend(exec, "attestmr", "/repo", "c.toml");
     await expect(b.report("--config=/etc/x")).rejects.toBeInstanceOf(BackendError);
     await expect(b.runProof(RUN, "../x y")).rejects.toBeInstanceOf(BackendError);
     await expect(b.answer(RUN, "REQ-1;", "Q1", "x")).rejects.toBeInstanceOf(BackendError);
@@ -57,13 +57,13 @@ describe("CliBackend", () => {
 
   it("surfaces CLI failures with the end of stderr", async () => {
     const { exec } = fakeExec({ "spec approve": { code: 1, stderr: "Error: refused: spec has open questions" } });
-    const b = new CliBackend(exec, "proofgate", "/repo", "c.toml");
+    const b = new CliBackend(exec, "attestmr", "/repo", "c.toml");
     await expect(b.approve(RUN)).rejects.toThrow("refused: spec has open questions");
   });
 
   it("parses the ingest result", async () => {
     const { exec, calls } = fakeExec({ ingest: { stdout: JSON.stringify({ run: RUN, status: "waiting_for_human" }) } });
-    const b = new CliBackend(exec, "proofgate", "/repo", "c.toml");
+    const b = new CliBackend(exec, "attestmr", "/repo", "c.toml");
     expect(await b.ingest(["/docs/a.md", "-weird.md"], "bn")).toBe(RUN);
     expect(calls[0]).toContain("--");
     expect(calls[0]?.slice(-2)).toEqual(["/docs/a.md", "-weird.md"]);
@@ -86,6 +86,6 @@ describe("ServerBackend", () => {
     const fetchFn = () => Promise.resolve({ ok: false, status: 401, text: () => Promise.resolve('{"status":"bad API token"}') });
     await expect(new ServerBackend("https://pg", undefined, fetchFn, undefined).listRuns()).rejects.toThrow("no server token");
     await expect(new ServerBackend("https://pg", "x", fetchFn, undefined).listRuns()).rejects.toThrow("HTTP 401: bad API token");
-    await expect(new ServerBackend("https://pg", "x", fetchFn, undefined).approve(RUN)).rejects.toThrow("needs the proofgate CLI");
+    await expect(new ServerBackend("https://pg", "x", fetchFn, undefined).approve(RUN)).rejects.toThrow("needs the attestmr CLI");
   });
 });

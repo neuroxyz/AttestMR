@@ -1,0 +1,19 @@
+[package]
+name = "attestmr-testkit"
+description = "Fakes for LLM providers, forges and the sandbox, plus fixture repositories"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+publish = false
+
+[dependencies]
+async-trait.workspace = true
+attestmr-core.workspace = true
+attestmr-forge.workspace = true
+attestmr-llm.workspace = true
+attestmr-sandbox.workspace = true
+
+[lints]
+workspace = true

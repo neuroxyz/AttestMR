@@ -1,4 +1,4 @@
-// Shapes of what the proofgate CLI (`--json`) and server API return.
+// Shapes of what the attestmr CLI (`--json`) and server API return.
 
 export interface RunSummary {
   id: string;

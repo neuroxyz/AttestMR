@@ -1,7 +1,7 @@
 # Known limitations
 
 This file records what the benchmark does not measure, and every miss seen
-in a run. Misses are recorded, not tuned away: changes to ProofGate made
+in a run. Misses are recorded, not tuned away: changes to AttestMR made
 after looking at results are listed here with the run that prompted them.
 
 ## Design limits
@@ -21,7 +21,7 @@ after looking at results are listed here with the run that prompted them.
   - A vague comment that happens to sit nearby counts as a hit.
 - **The spec handed to reviewers is generic** ("keep documented behaviour")
   except for the missing-authorization defect.
-  - ProofGate's spec-mismatch checks matter more on real specs, so they are
+  - AttestMR's spec-mismatch checks matter more on real specs, so they are
     under-tested here.
 - **Security defects arrive as new code** appended to a module, not as
   edits to existing call paths.
@@ -33,7 +33,7 @@ after looking at results are listed here with the run that prompted them.
 - **Scanners need an egress proxy image.**
   - Semgrep, gitleaks and OSV-Scanner run in the sandbox.
   - Network steps need `[sandbox] egress_proxy_image`, an image with the
-    proofgate binary.
+    attestmr binary.
   - Without it the scanners are skipped, and the report lists the skip.
   - Committed secrets, SQL injection and path traversal then rely on
     reviewers alone.

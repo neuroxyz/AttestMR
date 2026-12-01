@@ -120,7 +120,7 @@
         "low": 0.1,
         "value": 0.43333333333333335
       },
-      "label": "S4 ProofGate full",
+      "label": "S4 AttestMR full",
       "models": [],
       "mrs": 189,
       "offline": true,
@@ -256,7 +256,7 @@
         "low": 0.0,
         "value": 0.03333333333333333
       },
-      "label": "S6 ProofGate without cheating detector",
+      "label": "S6 AttestMR without cheating detector",
       "models": [],
       "mrs": 189,
       "offline": true,

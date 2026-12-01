@@ -6,10 +6,10 @@ Seeds: 1, 2, 3. Values are means with 95% bootstrap intervals over merge request
 
 | System | MRs | Catch rate | Comments/MR | False positives per clean MR | Precision | Proof validity | Cheating detected | Cost/MR (USD) | Time/MR (s) |
 |---|---|---|---|---|---|---|---|---|---|
-| S4 ProofGate full (offline) | 189 | 26% (20–33) | 0.3 (0.2–0.4) | 0.43 (0.10–1.00) | 74% (54–92) | — | 55% (42–67) | — | 0 (0–0) |
-| S6 ProofGate without cheating detector (offline) | 189 | 6% (3–9) | 0.1 (0.0–0.1) | 0.03 (0.00–0.10) | 90% (67–100) | — | 0% (0–0) | — | 0 (0–0) |
-- S4 ProofGate full: did not run scanners on some MRs (see raw results).
-- S6 ProofGate without cheating detector: did not run scanners on some MRs (see raw results).
+| S4 AttestMR full (offline) | 189 | 26% (20–33) | 0.3 (0.2–0.4) | 0.43 (0.10–1.00) | 74% (54–92) | — | 55% (42–67) | — | 0 (0–0) |
+| S6 AttestMR without cheating detector (offline) | 189 | 6% (3–9) | 0.1 (0.0–0.1) | 0.03 (0.00–0.10) | 90% (67–100) | — | 0% (0–0) | — | 0 (0–0) |
+- S4 AttestMR full: did not run scanners on some MRs (see raw results).
+- S6 AttestMR without cheating detector: did not run scanners on some MRs (see raw results).
 
 ## Catch rate by defect type
 

@@ -46,7 +46,7 @@ export class RunsProvider implements vscode.TreeDataProvider<Node> {
         item.tooltip = n.run.id;
         item.iconPath = icon(n.run.status);
         item.contextValue = "run";
-        item.command = { command: "proofgate.openSpec", title: "Open spec", arguments: [n.run.id] };
+        item.command = { command: "attestmr.openSpec", title: "Open spec", arguments: [n.run.id] };
         return item;
       }
       case "step": {
@@ -90,7 +90,7 @@ export function poll(view: vscode.TreeView<unknown>, provider: RunsProvider): vs
       timer = undefined;
     }
     if (view.visible) {
-      const secs = Math.max(2, vscode.workspace.getConfiguration("proofgate").get<number>("pollSeconds", 10));
+      const secs = Math.max(2, vscode.workspace.getConfiguration("attestmr").get<number>("pollSeconds", 10));
       timer = setInterval(() => {
         provider.refresh();
       }, secs * 1000);
@@ -100,7 +100,7 @@ export function poll(view: vscode.TreeView<unknown>, provider: RunsProvider): vs
   const subs = [
     view.onDidChangeVisibility(restart),
     vscode.workspace.onDidChangeConfiguration((e) => {
-      if (e.affectsConfiguration("proofgate")) {
+      if (e.affectsConfiguration("attestmr")) {
         provider.refresh();
         restart();
       }

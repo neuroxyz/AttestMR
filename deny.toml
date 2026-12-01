@@ -6,14 +6,14 @@ all-features = true
 [advisories]
 version = 2
 yanked = "deny"
-# Each ignore states why the advisory cannot affect ProofGate. Both arrive via the
+# Each ignore states why the advisory cannot affect AttestMR. Both arrive via the
 # age crate (hidden-test sealing); remove them once age moves to fixed releases.
 ignore = [
   # curve25519-dalek AVX-512 backend bug: needs nightly or explicit opt-in; we build
   # on stable, and x25519's x-only multiplication is unaffected per the advisory.
   { id = "RUSTSEC-2026-0620", reason = "AVX-512 backend not used on stable; x25519 unaffected" },
   # crypto-bigint timing leaks in P-256 arithmetic, reached via age's P-256 recipient
-  # support. ProofGate seals only with X25519 identities, so no secret touches P-256.
+  # support. AttestMR seals only with X25519 identities, so no secret touches P-256.
   { id = "RUSTSEC-2026-0387", reason = "P-256 path in age unused; only X25519 identities" },
 ]
 
@@ -36,7 +36,7 @@ allow = [
 ]
 confidence-threshold = 0.9
 
-# MPL-2.0 is file-level copyleft: using these crates unmodified leaves ProofGate's
+# MPL-2.0 is file-level copyleft: using these crates unmodified leaves AttestMR's
 # own licensing untouched. They come in through the HTML parser (scraper). Listed
 # per crate so a new MPL dependency still needs a deliberate decision.
 exceptions = [

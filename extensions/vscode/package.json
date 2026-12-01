@@ -1,9 +1,9 @@
 {
-  "name": "proofgate",
-  "displayName": "ProofGate",
-  "description": "Specs, runs, reports and proven review findings from ProofGate, in your editor.",
+  "name": "attestmr",
+  "displayName": "AttestMR",
+  "description": "Specs, runs, reports and proven review findings from AttestMR, in your editor.",
   "version": "0.1.0",
-  "publisher": "proofgate",
+  "publisher": "attestmr",
   "license": "MIT OR Apache-2.0",
   "engines": {
     "vscode": "^1.100.0"
@@ -22,70 +22,70 @@
   "contributes": {
     "commands": [
       {
-        "command": "proofgate.newRun",
+        "command": "attestmr.newRun",
         "title": "New run from documents",
-        "category": "ProofGate",
+        "category": "AttestMR",
         "icon": "$(add)"
       },
       {
-        "command": "proofgate.refreshRuns",
+        "command": "attestmr.refreshRuns",
         "title": "Refresh runs",
-        "category": "ProofGate",
+        "category": "AttestMR",
         "icon": "$(refresh)"
       },
       {
-        "command": "proofgate.openSpec",
+        "command": "attestmr.openSpec",
         "title": "Open spec",
-        "category": "ProofGate",
+        "category": "AttestMR",
         "icon": "$(checklist)"
       },
       {
-        "command": "proofgate.openReport",
+        "command": "attestmr.openReport",
         "title": "Open report",
-        "category": "ProofGate",
+        "category": "AttestMR",
         "icon": "$(output)"
       },
       {
-        "command": "proofgate.showFindings",
+        "command": "attestmr.showFindings",
         "title": "Show findings as problems",
-        "category": "ProofGate"
+        "category": "AttestMR"
       },
       {
-        "command": "proofgate.clearFindings",
+        "command": "attestmr.clearFindings",
         "title": "Clear findings",
-        "category": "ProofGate"
+        "category": "AttestMR"
       },
       {
-        "command": "proofgate.setToken",
+        "command": "attestmr.setToken",
         "title": "Set server token",
-        "category": "ProofGate"
+        "category": "AttestMR"
       },
       {
-        "command": "proofgate.clearToken",
+        "command": "attestmr.clearToken",
         "title": "Clear server token",
-        "category": "ProofGate"
+        "category": "AttestMR"
       }
     ],
     "configuration": {
-      "title": "ProofGate",
+      "title": "AttestMR",
       "properties": {
-        "proofgate.cliPath": {
+        "attestmr.cliPath": {
           "type": "string",
-          "default": "proofgate",
-          "markdownDescription": "Path to the `proofgate` binary, used in local mode and for actions the server does not offer.",
+          "default": "attestmr",
+          "markdownDescription": "Path to the `attestmr` binary, used in local mode and for actions the server does not offer.",
           "scope": "machine-overridable"
         },
-        "proofgate.configPath": {
+        "attestmr.configPath": {
           "type": "string",
-          "default": "proofgate.toml",
-          "description": "Path to proofgate.toml, relative to the workspace folder."
+          "default": "attestmr.toml",
+          "description": "Path to attestmr.toml, relative to the workspace folder."
         },
-        "proofgate.serverUrl": {
+        "attestmr.serverUrl": {
           "type": "string",
           "default": "",
-          "markdownDescription": "URL of a `proofgate serve` instance (team mode). Leave empty to use the CLI. The token is stored with **ProofGate: Set server token**, never in settings."
+          "markdownDescription": "URL of a `attestmr serve` instance (team mode). Leave empty to use the CLI. The token is stored with **AttestMR: Set server token**, never in settings."
         },
-        "proofgate.pollSeconds": {
+        "attestmr.pollSeconds": {
           "type": "number",
           "default": 10,
           "minimum": 2,
@@ -96,67 +96,67 @@
     "viewsContainers": {
       "activitybar": [
         {
-          "id": "proofgate",
-          "title": "ProofGate",
+          "id": "attestmr",
+          "title": "AttestMR",
           "icon": "media/icon.svg"
         }
       ]
     },
     "views": {
-      "proofgate": [
+      "attestmr": [
         {
-          "id": "proofgate.runs",
+          "id": "attestmr.runs",
           "name": "Runs"
         }
       ]
     },
     "viewsWelcome": [
       {
-        "view": "proofgate.runs",
-        "contents": "No ProofGate runs yet.\n[New run from documents](command:proofgate.newRun)"
+        "view": "attestmr.runs",
+        "contents": "No AttestMR runs yet.\n[New run from documents](command:attestmr.newRun)"
       }
     ],
     "menus": {
       "view/title": [
         {
-          "command": "proofgate.newRun",
-          "when": "view == proofgate.runs",
+          "command": "attestmr.newRun",
+          "when": "view == attestmr.runs",
           "group": "navigation"
         },
         {
-          "command": "proofgate.refreshRuns",
-          "when": "view == proofgate.runs",
+          "command": "attestmr.refreshRuns",
+          "when": "view == attestmr.runs",
           "group": "navigation"
         }
       ],
       "view/item/context": [
         {
-          "command": "proofgate.openSpec",
-          "when": "view == proofgate.runs && viewItem == run",
+          "command": "attestmr.openSpec",
+          "when": "view == attestmr.runs && viewItem == run",
           "group": "inline"
         },
         {
-          "command": "proofgate.openReport",
-          "when": "view == proofgate.runs && viewItem == run",
+          "command": "attestmr.openReport",
+          "when": "view == attestmr.runs && viewItem == run",
           "group": "inline"
         },
         {
-          "command": "proofgate.showFindings",
-          "when": "view == proofgate.runs && viewItem == run",
+          "command": "attestmr.showFindings",
+          "when": "view == attestmr.runs && viewItem == run",
           "group": "findings"
         }
       ],
       "commandPalette": [
         {
-          "command": "proofgate.openSpec",
+          "command": "attestmr.openSpec",
           "when": "false"
         },
         {
-          "command": "proofgate.openReport",
+          "command": "attestmr.openReport",
           "when": "false"
         },
         {
-          "command": "proofgate.showFindings",
+          "command": "attestmr.showFindings",
           "when": "false"
         }
       ]

@@ -1,0 +1,229 @@
+//! The `hidden_tests` pipeline step: author, validate and seal before coding.
+
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use async_trait::async_trait;
+use attestmr_core::config::{Config, ProviderConfig};
+use attestmr_core::{Redactor, Role, StepContext, StepError, StepHandler, StepKind, StepOutcome};
+use attestmr_llm::{MeteredProvider, Providers};
+use attestmr_sandbox::Sandbox;
+
+use super::author::{author_suite, AuthorContext};
+use super::conventions;
+use super::model::HiddenSuite;
+use super::seal::{read_manifest, seal};
+use crate::spec::SpecDir;
+
+pub struct HiddenServices {
+    pub config: Config,
+    pub data_dir: PathBuf,
+    pub providers: Providers,
+    pub sandbox: Arc<dyn Sandbox>,
+    /// The seal key is registered here so it can never reach logs or events.
+    pub redactor: Redactor,
+    /// Command-line override of `policy.hidden_tests.allow_same_model`.
+    pub allow_same_model: bool,
+}
+
+fn same_model(a: &ProviderConfig, b: &ProviderConfig) -> bool {
+    a.kind == b.kind && a.model == b.model && a.base_url == b.base_url
+}
+
+/// The test author must not be the coder's model: a model shares its own
+/// blind spots, so its tests would miss the same mistakes its code makes.
+pub fn check_model_independence(config: &Config, allow_same: bool) -> Result<(), String> {
+    let author = config
+        .provider_for(Role::TestAuthor)
+        .ok_or("no provider has the test_author role")?;
+    // The coding agent's model counts too: it is the code the tests examine.
+    if let Some(agent) = config
+        .workers
+        .default
+        .as_ref()
+        .and_then(|n| config.workers.agents.get(n))
+    {
+        if agent.model.as_deref() == Some(author.1.model.as_str()) && !allow_same {
+            return Err(format!(
+                "test_author ({}: {}) is the same model as the coding agent; configure a different model, \
+                 or pass --allow-same-model / set policy.hidden_tests.allow_same_model",
+                author.0, author.1.model
+            ));
+        }
+    }
+    if let Some(coder) = config.provider_for(Role::Coder) {
+        if same_model(coder.1, author.1) && !allow_same {
+            return Err(format!(
+                "test_author ({}: {}) is the same model as coder; configure a different provider or model, \
+                 or pass --allow-same-model / set policy.hidden_tests.allow_same_model",
+                author.0, author.1.model
+            ));
+        }
+    }
+    Ok(())
+}
+
+pub struct HiddenTestsStep(pub Arc<HiddenServices>);
+
+fn failed(e: impl std::fmt::Display) -> StepError {
+    StepError::Failed(e.to_string())
+}
+
+#[async_trait]
+impl StepHandler for HiddenTestsStep {
+    async fn run(&self, ctx: &StepContext) -> Result<StepOutcome, StepError> {
+        let s = &self.0;
+        if !s.config.policy.hidden_tests.enabled {
+            return Ok(StepOutcome::Skipped {
+                reason: "hidden tests are disabled in [policy.hidden_tests]".into(),
+            });
+        }
+        let run_id = ctx.run.id.to_string();
+        let (spec, _) = SpecDir::new(&s.data_dir, &run_id)
+            .read_frozen()
+            .map_err(failed)?;
+        let spec_hash = spec.hash();
+
+        // Sealed already for this exact spec: a resume after a crash.
+        if let Some(m) = read_manifest(&s.data_dir, &run_id).map_err(failed)? {
+            if m.spec_hash == spec_hash {
+                return Ok(StepOutcome::Completed(
+                    serde_json::json!({ "tests": m.tests.len(), "unverified": m.unverified, "resumed": true }),
+                ));
+            }
+        }
+
+        let policy = &s.config.policy.hidden_tests;
+        check_model_independence(&s.config, policy.allow_same_model || s.allow_same_model)
+            .map_err(StepError::Failed)?;
+        // Checked before spending money on authoring.
+        let secret = std::env::var(&policy.seal_key_env)
+            .ok()
+            .filter(|k| !k.trim().is_empty())
+            .ok_or_else(|| {
+                StepError::Failed(format!(
+                    "{} is not set; create a key with `attestmr seal keygen`",
+                    policy.seal_key_env
+                ))
+            })?;
+        s.redactor.register(secret.clone());
+
+        let repo = PathBuf::from(&ctx.run.repo);
+        let languages = s.config.project.languages.clone();
+        let Some(conv) =
+            tokio::task::spawn_blocking(move || conventions::detect(&repo, &languages))
+                .await
+                .map_err(failed)?
+        else {
+            return Ok(StepOutcome::Skipped {
+                reason: "no supported test language (Python or TypeScript) found".into(),
+            });
+        };
+
+        let author = s.providers.for_role(Role::TestAuthor)?;
+        let metered = MeteredProvider::new(
+            author.as_ref(),
+            s.providers.pricing(author.model()),
+            ctx.ledger.clone(),
+            StepKind::HiddenTests,
+        );
+        let authored = author_suite(
+            &spec,
+            &AuthorContext {
+                provider: &metered,
+                sandbox: s.sandbox.as_ref(),
+                sandbox_config: &s.config.sandbox,
+                conventions: &conv,
+            },
+        )
+        .await
+        .map_err(failed)?;
+
+        let suite = HiddenSuite {
+            run_id: run_id.clone(),
+            spec_hash,
+            language: conv.language,
+            author_model: author.model().to_owned(),
+            tests: authored.tests,
+            unverified: authored.unverified,
+            dropped: authored.dropped,
+        };
+        let manifest = seal(&s.data_dir, &suite, &secret).map_err(failed)?;
+        let payload = serde_json::to_value(&manifest).map_err(failed)?;
+        ctx.store
+            .append_event(
+                ctx.run.id,
+                Some(StepKind::HiddenTests),
+                "hidden_tests.sealed",
+                &payload,
+            )
+            .await?;
+
+        // Step output is read by reports; keep failure detail to one short line
+        // so no test code or traceback ends up there.
+        let dropped: Vec<_> = suite
+            .dropped
+            .iter()
+            .map(|d| serde_json::json!({ "requirement": d.requirement, "criterion": d.criterion, "reason": d.reason.lines().next().unwrap_or("").chars().take(120).collect::<String>() }))
+            .collect();
+        Ok(StepOutcome::Completed(serde_json::json!({
+            "tests": suite.tests.len(),
+            "unverified": suite.unverified,
+            "dropped": dropped,
+            "language": suite.language,
+        })))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn config(coder_model: &str, author_model: &str) -> Config {
+        Config::from_toml(&format!(
+            r#"
+            [providers.a]
+            kind = "anthropic"
+            model = "{coder_model}"
+            roles = ["coder"]
+            [providers.b]
+            kind = "anthropic"
+            model = "{author_model}"
+            roles = ["test_author"]
+            "#
+        ))
+        .unwrap()
+    }
+
+    #[test]
+    fn same_model_is_refused_unless_allowed() {
+        assert!(check_model_independence(&config("m1", "m2"), false).is_ok());
+        let err = check_model_independence(&config("m1", "m1"), false).unwrap_err();
+        assert!(err.contains("same model"), "{err}");
+        assert!(check_model_independence(&config("m1", "m1"), true).is_ok());
+    }
+
+    #[test]
+    fn the_coding_agent_model_counts_too() {
+        let mut c = config("m1", "m2");
+        c.workers.agents.insert(
+            "claude".into(),
+            attestmr_core::config::AgentConfig {
+                kind: attestmr_core::config::AgentKind::ClaudeCode,
+                image: "i".into(),
+                model: Some("m2".into()),
+                api_key_env: None,
+                endpoints: vec![],
+                timeout_secs: 60,
+                max_turns: None,
+                max_budget_usd: None,
+                command: vec![],
+                codex_sandbox: None,
+            },
+        );
+        c.workers.default = Some("claude".into());
+        assert!(check_model_independence(&c, false)
+            .unwrap_err()
+            .contains("coding agent"));
+    }
+}

@@ -234,6 +234,345 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1505bd5d3d116872e7271a6d4e16d81d0c8570876c8de68093a09ac269d8aac0"
 
 [[package]]
+name = "attestmr-analysis"
+version = "0.1.0"
+dependencies = [
+ "globset",
+ "ignore",
+ "regex",
+ "serde",
+ "serde_json",
+ "tantivy",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tree-sitter",
+ "tree-sitter-python",
+ "tree-sitter-rust",
+ "tree-sitter-typescript",
+]
+
+[[package]]
+name = "attestmr-bench"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "attestmr-analysis",
+ "attestmr-core",
+ "attestmr-llm",
+ "attestmr-review",
+ "attestmr-sandbox",
+ "attestmr-security",
+ "attestmr-spec",
+ "attestmr-testkit",
+ "clap",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "time",
+ "tokio",
+ "toml 1.2.3+spec-1.1.0",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
+name = "attestmr-cli"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "attestmr-analysis",
+ "attestmr-core",
+ "attestmr-forge",
+ "attestmr-ingest",
+ "attestmr-learn",
+ "attestmr-llm",
+ "attestmr-quality",
+ "attestmr-review",
+ "attestmr-sandbox",
+ "attestmr-security",
+ "attestmr-server",
+ "attestmr-spec",
+ "attestmr-workers",
+ "axum",
+ "clap",
+ "serde_json",
+ "tempfile",
+ "time",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+ "wiremock",
+]
+
+[[package]]
+name = "attestmr-core"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "regex",
+ "schemars",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "tempfile",
+ "thiserror 2.0.21",
+ "time",
+ "tokio",
+ "toml 1.2.3+spec-1.1.0",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
+name = "attestmr-forge"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "attestmr-analysis",
+ "attestmr-core",
+ "attestmr-learn",
+ "attestmr-llm",
+ "attestmr-review",
+ "attestmr-security",
+ "attestmr-spec",
+ "attestmr-testkit",
+ "base64 0.22.1",
+ "jsonwebtoken",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "wiremock",
+]
+
+[[package]]
+name = "attestmr-ingest"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "attestmr-analysis",
+ "attestmr-core",
+ "attestmr-llm",
+ "attestmr-sandbox",
+ "attestmr-spec",
+ "attestmr-testkit",
+ "ego-tree",
+ "hex",
+ "pdf-extract",
+ "pulldown-cmark",
+ "regex",
+ "roxmltree",
+ "schemars",
+ "scraper",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+ "unicode-normalization",
+ "whatlang",
+ "zip",
+]
+
+[[package]]
+name = "attestmr-learn"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "attestmr-analysis",
+ "attestmr-core",
+ "attestmr-security",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+ "time",
+ "tokio",
+]
+
+[[package]]
+name = "attestmr-llm"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "attestmr-core",
+ "attestmr-testkit",
+ "hex",
+ "jsonschema",
+ "reqwest",
+ "schemars",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+ "uuid",
+ "wiremock",
+]
+
+[[package]]
+name = "attestmr-quality"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "attestmr-analysis",
+ "attestmr-core",
+ "attestmr-sandbox",
+ "attestmr-spec",
+ "attestmr-testkit",
+ "attestmr-workers",
+ "regex",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+]
+
+[[package]]
+name = "attestmr-review"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "attestmr-analysis",
+ "attestmr-core",
+ "attestmr-learn",
+ "attestmr-llm",
+ "attestmr-quality",
+ "attestmr-sandbox",
+ "attestmr-security",
+ "attestmr-spec",
+ "attestmr-testkit",
+ "attestmr-workers",
+ "ignore",
+ "schemars",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
+name = "attestmr-sandbox"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "attestmr-core",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
+name = "attestmr-security"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "attestmr-core",
+ "attestmr-llm",
+ "attestmr-sandbox",
+ "attestmr-testkit",
+ "globset",
+ "hex",
+ "regex",
+ "reqwest",
+ "schemars",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "tempfile",
+ "thiserror 2.0.21",
+ "time",
+ "tokio",
+ "toml 1.2.3+spec-1.1.0",
+ "wiremock",
+]
+
+[[package]]
+name = "attestmr-server"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "attestmr-core",
+ "attestmr-spec",
+ "axum",
+ "hex",
+ "hmac 0.13.0",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "subtle",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tower",
+ "tracing",
+]
+
+[[package]]
+name = "attestmr-spec"
+version = "0.1.0"
+dependencies = [
+ "age",
+ "async-trait",
+ "attestmr-core",
+ "attestmr-llm",
+ "attestmr-sandbox",
+ "attestmr-testkit",
+ "hex",
+ "jsonschema",
+ "regex",
+ "roxmltree",
+ "schemars",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "attestmr-testkit"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "attestmr-core",
+ "attestmr-forge",
+ "attestmr-llm",
+ "attestmr-sandbox",
+]
+
+[[package]]
+name = "attestmr-workers"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "attestmr-core",
+ "attestmr-sandbox",
+ "attestmr-spec",
+ "attestmr-testkit",
+ "globset",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "autocfg"
 version = "1.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2801,345 +3140,6 @@ name = "percent-encoding"
 version = "2.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9b4f627cb1b25917193a259e49bdad08f671f8d9708acfd5fe0a8c1455d87220"
-
-[[package]]
-name = "pg-analysis"
-version = "0.1.0"
-dependencies = [
- "globset",
- "ignore",
- "regex",
- "serde",
- "serde_json",
- "tantivy",
- "tempfile",
- "thiserror 2.0.21",
- "tree-sitter",
- "tree-sitter-python",
- "tree-sitter-rust",
- "tree-sitter-typescript",
-]
-
-[[package]]
-name = "pg-bench"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "async-trait",
- "clap",
- "pg-analysis",
- "pg-core",
- "pg-llm",
- "pg-review",
- "pg-sandbox",
- "pg-security",
- "pg-spec",
- "pg-testkit",
- "serde",
- "serde_json",
- "tempfile",
- "time",
- "tokio",
- "toml 1.2.3+spec-1.1.0",
- "tracing",
- "tracing-subscriber",
-]
-
-[[package]]
-name = "pg-cli"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "async-trait",
- "axum",
- "clap",
- "pg-analysis",
- "pg-core",
- "pg-forge",
- "pg-ingest",
- "pg-learn",
- "pg-llm",
- "pg-quality",
- "pg-review",
- "pg-sandbox",
- "pg-security",
- "pg-server",
- "pg-spec",
- "pg-workers",
- "serde_json",
- "tempfile",
- "time",
- "tokio",
- "tracing",
- "tracing-subscriber",
- "wiremock",
-]
-
-[[package]]
-name = "pg-core"
-version = "0.1.0"
-dependencies = [
- "async-trait",
- "regex",
- "schemars",
- "serde",
- "serde_json",
- "sqlx",
- "tempfile",
- "thiserror 2.0.21",
- "time",
- "tokio",
- "toml 1.2.3+spec-1.1.0",
- "tracing",
- "uuid",
-]
-
-[[package]]
-name = "pg-forge"
-version = "0.1.0"
-dependencies = [
- "async-trait",
- "base64 0.22.1",
- "jsonwebtoken",
- "pg-analysis",
- "pg-core",
- "pg-learn",
- "pg-llm",
- "pg-review",
- "pg-security",
- "pg-spec",
- "pg-testkit",
- "reqwest",
- "serde",
- "serde_json",
- "tempfile",
- "thiserror 2.0.21",
- "tokio",
- "wiremock",
-]
-
-[[package]]
-name = "pg-ingest"
-version = "0.1.0"
-dependencies = [
- "async-trait",
- "ego-tree",
- "hex",
- "pdf-extract",
- "pg-analysis",
- "pg-core",
- "pg-llm",
- "pg-sandbox",
- "pg-spec",
- "pg-testkit",
- "pulldown-cmark",
- "regex",
- "roxmltree",
- "schemars",
- "scraper",
- "serde",
- "serde_json",
- "sha2 0.11.3",
- "tempfile",
- "thiserror 2.0.21",
- "tokio",
- "tracing",
- "unicode-normalization",
- "whatlang",
- "zip",
-]
-
-[[package]]
-name = "pg-learn"
-version = "0.1.0"
-dependencies = [
- "async-trait",
- "pg-analysis",
- "pg-core",
- "pg-security",
- "serde",
- "serde_json",
- "tempfile",
- "thiserror 2.0.21",
- "time",
- "tokio",
-]
-
-[[package]]
-name = "pg-llm"
-version = "0.1.0"
-dependencies = [
- "async-trait",
- "hex",
- "jsonschema",
- "pg-core",
- "pg-testkit",
- "reqwest",
- "schemars",
- "serde",
- "serde_json",
- "sha2 0.11.3",
- "tempfile",
- "thiserror 2.0.21",
- "tokio",
- "tracing",
- "uuid",
- "wiremock",
-]
-
-[[package]]
-name = "pg-quality"
-version = "0.1.0"
-dependencies = [
- "async-trait",
- "pg-analysis",
- "pg-core",
- "pg-sandbox",
- "pg-spec",
- "pg-testkit",
- "pg-workers",
- "regex",
- "serde",
- "serde_json",
- "tempfile",
- "thiserror 2.0.21",
- "tokio",
-]
-
-[[package]]
-name = "pg-review"
-version = "0.1.0"
-dependencies = [
- "async-trait",
- "ignore",
- "pg-analysis",
- "pg-core",
- "pg-learn",
- "pg-llm",
- "pg-quality",
- "pg-sandbox",
- "pg-security",
- "pg-spec",
- "pg-testkit",
- "pg-workers",
- "schemars",
- "serde",
- "serde_json",
- "tempfile",
- "tokio",
-]
-
-[[package]]
-name = "pg-sandbox"
-version = "0.1.0"
-dependencies = [
- "async-trait",
- "pg-core",
- "tempfile",
- "thiserror 2.0.21",
- "tokio",
- "tracing",
- "uuid",
-]
-
-[[package]]
-name = "pg-security"
-version = "0.1.0"
-dependencies = [
- "async-trait",
- "globset",
- "hex",
- "pg-core",
- "pg-llm",
- "pg-sandbox",
- "pg-testkit",
- "regex",
- "reqwest",
- "schemars",
- "serde",
- "serde_json",
- "sha2 0.11.3",
- "tempfile",
- "thiserror 2.0.21",
- "time",
- "tokio",
- "toml 1.2.3+spec-1.1.0",
- "wiremock",
-]
-
-[[package]]
-name = "pg-server"
-version = "0.1.0"
-dependencies = [
- "async-trait",
- "axum",
- "hex",
- "hmac 0.13.0",
- "pg-core",
- "pg-spec",
- "serde",
- "serde_json",
- "sha2 0.11.3",
- "subtle",
- "tempfile",
- "thiserror 2.0.21",
- "tokio",
- "tower",
- "tracing",
-]
-
-[[package]]
-name = "pg-spec"
-version = "0.1.0"
-dependencies = [
- "age",
- "async-trait",
- "hex",
- "jsonschema",
- "pg-core",
- "pg-llm",
- "pg-sandbox",
- "pg-testkit",
- "regex",
- "roxmltree",
- "schemars",
- "serde",
- "serde_json",
- "sha2 0.11.3",
- "tempfile",
- "thiserror 2.0.21",
- "tokio",
- "tracing",
-]
-
-[[package]]
-name = "pg-testkit"
-version = "0.1.0"
-dependencies = [
- "async-trait",
- "pg-core",
- "pg-forge",
- "pg-llm",
- "pg-sandbox",
-]
-
-[[package]]
-name = "pg-workers"
-version = "0.1.0"
-dependencies = [
- "async-trait",
- "globset",
- "pg-core",
- "pg-sandbox",
- "pg-spec",
- "pg-testkit",
- "serde",
- "serde_json",
- "tempfile",
- "thiserror 2.0.21",
- "tokio",
- "tracing",
-]
 
 [[package]]
 name = "phf"

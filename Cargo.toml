@@ -7,24 +7,24 @@ version = "0.1.0"
 edition = "2021"
 rust-version = "1.94"
 license = "MIT OR Apache-2.0"
-authors = ["ProofGate contributors"]
+authors = ["AttestMR contributors"]
 
 [workspace.dependencies]
 # Workspace crates. The version is required for publishing.
-pg-analysis = { path = "crates/pg-analysis", version = "0.1.0" }
-pg-core = { path = "crates/pg-core", version = "0.1.0" }
-pg-ingest = { path = "crates/pg-ingest", version = "0.1.0" }
-pg-learn = { path = "crates/pg-learn", version = "0.1.0" }
-pg-llm = { path = "crates/pg-llm", version = "0.1.0" }
-pg-quality = { path = "crates/pg-quality", version = "0.1.0" }
-pg-review = { path = "crates/pg-review", version = "0.1.0" }
-pg-sandbox = { path = "crates/pg-sandbox", version = "0.1.0" }
-pg-server = { path = "crates/pg-server", version = "0.1.0" }
-pg-security = { path = "crates/pg-security", version = "0.1.0" }
-pg-spec = { path = "crates/pg-spec", version = "0.1.0" }
-pg-forge = { path = "crates/pg-forge", version = "0.1.0" }
-pg-testkit = { path = "crates/pg-testkit" }
-pg-workers = { path = "crates/pg-workers", version = "0.1.0" }
+attestmr-analysis = { path = "crates/attestmr-analysis", version = "0.1.0" }
+attestmr-core = { path = "crates/attestmr-core", version = "0.1.0" }
+attestmr-ingest = { path = "crates/attestmr-ingest", version = "0.1.0" }
+attestmr-learn = { path = "crates/attestmr-learn", version = "0.1.0" }
+attestmr-llm = { path = "crates/attestmr-llm", version = "0.1.0" }
+attestmr-quality = { path = "crates/attestmr-quality", version = "0.1.0" }
+attestmr-review = { path = "crates/attestmr-review", version = "0.1.0" }
+attestmr-sandbox = { path = "crates/attestmr-sandbox", version = "0.1.0" }
+attestmr-server = { path = "crates/attestmr-server", version = "0.1.0" }
+attestmr-security = { path = "crates/attestmr-security", version = "0.1.0" }
+attestmr-spec = { path = "crates/attestmr-spec", version = "0.1.0" }
+attestmr-forge = { path = "crates/attestmr-forge", version = "0.1.0" }
+attestmr-testkit = { path = "crates/attestmr-testkit" }
+attestmr-workers = { path = "crates/attestmr-workers", version = "0.1.0" }
 
 # Third-party crates.
 age = { version = "0.12", default-features = false }

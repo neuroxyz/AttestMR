@@ -94,7 +94,7 @@ function show(spec: Spec, mode: string): void {
         "section",
         { class: "card warn" },
         h("h2", {}, "Flagged content"),
-        h("p", { class: "muted" }, "These passages look like instructions aimed at an automated agent. ProofGate treats them as data and did not act on them."),
+        h("p", { class: "muted" }, "These passages look like instructions aimed at an automated agent. AttestMR treats them as data and did not act on them."),
         h("ul", {}, ...flags.map((f) => h("li", {}, f))),
       ),
     contradictions.length > 0 && h("section", { class: "card warn" }, h("h2", {}, "Contradictions"), h("ul", {}, ...contradictions.map((c) => h("li", {}, c)))),

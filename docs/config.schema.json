@@ -296,7 +296,7 @@
         },
         "bot_username": {
           "default": null,
-          "description": "ProofGate's own forge account; its comments are never treated as commands.",
+          "description": "AttestMR's own forge account; its comments are never treated as commands.",
           "type": [
             "string",
             "null"
@@ -323,7 +323,7 @@
         },
         "run_url": {
           "default": null,
-          "description": "Link to a run's event log in reports, with `{run}` for the run id\n(e.g. `https://proofgate.example.com/runs/{run}`).",
+          "description": "Link to a run's event log in reports, with `{run}` for the run id\n(e.g. `https://attestmr.example.com/runs/{run}`).",
           "type": [
             "string",
             "null"
@@ -413,7 +413,7 @@
           "type": "boolean"
         },
         "seal_key_env": {
-          "default": "PROOFGATE_SEAL_KEY",
+          "default": "ATTESTMR_SEAL_KEY",
           "description": "Environment variable holding the age identity that seals hidden tests.",
           "type": "string"
         }
@@ -452,7 +452,7 @@
     },
     "LearnPolicy": {
       "additionalProperties": false,
-      "description": "What ProofGate may change on its own from reviewer verdicts. Every change\nis logged as an event and shown in the report.",
+      "description": "What AttestMR may change on its own from reviewer verdicts. Every change\nis logged as an event and shown in the report.",
       "properties": {
         "convention_min_dismissals": {
           "default": 3,
@@ -669,7 +669,7 @@
             "enabled": true,
             "max_retries": 2,
             "publish_after_approval": false,
-            "seal_key_env": "PROOFGATE_SEAL_KEY"
+            "seal_key_env": "ATTESTMR_SEAL_KEY"
           }
         },
         "learn": {
@@ -1289,7 +1289,7 @@
         },
         "database_url": {
           "default": null,
-          "description": "`sqlite://...` or `postgres://...`. Defaults to SQLite in the data directory.\nCan also be set with PROOFGATE_DATABASE_URL, which keeps credentials out of the file.",
+          "description": "`sqlite://...` or `postgres://...`. Defaults to SQLite in the data directory.\nCan also be set with ATTESTMR_DATABASE_URL, which keeps credentials out of the file.",
           "type": [
             "string",
             "null"
@@ -1320,7 +1320,7 @@
     },
     "WorkersConfig": {
       "additionalProperties": false,
-      "description": "Coding agents ProofGate drives. ProofGate has no coding agent of its own.",
+      "description": "Coding agents AttestMR drives. AttestMR has no coding agent of its own.",
       "properties": {
         "agents": {
           "additionalProperties": {
@@ -1330,11 +1330,11 @@
           "type": "object"
         },
         "bot_email": {
-          "default": "proofgate@localhost",
+          "default": "attestmr@localhost",
           "type": "string"
         },
         "bot_name": {
-          "default": "ProofGate",
+          "default": "AttestMR",
           "description": "Identity for commits made on the work branch.",
           "type": "string"
         },
@@ -1422,7 +1422,7 @@
           "enabled": true,
           "max_retries": 2,
           "publish_after_approval": false,
-          "seal_key_env": "PROOFGATE_SEAL_KEY"
+          "seal_key_env": "ATTESTMR_SEAL_KEY"
         },
         "learn": {
           "convention_min_dismissals": 3,
@@ -1594,8 +1594,8 @@
       "$ref": "#/$defs/WorkersConfig",
       "default": {
         "agents": {},
-        "bot_email": "proofgate@localhost",
-        "bot_name": "ProofGate",
+        "bot_email": "attestmr@localhost",
+        "bot_name": "AttestMR",
         "default": null,
         "keep_worktrees": false,
         "max_binary_kb": 256

@@ -1,6 +1,6 @@
-# ProofGate
+# AttestMR
 
-ProofGate turns business documents into reviewed merge requests on GitHub and GitLab. It extracts requirements from the documents, writes hidden acceptance tests the coding agent never sees, drives existing coding agent CLIs as sandboxed workers, detects test cheating, runs mutation testing and security scanners, and runs blind reviews in which every review comment must carry executable proof. Humans approve the spec and humans merge; ProofGate never does. The core is written in Rust, with a thin VS Code extension in TypeScript.
+AttestMR turns business documents into reviewed merge requests on GitHub and GitLab. It extracts requirements from the documents, writes hidden acceptance tests the coding agent never sees, drives existing coding agent CLIs as sandboxed workers, detects test cheating, runs mutation testing and security scanners, and runs blind reviews in which every review comment must carry executable proof. Humans approve the spec and humans merge; AttestMR never does. The core is written in Rust, with a thin VS Code extension in TypeScript.
 
 **Status: work in progress.** Nothing here is usable yet.
 

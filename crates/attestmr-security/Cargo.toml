@@ -1,0 +1,35 @@
+[package]
+name = "attestmr-security"
+description = "Security scanners and package checks"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[dependencies]
+async-trait.workspace = true
+globset.workspace = true
+hex.workspace = true
+attestmr-core.workspace = true
+attestmr-llm.workspace = true
+attestmr-sandbox.workspace = true
+regex.workspace = true
+reqwest.workspace = true
+schemars.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tempfile.workspace = true
+thiserror.workspace = true
+time.workspace = true
+tokio.workspace = true
+toml.workspace = true
+
+[dev-dependencies]
+async-trait.workspace = true
+attestmr-testkit.workspace = true
+wiremock.workspace = true
+
+[lints]
+workspace = true

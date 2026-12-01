@@ -1,6 +1,6 @@
-name: ProofGate
-description: Turn business documents into reviewed pull requests with hidden acceptance tests and proof-backed reviews. ProofGate never merges.
-author: ProofGate contributors
+name: AttestMR
+description: Turn business documents into reviewed pull requests with hidden acceptance tests and proof-backed reviews. AttestMR never merges.
+author: AttestMR contributors
 branding:
   icon: shield
   color: green
@@ -13,8 +13,8 @@ inputs:
     description: Comma-separated business documents used to start a run when the pull request has none.
     default: ""
   config:
-    description: Path to proofgate.toml.
-    default: proofgate.toml
+    description: Path to attestmr.toml.
+    default: attestmr.toml
   lang:
     description: Language of the documents (auto, en or bn).
     default: auto
@@ -24,14 +24,14 @@ runs:
   steps:
     # Run state (spec, sealed hidden tests, event log) lives outside the
     # checkout and is carried between jobs of the same pull request.
-    - name: Restore ProofGate state
+    - name: Restore AttestMR state
       uses: actions/cache/restore@v4
       with:
-        path: ${{ runner.temp }}/proofgate-data
-        key: proofgate-${{ github.event.issue.number || github.event.pull_request.number }}-${{ github.run_id }}
-        restore-keys: proofgate-${{ github.event.issue.number || github.event.pull_request.number }}-
+        path: ${{ runner.temp }}/attestmr-data
+        key: attestmr-${{ github.event.issue.number || github.event.pull_request.number }}-${{ github.run_id }}
+        restore-keys: attestmr-${{ github.event.issue.number || github.event.pull_request.number }}-
 
-    - name: Download ProofGate
+    - name: Download AttestMR
       shell: bash
       # Inputs go through the environment, never into the script text.
       env:
@@ -44,30 +44,30 @@ runs:
           Linux-ARM64) target=aarch64-unknown-linux-gnu ;;
           macOS-X64) target=x86_64-apple-darwin ;;
           macOS-ARM64) target=aarch64-apple-darwin ;;
-          *) echo "::error::ProofGate has no release for $RUNNER_OS $RUNNER_ARCH"; exit 1 ;;
+          *) echo "::error::AttestMR has no release for $RUNNER_OS $RUNNER_ARCH"; exit 1 ;;
         esac
         if [ "$PG_VERSION" = latest ]; then
           base="https://github.com/$PG_REPO/releases/latest/download"
         else
           base="https://github.com/$PG_REPO/releases/download/v${PG_VERSION#v}"
         fi
-        dir="$RUNNER_TEMP/proofgate-bin"
+        dir="$RUNNER_TEMP/attestmr-bin"
         mkdir -p "$dir"
         cd "$dir"
-        curl -fsSLO "$base/proofgate-$target.tar.gz"
-        curl -fsSLO "$base/proofgate-$target.tar.gz.sha256"
+        curl -fsSLO "$base/attestmr-$target.tar.gz"
+        curl -fsSLO "$base/attestmr-$target.tar.gz.sha256"
         if command -v sha256sum >/dev/null; then
-          sha256sum -c "proofgate-$target.tar.gz.sha256"
+          sha256sum -c "attestmr-$target.tar.gz.sha256"
         else
-          shasum -a 256 -c "proofgate-$target.tar.gz.sha256"
+          shasum -a 256 -c "attestmr-$target.tar.gz.sha256"
         fi
-        tar xzf "proofgate-$target.tar.gz"
+        tar xzf "attestmr-$target.tar.gz"
         echo "$dir" >> "$GITHUB_PATH"
 
-    - name: Run ProofGate
+    - name: Run AttestMR
       shell: bash
       env:
-        PROOFGATE_DATA_DIR: ${{ runner.temp }}/proofgate-data
+        ATTESTMR_DATA_DIR: ${{ runner.temp }}/attestmr-data
         PG_CONFIG: ${{ inputs.config }}
         PG_DOCUMENTS: ${{ inputs.documents }}
         PG_LANG: ${{ inputs.lang }}
@@ -77,11 +77,11 @@ runs:
         if [ -n "$PG_DOCUMENTS" ]; then
           args+=(--documents "$PG_DOCUMENTS")
         fi
-        proofgate "${args[@]}"
+        attestmr "${args[@]}"
 
-    - name: Save ProofGate state
+    - name: Save AttestMR state
       if: always()
       uses: actions/cache/save@v4
       with:
-        path: ${{ runner.temp }}/proofgate-data
-        key: proofgate-${{ github.event.issue.number || github.event.pull_request.number }}-${{ github.run_id }}
+        path: ${{ runner.temp }}/attestmr-data
+        key: attestmr-${{ github.event.issue.number || github.event.pull_request.number }}-${{ github.run_id }}

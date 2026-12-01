@@ -1,0 +1,155 @@
+# AttestMR configuration. Full reference: docs/config.schema.json
+# Every section is optional; unknown keys are rejected so typos fail loudly.
+
+[project]
+# Languages in this repository: python, typescript, javascript, rust.
+languages = ["python"]
+# Commands run inside the sandbox from the repository root.
+test_commands = ["pytest -q"]
+build_commands = []
+lint_commands = []
+# Run with network access to [sandbox] registries only.
+install_commands = ["pip install --target /work/.pg-deps -r requirements.txt"]
+# For contracts with CLI commands or HTTP endpoints:
+# cli_command = "python -m orders.cli"
+# serve_command = "python -m orders.app"
+# serve_port = 8000
+# Language for specs and summaries: "en" or "bn" (Bangla specs are bilingual).
+team_language = "en"
+
+# LLM providers. API keys are read from the named environment variables and
+# never stored here. Each role belongs to at most one provider. Hidden-test
+# authoring and the two blind reviewers should use different models from the coder.
+
+[providers.primary]
+kind = "anthropic"
+model = "claude-opus-5-5"
+roles = ["coder", "triage", "summary", "reviewer_a"]
+api_key_env = "ANTHROPIC_API_KEY"
+
+# Use a model from a different family here. Set the model id your account offers.
+[providers.second]
+kind = "openai_compatible"
+model = "set-a-model-id"
+base_url = "https://api.openai.com/v1"
+roles = ["test_author", "reviewer_b"]
+api_key_env = "OPENAI_API_KEY"
+
+# A local server works the same way (Ollama, vLLM, LM Studio):
+# [providers.local]
+# kind = "openai_compatible"
+# model = "qwen3-coder:32b"
+# base_url = "http://localhost:11434/v1"
+# roles = []
+# openai = { max_tokens_field = "max_tokens" }
+
+# USD per million tokens, used for cost tracking and budgets. Copy the current
+# numbers from your provider's pricing page; a model with no entry costs 0.
+# [pricing."claude-opus-5-5"]
+# input_per_mtok = 0.0
+# output_per_mtok = 0.0
+
+[sandbox]
+# "auto" picks docker, then podman.
+runtime = "auto"
+cpus = 2.0
+memory_mb = 4096
+timeout_secs = 900
+# Hosts reachable during dependency installation. All other steps have no network.
+registries = ["pypi.org", "files.pythonhosted.org", "registry.npmjs.org", "crates.io", "index.crates.io", "static.crates.io"]
+
+[sandbox.images]
+python = "python:3.13-slim"
+typescript = "node:22-slim"
+javascript = "node:22-slim"
+rust = "rust:1-slim"
+
+[ingest]
+# Image with pdftotext (poppler-utils) for converting PDFs inside the sandbox.
+# Without it, a built-in extractor is used, which handles fewer PDFs.
+# pdf_image = "your-registry/poppler:latest"
+max_document_mb = 20
+
+# Coding agents run headless inside the sandbox; AttestMR drives them, it has
+# no agent of its own. The image must contain the agent CLI.
+[workers]
+default = "claude"
+bot_name = "AttestMR"
+bot_email = "attestmr@localhost"
+
+[workers.agents.claude]
+kind = "claude_code"
+image = "your-registry/claude-code:latest"
+model = "claude-opus-5-5"
+api_key_env = "ANTHROPIC_API_KEY"
+endpoints = ["api.anthropic.com"]
+max_turns = 80
+
+# [workers.agents.codex]
+# kind = "codex"
+# image = "your-registry/codex:latest"
+# model = "set-a-model-id"
+# api_key_env = "CODEX_API_KEY"
+# endpoints = ["api.openai.com"]
+
+# [workers.agents.custom]
+# kind = "command"
+# image = "your-registry/agent:latest"
+# command = ["my-agent", "--task", "{task_file}", "--model", "{model}"]
+
+# [forge]
+# kind = "gitlab"            # or "github"
+# project = "group/project"
+# base_url = "https://gitlab.example.com/api/v4"
+# token_env = "ATTESTMR_FORGE_TOKEN"
+
+[policy]
+# Who may approve a spec ("/attestmr approve").
+spec_approvers = []
+# Always requested as MR approvers, in addition to risk-based routing.
+required_approvers = []
+
+[policy.budgets]
+# The run stops cleanly when model spend would exceed this.
+max_usd_per_run = 20.0
+# max_usd_per_step = { code = 10.0, review = 4.0 }
+
+[policy.hidden_tests]
+# Coder retries when hidden acceptance tests fail; the coder only learns which
+# requirement and criterion failed, never the test itself.
+max_retries = 2
+# The test author must differ from the coder unless this is true.
+allow_same_model = false
+# Environment variable with the age key (from `attestmr seal keygen`).
+seal_key_env = "ATTESTMR_SEAL_KEY"
+
+# Risk-based routing (data, not code): the rule with the highest min_score at or
+# below the change's risk score (0-100) applies. "codeowners" requests the owners
+# of the changed files from CODEOWNERS.
+[[policy.routing]]
+name = "low"
+min_score = 0
+reviewers = 1
+
+[[policy.routing]]
+name = "medium"
+min_score = 30
+reviewers = 2
+
+[[policy.routing]]
+name = "high"
+min_score = 70
+reviewers = 2
+judge = true
+mutation_required = true
+approvers = ["codeowners"]
+
+[paths]
+# Files the coder may change.
+allowed = ["**"]
+# Changes here raise the risk score.
+sensitive = ["**/auth/**", "**/payments/**", "**/migrations/**"]
+
+# [storage]
+# Defaults to SQLite in the data directory (~/.local/share/attestmr).
+# database_url = "postgres://attestmr@db/attestmr"   # or set ATTESTMR_DATABASE_URL

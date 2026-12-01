@@ -1,6 +1,6 @@
 // The spec view: requirements, open questions (answered inline),
 // contradictions and flagged content, with an Approve button that calls the
-// same approval path as `proofgate spec approve`.
+// same approval path as `attestmr spec approve`.
 
 import * as vscode from "vscode";
 

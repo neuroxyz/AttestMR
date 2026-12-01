@@ -1,5 +1,5 @@
 # Repositories the benchmark injects defects into. Pinned by commit; fetched
-# into bench/.cache by `pg-bench fetch`. All have permissive licenses
+# into bench/.cache by `attestmr-bench fetch`. All have permissive licenses
 # (checked against each repository's LICENSE file at the pinned commit).
 
 [[repo]]
