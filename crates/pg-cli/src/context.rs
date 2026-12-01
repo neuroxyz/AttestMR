@@ -9,6 +9,7 @@ use pg_ingest::{IngestServices, IngestStep, SpecApprovalStep};
 use pg_llm::Providers;
 use pg_sandbox::{ContainerSandbox, Sandbox, UnavailableSandbox};
 use pg_spec::hidden::{HiddenServices, HiddenTestsStep};
+use pg_workers::step::{CodeServices, CodeStep};
 
 pub struct Context {
     pub config: Config,
@@ -22,6 +23,7 @@ pub struct Context {
 pub struct Services {
     pub ingest: Arc<IngestServices>,
     pub hidden: Arc<HiddenServices>,
+    pub code: Arc<CodeServices>,
 }
 
 impl Context {
@@ -88,6 +90,12 @@ impl Context {
                 .is_some()
                 .then(|| sandbox.clone()),
         });
+        let code = Arc::new(CodeServices {
+            config: self.config.clone(),
+            data_dir: self.data_dir.clone(),
+            sandbox: sandbox.clone(),
+            redactor: self.redactor.clone(),
+        });
         let hidden = Arc::new(HiddenServices {
             config: self.config.clone(),
             data_dir: self.data_dir.clone(),
@@ -96,7 +104,11 @@ impl Context {
             redactor: self.redactor.clone(),
             allow_same_model: self.allow_same_model,
         });
-        Ok(Services { ingest, hidden })
+        Ok(Services {
+            ingest,
+            hidden,
+            code,
+        })
     }
 
     /// The pipeline with every step this build can execute.
@@ -116,6 +128,7 @@ impl Context {
             StepKind::HiddenTests,
             Arc::new(HiddenTestsStep(services.hidden.clone())),
         );
+        registry.register(StepKind::Code, Arc::new(CodeStep(services.code.clone())));
         Pipeline::new(
             self.store.clone(),
             registry,

@@ -12,5 +12,5 @@ pub mod workspace;
 pub use author::{author_suite, AuthorContext, HiddenError};
 pub use model::{HiddenSuite, HiddenTest, TestLanguage};
 pub use runner::{coder_feedback, render_feedback, run_against_branch, Feedback, HiddenRun};
-pub use seal::{keygen, seal, unseal, Manifest};
+pub use seal::{keygen, read_suite, seal, unseal, Manifest};
 pub use step::{check_model_independence, HiddenServices, HiddenTestsStep};

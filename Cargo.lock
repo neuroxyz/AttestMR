@@ -2501,6 +2501,7 @@ dependencies = [
  "pg-llm",
  "pg-sandbox",
  "pg-spec",
+ "pg-workers",
  "serde_json",
  "tempfile",
  "time",

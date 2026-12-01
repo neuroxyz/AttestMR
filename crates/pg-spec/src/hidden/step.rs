@@ -36,6 +36,21 @@ pub fn check_model_independence(config: &Config, allow_same: bool) -> Result<(),
     let author = config
         .provider_for(Role::TestAuthor)
         .ok_or("no provider has the test_author role")?;
+    // The coding agent's model counts too: it is the code the tests examine.
+    if let Some(agent) = config
+        .workers
+        .default
+        .as_ref()
+        .and_then(|n| config.workers.agents.get(n))
+    {
+        if agent.model.as_deref() == Some(author.1.model.as_str()) && !allow_same {
+            return Err(format!(
+                "test_author ({}: {}) is the same model as the coding agent; configure a different model, \
+                 or pass --allow-same-model / set policy.hidden_tests.allow_same_model",
+                author.0, author.1.model
+            ));
+        }
+    }
     if let Some(coder) = config.provider_for(Role::Coder) {
         if same_model(coder.1, author.1) && !allow_same {
             return Err(format!(
@@ -181,5 +196,29 @@ mod tests {
         let err = check_model_independence(&config("m1", "m1"), false).unwrap_err();
         assert!(err.contains("same model"), "{err}");
         assert!(check_model_independence(&config("m1", "m1"), true).is_ok());
+    }
+
+    #[test]
+    fn the_coding_agent_model_counts_too() {
+        let mut c = config("m1", "m2");
+        c.workers.agents.insert(
+            "claude".into(),
+            pg_core::config::AgentConfig {
+                kind: pg_core::config::AgentKind::ClaudeCode,
+                image: "i".into(),
+                model: Some("m2".into()),
+                api_key_env: None,
+                endpoints: vec![],
+                timeout_secs: 60,
+                max_turns: None,
+                max_budget_usd: None,
+                command: vec![],
+                codex_sandbox: None,
+            },
+        );
+        c.workers.default = Some("claude".into());
+        assert!(check_model_independence(&c, false)
+            .unwrap_err()
+            .contains("coding agent"));
     }
 }

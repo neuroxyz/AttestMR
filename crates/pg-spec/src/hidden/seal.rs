@@ -141,6 +141,22 @@ pub fn unseal(data_dir: &Path, run_id: &str, secret: &str) -> Result<HiddenSuite
     Ok(suite)
 }
 
+/// The run's sealed suite: `None` when none was sealed (no tests authored),
+/// an error when one exists but the key is missing or wrong.
+pub fn read_suite(
+    data_dir: &Path,
+    run_id: &str,
+    secret: Option<&str>,
+) -> Result<Option<HiddenSuite>, HiddenError> {
+    if read_manifest(data_dir, run_id)?.is_none() {
+        return Ok(None);
+    }
+    let secret = secret.filter(|k| !k.trim().is_empty()).ok_or_else(|| {
+        HiddenError::Seal("hidden tests are sealed but the sealing key is not set".into())
+    })?;
+    unseal(data_dir, run_id, secret).map(Some)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
