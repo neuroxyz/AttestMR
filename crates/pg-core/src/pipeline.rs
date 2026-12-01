@@ -458,6 +458,22 @@ mod tests {
     struct Recorder {
         counts: Mutex<BTreeMap<StepKind, u32>>,
         hang: Mutex<Option<(StepKind, bool)>>,
+        /// Fired when a step starts hanging, so the test kills the driver at
+        /// exactly that point rather than after a guessed delay.
+        hung: tokio::sync::Notify,
+    }
+
+    /// Runs `fut` until it finishes (Some) or the recorder reports a hang (None).
+    async fn until_hung<F: std::future::Future>(rec: &Recorder, fut: F) -> Option<F::Output> {
+        let raced = async {
+            tokio::select! {
+                out = fut => Some(out),
+                _ = rec.hung.notified() => None,
+            }
+        };
+        tokio::time::timeout(Duration::from_secs(30), raced)
+            .await
+            .expect("neither finished nor hung within 30 s")
     }
 
     impl Recorder {
@@ -479,6 +495,7 @@ mod tests {
             if let Some((_, after_work)) = hang_here {
                 if !after_work {
                     *self.rec.hang.lock().unwrap() = None;
+                    self.rec.hung.notify_one();
                     std::future::pending::<()>().await;
                 }
             }
@@ -491,6 +508,7 @@ mod tests {
                 .or_default() += 1;
             if let Some((_, true)) = hang_here {
                 *self.rec.hang.lock().unwrap() = None;
+                self.rec.hung.notify_one();
                 std::future::pending::<()>().await;
             }
             if self.kind == StepKind::SpecApproval {
@@ -621,19 +639,17 @@ mod tests {
                     let pipeline =
                         Pipeline::new(store.clone(), registry(&rec), BudgetConfig::default());
                     let run = store.create_run(NewRun::new("/r", "main")).await.unwrap();
-                    let mut first =
-                        tokio::time::timeout(Duration::from_millis(500), pipeline.drive(run.id))
-                            .await;
-                    if let Ok(Ok(parked)) = &first {
+                    let mut first = until_hung(&rec, pipeline.drive(run.id)).await;
+                    if let Some(Ok(parked)) = &first {
                         // The run reached spec approval before the crash step.
                         assert_eq!(parked.status, RunStatus::WaitingForHuman, "{kind}");
-                        first = tokio::time::timeout(
-                            Duration::from_millis(500),
+                        first = until_hung(
+                            &rec,
                             pipeline.decide(run.id, StepKind::SpecApproval, approve()),
                         )
                         .await;
                     }
-                    assert!(first.is_err(), "driver should have hung at {kind}");
+                    assert!(first.is_none(), "driver should have hung at {kind}");
                     let crashed = store.load_run(run.id).await.unwrap();
                     assert_eq!(
                         crashed.step(*kind).unwrap().status,
