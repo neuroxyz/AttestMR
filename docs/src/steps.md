@@ -15,6 +15,15 @@
 | `open_mr` | Pushes the branch and opens a draft merge request with the report and inline comments. Sets the commit status, requests approvers, and marks the MR ready only when nothing blocks. | — |
 | `learn` | Records what was posted, so later [verdicts](learning.md) can be inferred. | — |
 
+## Keeping the hidden tests
+
+With `[policy.hidden_tests] publish_after_approval = true`, approval or
+merge opens a follow-up draft merge request. Approval means a GitHub review
+approval, or a GitLab merge request that all required approvers have
+approved. The follow-up adds the hidden tests under `acceptance/` as a
+permanent acceptance suite. This happens once per run;
+`attestmr acceptance publish <run>` does the same by hand.
+
 Steps can be turned off where it makes sense, for example
 `[policy.hidden_tests] enabled = false` or `[policy.mutation] enabled =
 false`. The report says what did not run.

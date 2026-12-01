@@ -32,7 +32,14 @@ private_key_env = "ATTESTMR_GITHUB_APP_KEY"   # the PEM, from a secret
 # installation_id = 12345                       # looked up when omitted
 ```
 
-Installation tokens are fetched and cached until shortly before they expire.
+Installation tokens are fetched and cached until shortly before they
+expire.
+
+With a GitHub App, the result is a **check run** with a summary. With a
+token, it is a commit status, because only Apps can create check runs.
+
+If the checkout has no `CODEOWNERS` and the risk route asks for code
+owners, the file is read from the forge at the base branch.
 
 ## GitLab (gitlab.com or self-managed)
 

@@ -283,8 +283,32 @@ fn secret(name: Option<&str>, ctx: &Context) -> Option<Vec<u8>> {
     Some(v.into_bytes())
 }
 
-pub async fn serve(ctx: Context, listen: &str) -> Result<()> {
+/// Infers verdicts for every run on a timer, so reactions, resolved threads
+/// and later commits are picked up without waiting for a webhook.
+fn spawn_learn_sync(ctx: Arc<Context>, minutes: u64) {
+    if minutes == 0 {
+        return;
+    }
+    tokio::spawn(async move {
+        let mut tick = tokio::time::interval(std::time::Duration::from_secs(minutes * 60));
+        // The first tick is immediate; skip it so start-up stays fast.
+        tick.tick().await;
+        loop {
+            tick.tick().await;
+            let mut out = Vec::new();
+            match commands::learn_sync(&ctx, None, &mut out).await {
+                Ok(()) => {
+                    tracing::info!(result = %String::from_utf8_lossy(&out).trim(), "periodic verdict sync")
+                }
+                Err(e) => tracing::warn!(error = %e, "periodic verdict sync failed"),
+            }
+        }
+    });
+}
+
+pub async fn serve(ctx: Context, listen: &str, learn_every_minutes: u64) -> Result<()> {
     let ctx = Arc::new(ctx);
+    spawn_learn_sync(ctx.clone(), learn_every_minutes);
     let forge = ctx.config.forge.clone();
     let hook_secret = secret(
         forge.as_ref().and_then(|f| f.webhook_secret_env.as_deref()),

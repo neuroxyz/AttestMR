@@ -107,6 +107,8 @@ at `/webhooks/github` or `/webhooks/gitlab`:
   refused.
 - Each delivery is handled once (`X-GitHub-Delivery`, GitLab `webhook-id`);
   if handling fails, the forge's retry is processed.
+- Approvals and merges trigger publishing of the acceptance suite, when
+  enabled. Closing an MR, and an hourly timer, update the review verdicts.
 - `/healthz` and `/metrics` (Prometheus text) need no authentication.
 - `/api/runs`, `/api/runs/{id}`, `/api/runs/{id}/events` and
   `/api/runs/{id}/report` serve the editor extension and need

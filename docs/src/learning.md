@@ -5,12 +5,16 @@ comment it posted.
 
 | Verdict | When |
 |---|---|
-| ACCEPTED | The code at the location changed in a later commit, or someone wrote `/attestmr accept <id>`. |
-| DISMISSED | `/attestmr dismiss <id> <reason>`, or a thumbs-down reaction. |
+| ACCEPTED | `/attestmr accept <id>`. The comment's thread was resolved after a change. The code at the location changed in a later commit. |
+| DISMISSED | `/attestmr dismiss <id> <reason>`. A thumbs-down reaction. The thread was resolved without a change. |
 | IGNORED | No action before the merge request was merged or closed. |
 
-`attestmr learn sync` updates verdicts; the webhook server also runs it
-when a merge request closes. From the verdicts, AttestMR computes:
+When signals conflict, an explicit command wins, then a reaction, then a
+resolved thread, then a code change.
+
+`attestmr learn sync` updates verdicts on demand. `attestmr serve` also
+runs it when a merge request closes, and every hour
+(`--learn-every-minutes`, 0 to turn it off). From the verdicts, AttestMR computes:
 
 - **Precision** per category, tier and model: accepted divided by accepted
   plus dismissed, with a 95% Wilson interval. Cells with fewer than

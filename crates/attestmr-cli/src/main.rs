@@ -151,6 +151,9 @@ enum Command {
     Serve {
         #[arg(long, default_value = "127.0.0.1:8080")]
         listen: String,
+        /// Also infer verdicts for every run at this interval; 0 turns it off.
+        #[arg(long, default_value_t = 60)]
+        learn_every_minutes: u64,
     },
     /// Act on the forge event that started this CI job (GitHub Actions or GitLab CI).
     CiEvent {
@@ -301,11 +304,15 @@ async fn main() -> Result<()> {
         .with_writer(std::io::stderr)
         .init();
     let cli = Cli::parse();
-    if let Command::Serve { listen } = &cli.command {
+    if let Command::Serve {
+        listen,
+        learn_every_minutes,
+    } = &cli.command
+    {
         let ctx =
             context::Context::load(&cli.config, cli.data_dir.as_deref(), cli.allow_same_model)
                 .await?;
-        return serve::serve(ctx, listen).await;
+        return serve::serve(ctx, listen, *learn_every_minutes).await;
     }
     if let Command::CiEvent {
         documents,
