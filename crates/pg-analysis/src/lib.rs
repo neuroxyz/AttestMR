@@ -3,6 +3,7 @@
 pub mod cheating;
 pub mod diff;
 pub mod interface;
+pub mod risk;
 pub mod syntax;
 
 pub use interface::{public_interface, InterfaceSummary, Symbol, SymbolKind};
