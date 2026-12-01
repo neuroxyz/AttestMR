@@ -11,6 +11,7 @@ use pg_quality::cheat_step::CheatCheckStep;
 use pg_quality::mutation_step::MutationStep;
 use pg_quality::step::TestStep;
 use pg_sandbox::{ContainerSandbox, Sandbox, UnavailableSandbox};
+use pg_security::step::{SecurityServices, SecurityStep};
 use pg_spec::hidden::{HiddenServices, HiddenTestsStep};
 use pg_workers::step::{CodeServices, CodeStep};
 
@@ -27,6 +28,7 @@ pub struct Services {
     pub ingest: Arc<IngestServices>,
     pub hidden: Arc<HiddenServices>,
     pub code: Arc<CodeServices>,
+    pub security: Arc<SecurityServices>,
 }
 
 impl Context {
@@ -99,6 +101,13 @@ impl Context {
             sandbox: sandbox.clone(),
             redactor: self.redactor.clone(),
         });
+        let security = Arc::new(SecurityServices {
+            config: self.config.clone(),
+            data_dir: self.data_dir.clone(),
+            sandbox: sandbox.clone(),
+            redactor: self.redactor.clone(),
+            providers: providers.clone(),
+        });
         let hidden = Arc::new(HiddenServices {
             config: self.config.clone(),
             data_dir: self.data_dir.clone(),
@@ -108,6 +117,7 @@ impl Context {
             allow_same_model: self.allow_same_model,
         });
         Ok(Services {
+            security,
             ingest,
             hidden,
             code,
@@ -140,6 +150,10 @@ impl Context {
         registry.register(
             StepKind::Mutation,
             Arc::new(MutationStep(services.code.clone())),
+        );
+        registry.register(
+            StepKind::Security,
+            Arc::new(SecurityStep(services.security.clone())),
         );
         Pipeline::new(
             self.store.clone(),

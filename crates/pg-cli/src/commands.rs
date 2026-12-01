@@ -360,6 +360,23 @@ pub async fn comment(
     for parsed in commands {
         match parsed {
             Err(e) => writeln!(out, "ignored: {e}")?,
+            Ok(pg_spec::Command::Dismiss { finding, reason }) => {
+                // Dismissing a finding is an approval decision: only listed people may.
+                let allowed: Vec<&String> = ctx
+                    .config
+                    .policy
+                    .spec_approvers
+                    .iter()
+                    .chain(&ctx.config.policy.required_approvers)
+                    .collect();
+                if !allowed.iter().any(|a| a.eq_ignore_ascii_case(author)) {
+                    writeln!(out, "refused: {author} may not dismiss findings (needs [policy] spec_approvers or required_approvers)")?;
+                } else {
+                    pg_security::step::record_dismissal(&ctx.store, id, &finding, author, &reason)
+                        .await?;
+                    writeln!(out, "{finding} dismissed by {author}")?;
+                }
+            }
             Ok(cmd) => match pg_ingest::apply_command(
                 &pipeline,
                 &services.ingest,
