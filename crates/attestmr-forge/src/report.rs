@@ -39,6 +39,8 @@ pub struct ReportInput<'a> {
     /// Human `/attestmr dismiss` decisions, applied over the step outputs so
     /// the report reflects them without re-running scanners or reviewers.
     pub dismissals: Vec<HumanDismissal>,
+    /// Latest replay of each PROVEN finding's proof on the current head.
+    pub replays: Vec<attestmr_review::replay::Replayed>,
     /// Policy learned from verdicts on this repository.
     pub policy: Option<LearnedPolicy>,
 }
@@ -260,6 +262,22 @@ pub fn render(input: &ReportInput) -> Report {
                 t.id.clone(),
                 format!("dismissed by {}: {}", esc(&d.by), esc(&d.reason)),
             );
+        }
+    }
+    // A proof that passes on the current head means the defect was fixed
+    // after the review; it no longer blocks.
+    for t in &mut tiers {
+        if let Some(r) = input.replays.iter().rev().find(|r| r.finding == t.id) {
+            if !r.still_failing && t.tier == Tier::Proven {
+                t.blocking = false;
+                review_dismissed.insert(
+                    t.id.clone(),
+                    format!(
+                        "fixed, the proof now passes on `{}`",
+                        &r.head_sha[..r.head_sha.len().min(10)]
+                    ),
+                );
+            }
         }
     }
     let (packages, bad_packages) = parse_counted::<PackageFinding>(&security["packages"]);

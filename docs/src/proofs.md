@@ -33,3 +33,11 @@ Proofs run in the sandbox with the network off.
 | AGREED | Both reviewers raised it, without proof | Non-blocking question |
 | DISPUTED | One raised it and the other argued against it | "Reviewers disagree" section |
 | SOLO_UNPROVEN | One reviewer, no proof | Not posted; kept in the event log |
+
+## After the review
+
+`attestmr verify` re-runs every PROVEN proof on the branch as it is now. A
+proof that passes means the defect was fixed: the finding stops blocking,
+and the report says which commit fixed it. A proof that still fails keeps
+blocking. Run it in CI on every push to the work branch; see
+[CI and webhooks](ci.md).

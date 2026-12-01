@@ -122,6 +122,7 @@ fn blocked_report_shows_every_section() {
         ],
         events_url: Some("https://attestmr.example/runs/run-1".into()),
         dismissals: vec![],
+        replays: vec![],
         policy: None,
     };
     let report = render(&input);
@@ -172,6 +173,7 @@ fn ready_report_has_no_blockers() {
         usage: vec![],
         events_url: None,
         dismissals: vec![],
+        replays: vec![],
         policy: None,
     });
     assert!(report.ready(), "{:?}", report.blocking);
@@ -200,6 +202,7 @@ fn unreadable_findings_block_instead_of_vanishing() {
         usage: vec![],
         events_url: None,
         dismissals: vec![],
+        replays: vec![],
         policy: None,
     });
     assert!(!report.ready());
@@ -245,6 +248,7 @@ fn human_dismissals_unblock_without_rerunning_anything() {
         usage: vec![],
         events_url: None,
         dismissals: vec![dismiss("SEC-1a2b")],
+        replays: vec![],
         policy: None,
     };
     let report = render(&input);
@@ -297,6 +301,7 @@ fn learned_muting_hides_questions_but_never_proofs() {
         usage: vec![],
         events_url: None,
         dismissals: vec![],
+        replays: vec![],
         policy: Some(policy),
     });
     assert_eq!(
@@ -315,4 +320,54 @@ fn learned_muting_hides_questions_but_never_proofs() {
         .markdown
         .contains("Learned policy: muted unproven maintainability"));
     assert!(!report.ready());
+}
+
+#[test]
+fn a_proof_that_passes_on_the_current_head_no_longer_blocks() {
+    use attestmr_review::replay::Replayed;
+    use attestmr_review::verify::RunOutcome;
+    let spec = common::spec("run-6");
+    let steps = BTreeMap::from([
+        (
+            StepKind::Code,
+            json!({"branch": "b", "hidden_tests": "passing", "not_delivered": []}),
+        ),
+        (
+            StepKind::Review,
+            json!({"findings": [common::proven_finding()], "blocking": true}),
+        ),
+    ]);
+    let fixed = Replayed {
+        finding: "RF-1".into(),
+        head_sha: "0123456789abcdef".into(),
+        outcome: RunOutcome::NotReproduced,
+        still_failing: false,
+    };
+    let input = |replays: Vec<Replayed>| ReportInput {
+        run_id: "run-6".into(),
+        spec: &spec,
+        steps: steps.clone(),
+        summary: None,
+        usage: vec![],
+        events_url: None,
+        dismissals: vec![],
+        replays,
+        policy: None,
+    };
+    assert!(!render(&input(vec![])).ready());
+    let still = Replayed {
+        still_failing: true,
+        outcome: RunOutcome::Reproduced,
+        ..fixed.clone()
+    };
+    assert!(
+        !render(&input(vec![still])).ready(),
+        "a proof that still fails keeps blocking"
+    );
+    let report = render(&input(vec![fixed]));
+    assert!(report.ready(), "{:?}", report.blocking);
+    assert!(report.inline.is_empty());
+    assert!(report
+        .markdown
+        .contains("fixed, the proof now passes on `0123456789`"));
 }

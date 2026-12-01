@@ -64,6 +64,28 @@ Run state (spec, sealed hidden tests, event log) is carried between jobs of
 the same pull request with the Actions cache. Hidden tests in it are
 encrypted with `ATTESTMR_SEAL_KEY`.
 
+### Replaying proofs on every push
+
+A proven finding stays blocking until its proof passes. When someone pushes
+a fix to the branch, `attestmr verify` re-runs the proofs on the new head,
+updates the report, and fails while any defect is still there:
+
+```yaml
+on:
+  pull_request:
+    types: [synchronize]
+jobs:
+  attestmr-verify:
+    if: startsWith(github.head_ref, 'attestmr/')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: neuroxyz/AttestMR@v0
+        with:
+          command: verify
+```
+
 ## GitLab CI
 
 ```yaml

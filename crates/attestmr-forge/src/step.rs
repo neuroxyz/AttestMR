@@ -177,6 +177,7 @@ impl StepHandler for OpenMrStep {
             usage,
             events_url,
             dismissals: dismissals(&ctx.store, ctx.run.id).await?,
+            replays: replays(&ctx.store, ctx.run.id).await?,
             policy: Some(policy.clone()),
         });
         // Scanner messages and proofs can quote secrets from the code under review.
@@ -401,6 +402,7 @@ pub async fn local_report(
         usage,
         events_url,
         dismissals: dismissals(store, run.id).await?,
+        replays: replays(store, run.id).await?,
         policy: attestmr_learn::current_policy(store, &run.repo, &config.policy.learn)
             .await
             .ok(),
@@ -652,4 +654,16 @@ pub async fn publish_acceptance_suite(
         .unwrap_or("");
     store.link_mr(forge.name(), project, mr.number, run).await?;
     Ok(Some(mr))
+}
+
+async fn replays(
+    store: &attestmr_core::Store,
+    run: attestmr_core::RunId,
+) -> Result<Vec<attestmr_review::replay::Replayed>, StepError> {
+    Ok(store
+        .events_of_kind(run, attestmr_review::replay::REPLAY_EVENT)
+        .await?
+        .into_iter()
+        .filter_map(|e| serde_json::from_value(e.payload).ok())
+        .collect())
 }

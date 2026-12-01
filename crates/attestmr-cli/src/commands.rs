@@ -758,3 +758,150 @@ pub async fn acceptance_publish(ctx: &Context, id: &str, out: &mut impl Write) -
     }
     Ok(())
 }
+
+/// The commit a work branch points at now: the remote-tracking ref after a
+/// best-effort fetch (people may have pushed fixes), else the local branch.
+fn current_head(repo: &Path, branch: &str) -> Option<String> {
+    let git = |args: &[&str]| {
+        std::process::Command::new("git")
+            .arg("-C")
+            .arg(repo)
+            .args(["-c", "core.hooksPath=/dev/null"])
+            .args(args)
+            .output()
+            .ok()
+            .filter(|o| o.status.success())
+            .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_owned())
+    };
+    let _ = git(&["fetch", "--quiet", "origin", branch]);
+    git(&[
+        "rev-parse",
+        "--verify",
+        "-q",
+        &format!("refs/remotes/origin/{branch}^{{commit}}"),
+    ])
+    .or_else(|| {
+        git(&[
+            "rev-parse",
+            "--verify",
+            "-q",
+            &format!("refs/heads/{branch}^{{commit}}"),
+        ])
+    })
+}
+
+/// Re-runs PROVEN proofs on the current branch head. Exits non-zero while
+/// any proven defect is still there, so it can gate CI.
+pub async fn verify(ctx: &Context, id: Option<&str>, out: &mut impl Write) -> Result<()> {
+    use attestmr_review::replay::{replay, REPLAY_EVENT};
+    use attestmr_review::verify::SandboxRunner;
+    let ids = match id {
+        Some(i) => vec![parse_id(i)?],
+        None => ctx
+            .store
+            .list_runs(u32::MAX)
+            .await?
+            .into_iter()
+            .map(|(id, _, _)| id)
+            .collect(),
+    };
+    let services = ctx.services().await?;
+    let mut still = 0;
+    let mut checked = 0;
+    for id in ids {
+        let run = ctx.store.load_run(id).await?;
+        let Some(review) = run
+            .step(attestmr_core::StepKind::Review)
+            .and_then(|s| s.output.clone())
+        else {
+            continue;
+        };
+        let tiers: Vec<attestmr_review::debate::TieredFinding> =
+            serde_json::from_value(review["findings"].clone()).unwrap_or_default();
+        if !tiers
+            .iter()
+            .any(|t| t.tier == attestmr_review::debate::Tier::Proven)
+        {
+            continue;
+        }
+        // A closed merge request is done; replaying its proofs changes nothing.
+        if !ctx
+            .store
+            .events_of_kind(id, attestmr_learn::capture::CLOSED_EVENT)
+            .await?
+            .is_empty()
+        {
+            continue;
+        }
+        let Some(branch) = run.step(attestmr_core::StepKind::Code).and_then(|s| {
+            s.output
+                .as_ref()
+                .and_then(|o| o["branch"].as_str().map(String::from))
+        }) else {
+            continue;
+        };
+        let repo = Path::new(&run.repo);
+        let Some(sha) = current_head(repo, &branch) else {
+            writeln!(out, "{id}: branch {branch} not found; skipped")?;
+            continue;
+        };
+        // Checkouts clone by branch name; point a temporary one at the head.
+        let temp = format!("attestmr-verify-{id}");
+        let git = |args: &[&str]| {
+            std::process::Command::new("git")
+                .arg("-C")
+                .arg(repo)
+                .args(args)
+                .status()
+        };
+        git(&["branch", "-f", "-q", &temp, &sha])?;
+        let tmp = tempfile::tempdir()?;
+        let checked_out =
+            attestmr_security::scanners::checkouts(repo, &run.base_ref, &temp, tmp.path()).await;
+        let _ = git(&["branch", "-D", "-q", &temp]);
+        let (base, head, _) = checked_out?;
+        let language =
+            attestmr_spec::hidden::conventions::detect(&head, &ctx.config.project.languages)
+                .map(|c| c.language)
+                .unwrap_or(attestmr_spec::hidden::TestLanguage::Python);
+        let runner = SandboxRunner {
+            sandbox: services.code.sandbox.as_ref(),
+            config: &ctx.config.sandbox,
+            language,
+            head,
+            base,
+        };
+        for r in replay(&runner, &tiers, &sha).await {
+            checked += 1;
+            if r.still_failing {
+                still += 1;
+            }
+            writeln!(
+                out,
+                "{id} {}: {}",
+                r.finding,
+                if r.still_failing {
+                    "still failing (defect present)"
+                } else {
+                    "passes now (fixed)"
+                }
+            )?;
+            ctx.store
+                .append_event(
+                    id,
+                    Some(attestmr_core::StepKind::Review),
+                    REPLAY_EVENT,
+                    &serde_json::to_value(&r)?,
+                )
+                .await?;
+        }
+        if let Some(open_mr) = &services.open_mr {
+            attestmr_forge::step::refresh_mr(open_mr.clone(), &ctx.store, id).await?;
+        }
+    }
+    writeln!(out, "{checked} proof(s) replayed, {still} still failing")?;
+    if still > 0 {
+        bail!("{still} proven defect(s) are still present");
+    }
+    Ok(())
+}

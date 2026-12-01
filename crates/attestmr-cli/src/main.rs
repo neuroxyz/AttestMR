@@ -97,6 +97,12 @@ enum Command {
         #[command(subcommand)]
         command: AcceptanceCommand,
     },
+    /// Re-run proven findings' proofs on the current branch head; fails while
+    /// any defect is still there.
+    Verify {
+        /// One run; every open run with proven findings by default.
+        run: Option<String>,
+    },
     /// Review findings' executable proofs.
     Proof {
         #[command(subcommand)]
@@ -458,6 +464,12 @@ async fn main() -> Result<()> {
                 context::Context::load(&cli.config, cli.data_dir.as_deref(), cli.allow_same_model)
                     .await?;
             commands::acceptance_publish(&ctx, &run, &mut out).await
+        }
+        Command::Verify { run } => {
+            let ctx =
+                context::Context::load(&cli.config, cli.data_dir.as_deref(), cli.allow_same_model)
+                    .await?;
+            commands::verify(&ctx, run.as_deref(), &mut out).await
         }
         Command::Proof {
             command: ProofCommand::Run { run, finding },

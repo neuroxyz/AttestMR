@@ -18,6 +18,9 @@ inputs:
   lang:
     description: Language of the documents (auto, en or bn).
     default: auto
+  command:
+    description: '"ci-event" (act on the triggering event) or "verify" (re-run proven findings'' proofs on the current head; fails while a defect remains).'
+    default: ci-event
 
 runs:
   using: composite
@@ -71,8 +74,12 @@ runs:
         PG_CONFIG: ${{ inputs.config }}
         PG_DOCUMENTS: ${{ inputs.documents }}
         PG_LANG: ${{ inputs.lang }}
+        PG_COMMAND: ${{ inputs.command }}
       run: |
         set -euo pipefail
+        if [ "$PG_COMMAND" = verify ]; then
+          exec attestmr --config "$PG_CONFIG" verify
+        fi
         args=(--config "$PG_CONFIG" ci-event --lang "$PG_LANG")
         if [ -n "$PG_DOCUMENTS" ]; then
           args+=(--documents "$PG_DOCUMENTS")

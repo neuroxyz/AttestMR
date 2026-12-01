@@ -3,6 +3,7 @@
 pub mod debate;
 pub mod inputs;
 pub mod model;
+pub mod replay;
 pub mod step;
 pub mod summary;
 pub mod verify;
