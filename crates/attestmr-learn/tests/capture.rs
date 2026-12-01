@@ -52,6 +52,11 @@ impl Reactions for Thumbs {
             vec![]
         })
     }
+
+    async fn resolutions(&self, _mr: u64) -> Result<Vec<(u64, bool)>, String> {
+        // RF-1's thread is resolved; whether its code changed decides the verdict.
+        Ok(vec![(101, true)])
+    }
 }
 
 fn finding(
@@ -143,13 +148,22 @@ async fn verdicts_from_commits_commands_reactions_and_merge() {
         4
     );
 
-    assert!(
-        sync(&store, run.id, Some(&Thumbs))
-            .await
-            .unwrap()
-            .iter()
-            .all(|v| v.finding == "RF-3"),
-        "only the reaction is decided so far"
+    // Before the fix: a thread resolved without a change, and a reaction.
+    let early: Vec<(String, String)> = sync(&store, run.id, Some(&Thumbs))
+        .await
+        .unwrap()
+        .iter()
+        .map(|v| (v.finding.clone(), v.reason.clone()))
+        .collect();
+    assert_eq!(
+        early,
+        vec![
+            (
+                "RF-1".to_owned(),
+                "thread resolved without a change".to_owned()
+            ),
+            ("RF-3".to_owned(), "thumbs-down by carol".to_owned())
+        ]
     );
 
     // A human fixes RF-1's line; RF-2 is dismissed; RF-4 gets no attention.
@@ -173,6 +187,7 @@ async fn verdicts_from_commits_commands_reactions_and_merge() {
     let verdicts = sync(&store, run.id, Some(&Thumbs)).await.unwrap();
     let get = |id: &str| verdicts.iter().find(|v| v.finding == id).unwrap();
     assert_eq!(get("RF-1").verdict, Verdict::Accepted);
+    assert_eq!(get("RF-1").reason, "thread resolved after a change");
     assert_eq!(
         (
             get("RF-1").posted.model.as_str(),

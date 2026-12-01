@@ -49,6 +49,8 @@ pub struct Signals {
     pub thumbs_down: Vec<String>,
     /// A later commit changed the code at the finding's location.
     pub code_changed: bool,
+    /// Some(resolved) when the comment opened a resolvable review thread.
+    pub resolved: Option<bool>,
     /// Some(merged) once the merge request is closed or merged.
     pub closed: Option<bool>,
 }
@@ -80,6 +82,22 @@ pub fn infer(s: &Signals) -> Option<(Verdict, String, Option<String>)> {
     }
     if let Some(user) = s.thumbs_down.first() {
         return Some((Verdict::Dismissed, format!("thumbs-down by {user}"), None));
+    }
+    // Resolving a thread is a person's call; whether the code moved says which way.
+    if s.resolved == Some(true) {
+        return Some(if s.code_changed {
+            (
+                Verdict::Accepted,
+                "thread resolved after a change".into(),
+                None,
+            )
+        } else {
+            (
+                Verdict::Dismissed,
+                "thread resolved without a change".into(),
+                None,
+            )
+        });
     }
     if s.code_changed {
         return Some((
@@ -126,6 +144,26 @@ mod tests {
         assert_eq!(infer(&s).map(|v| v.0), Some(Verdict::Ignored));
         s.code_changed = true;
         assert_eq!(infer(&s).map(|v| v.0), Some(Verdict::Accepted));
+        s.resolved = Some(true);
+        assert_eq!(
+            infer(&s).map(|v| (v.0, v.1)),
+            Some((Verdict::Accepted, "thread resolved after a change".into()))
+        );
+        s.code_changed = false;
+        assert_eq!(
+            infer(&s).map(|v| (v.0, v.1)),
+            Some((
+                Verdict::Dismissed,
+                "thread resolved without a change".into()
+            ))
+        );
+        s.code_changed = true;
+        s.resolved = Some(false);
+        assert_eq!(
+            infer(&s).map(|v| v.0),
+            Some(Verdict::Accepted),
+            "an open thread leaves it to the code"
+        );
         s.thumbs_down = vec!["bob".into()];
         assert_eq!(infer(&s).map(|v| v.0), Some(Verdict::Dismissed));
         s.decisions = vec![

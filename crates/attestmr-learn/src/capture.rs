@@ -29,6 +29,10 @@ const MR_EVENT: &str = "forge.mr";
 #[async_trait]
 pub trait Reactions: Send + Sync {
     async fn thumbs_down(&self, mr: u64, comment_id: u64) -> Result<Vec<String>, String>;
+    /// (comment id, resolved) for every resolvable thread on the merge request.
+    async fn resolutions(&self, _mr: u64) -> Result<Vec<(u64, bool)>, String> {
+        Ok(Vec::new())
+    }
 }
 
 pub async fn record_accept(
@@ -269,6 +273,16 @@ pub async fn sync(
         }
     }
 
+    // A failed lookup leaves the verdict to the other evidence.
+    let resolutions: BTreeMap<u64, bool> = match (reactions, mr) {
+        (Some(r), Some(mr)) => r
+            .resolutions(mr)
+            .await
+            .unwrap_or_default()
+            .into_iter()
+            .collect(),
+        _ => BTreeMap::new(),
+    };
     for p in posted {
         let thumbs = match (reactions, mr) {
             // A reaction lookup that fails leaves the verdict to other evidence.
@@ -279,6 +293,7 @@ pub async fn sync(
             decisions: decisions.remove(&p.finding).unwrap_or_default(),
             thumbs_down: thumbs,
             code_changed: code_changed(repo, &p, &final_head),
+            resolved: resolutions.get(&p.comment_id).copied(),
             closed,
         };
         let Some((verdict, reason, dismiss_reason)) = infer(&signals) else {
