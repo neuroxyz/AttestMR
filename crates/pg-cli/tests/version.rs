@@ -1,3 +1,4 @@
+#![allow(clippy::unwrap_used, clippy::expect_used)] // Panicking is how a test fails.
 use std::process::Command;
 
 #[test]

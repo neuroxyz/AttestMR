@@ -7,16 +7,29 @@ rust-version.workspace = true
 license.workspace = true
 authors.workspace = true
 
+[features]
+# Tests that call real provider APIs. Also need PROOFGATE_LIVE=1 and the provider's key.
+live = []
+
 [dependencies]
+async-trait.workspace = true
+hex.workspace = true
+jsonschema.workspace = true
+pg-core.workspace = true
 reqwest.workspace = true
+schemars.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+uuid.workspace = true
 
-[lints.rust]
-unsafe_code = "forbid"
+[dev-dependencies]
+pg-testkit.workspace = true
+tempfile.workspace = true
+wiremock.workspace = true
 
-[lints.clippy]
-unwrap_used = "deny"
-expect_used = "deny"
-
-# Dependencies are declared ahead of the code that uses them; drop this once the crate has content.
-[lints.cargo]
-unused_dependencies = "allow"
+[lints]
+workspace = true
