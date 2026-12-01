@@ -7,18 +7,30 @@ use anyhow::{bail, Context as _, Result};
 use pg_core::{Config, Pipeline, Redactor, StepKind, StepRegistry, Store};
 use pg_ingest::{IngestServices, IngestStep, SpecApprovalStep};
 use pg_llm::Providers;
-use pg_sandbox::{ContainerSandbox, Sandbox};
+use pg_sandbox::{ContainerSandbox, Sandbox, UnavailableSandbox};
+use pg_spec::hidden::{HiddenServices, HiddenTestsStep};
 
 pub struct Context {
     pub config: Config,
     pub store: Store,
     pub data_dir: PathBuf,
     pub redactor: Redactor,
+    pub allow_same_model: bool,
+}
+
+/// Everything the pipeline steps need, built once per command.
+pub struct Services {
+    pub ingest: Arc<IngestServices>,
+    pub hidden: Arc<HiddenServices>,
 }
 
 impl Context {
     /// A missing config file is fine for read-only commands; defaults apply.
-    pub async fn load(config_path: &Path, data_dir: Option<&Path>) -> Result<Self> {
+    pub async fn load(
+        config_path: &Path,
+        data_dir: Option<&Path>,
+        allow_same_model: bool,
+    ) -> Result<Self> {
         let config = if config_path.exists() {
             Config::load(config_path)?
         } else {
@@ -46,35 +58,63 @@ impl Context {
             store,
             data_dir,
             redactor,
+            allow_same_model,
         })
     }
 
     /// Providers (API keys from the environment) and the sandbox, for commands that call models.
-    pub async fn services(&self) -> Result<Arc<IngestServices>> {
+    pub async fn services(&self) -> Result<Services> {
         let providers = Providers::from_config(&self.config, &self.redactor)?;
-        let sandbox: Option<Arc<dyn Sandbox>> = match &self.config.ingest.pdf_image {
-            Some(_) => Some(Arc::new(
-                ContainerSandbox::from_config(&self.config.sandbox, self.redactor.clone()).await?,
-            )),
-            None => None,
+        let sandbox: Arc<dyn Sandbox> = match ContainerSandbox::from_config(
+            &self.config.sandbox,
+            self.redactor.clone(),
+        )
+        .await
+        {
+            Ok(s) => Arc::new(s),
+            Err(e) => Arc::new(UnavailableSandbox {
+                reason: e.to_string(),
+            }),
         };
-        Ok(Arc::new(IngestServices {
+        let ingest = Arc::new(IngestServices {
+            config: self.config.clone(),
+            data_dir: self.data_dir.clone(),
+            providers: providers.clone(),
+            // PDFs fall back to the built-in extractor without a pdftotext image.
+            sandbox: self
+                .config
+                .ingest
+                .pdf_image
+                .is_some()
+                .then(|| sandbox.clone()),
+        });
+        let hidden = Arc::new(HiddenServices {
             config: self.config.clone(),
             data_dir: self.data_dir.clone(),
             providers,
             sandbox,
-        }))
+            redactor: self.redactor.clone(),
+            allow_same_model: self.allow_same_model,
+        });
+        Ok(Services { ingest, hidden })
     }
 
     /// The pipeline with every step this build can execute.
-    pub fn pipeline(&self, services: &Arc<IngestServices>) -> Pipeline {
+    pub fn pipeline(&self, services: &Services) -> Pipeline {
         let mut registry = StepRegistry::new();
-        registry.register(StepKind::Ingest, Arc::new(IngestStep(services.clone())));
+        registry.register(
+            StepKind::Ingest,
+            Arc::new(IngestStep(services.ingest.clone())),
+        );
         registry.register(
             StepKind::SpecApproval,
             Arc::new(SpecApprovalStep {
                 data_dir: self.data_dir.clone(),
             }),
+        );
+        registry.register(
+            StepKind::HiddenTests,
+            Arc::new(HiddenTestsStep(services.hidden.clone())),
         );
         Pipeline::new(
             self.store.clone(),

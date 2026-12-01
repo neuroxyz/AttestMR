@@ -140,7 +140,12 @@ async fn ingest_then_approve_from_a_comment() {
     );
     assert!(approved.status.success(), "{}", text(&approved));
     assert!(text(&approved).contains("spec approved by alice"));
-    assert!(text(&approved).contains("next step: hidden_tests"));
+    // Approval moves on to hidden tests, which need a test_author provider this config lacks.
+    assert!(
+        text(&approved).contains("step hidden_tests failed: no provider has the test_author role"),
+        "{}",
+        text(&approved)
+    );
 
     let status = text(&run(dir.path(), &["run", "status", &id]));
     assert!(

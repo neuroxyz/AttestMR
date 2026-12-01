@@ -21,3 +21,20 @@ pub use spec::{Limits, Mount, Network, Output, SandboxSpec, WORKDIR};
 pub trait Sandbox: Send + Sync {
     async fn run(&self, spec: &SandboxSpec) -> Result<Output, SandboxError>;
 }
+
+/// Stands in when no container runtime is available, so commands that never
+/// reach a sandboxed step still work; the steps that do fail with the reason.
+#[derive(Debug, Clone)]
+pub struct UnavailableSandbox {
+    pub reason: String,
+}
+
+#[async_trait]
+impl Sandbox for UnavailableSandbox {
+    async fn run(&self, _spec: &SandboxSpec) -> Result<Output, SandboxError> {
+        Err(SandboxError::RuntimeUnavailable {
+            runtime: "container".into(),
+            message: self.reason.clone(),
+        })
+    }
+}

@@ -20,6 +20,7 @@ pg-spec = { path = "crates/pg-spec", version = "0.1.0" }
 pg-testkit = { path = "crates/pg-testkit" }
 
 # Third-party crates.
+age = { version = "0.12", default-features = false }
 anyhow = "1"
 async-trait = "0.1"
 clap = { version = "4", features = ["derive", "env"] }

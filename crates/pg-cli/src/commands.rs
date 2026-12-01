@@ -192,6 +192,24 @@ fn report_waiting(run: &Run, ctx: &Context, out: &mut impl Write) -> Result<()> 
         writeln!(out, "spec: {}", spec.markdown_path().display())?;
         writeln!(out, "review it, then: proofgate spec approve {}", run.id)?;
     }
+    if matches!(
+        run.status,
+        pg_core::RunStatus::Failed | pg_core::RunStatus::BudgetExceeded
+    ) {
+        for step in run
+            .steps
+            .iter()
+            .filter(|s| s.status == pg_core::StepStatus::Failed)
+        {
+            writeln!(
+                out,
+                "step {} failed: {}",
+                step.kind,
+                step.error.as_deref().unwrap_or("unknown error")
+            )?;
+        }
+        writeln!(out, "fix the cause, then: proofgate run resume {}", run.id)?;
+    }
     if let Some(next) = run.next_step() {
         if run.status == pg_core::RunStatus::Running {
             writeln!(out, "next step: {} (not available in this build yet; resume later with `proofgate run resume {}`)", next.kind, run.id)?;
@@ -310,7 +328,7 @@ pub async fn spec_answer(
     let pipeline = ctx.pipeline(&services);
     let spec = pg_ingest::steps::answer(
         &pipeline,
-        &services,
+        &services.ingest,
         id,
         requirement,
         question.as_deref(),
@@ -344,7 +362,7 @@ pub async fn comment(
             Err(e) => writeln!(out, "ignored: {e}")?,
             Ok(cmd) => match pg_ingest::apply_command(
                 &pipeline,
-                &services,
+                &services.ingest,
                 id,
                 author,
                 pg_ingest::Origin::Forge,
@@ -365,5 +383,13 @@ pub async fn comment(
             },
         }
     }
+    Ok(())
+}
+
+pub fn seal_keygen(out: &mut impl Write) -> Result<()> {
+    let (secret, recipient) = pg_spec::hidden::keygen();
+    writeln!(out, "# public key: {recipient}")?;
+    writeln!(out, "# Store the line below as a secret (CI variable or PROOFGATE_SEAL_KEY). Anyone holding it can read hidden tests.")?;
+    writeln!(out, "{secret}")?;
     Ok(())
 }

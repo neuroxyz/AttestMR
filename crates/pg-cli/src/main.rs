@@ -17,6 +17,9 @@ struct Cli {
     /// Where runs, events and sealed tests are stored. Must be outside the repository.
     #[arg(long, global = true, env = "PROOFGATE_DATA_DIR")]
     data_dir: Option<PathBuf>,
+    /// Let the hidden-test author be the same model as the coder (weakens the exam).
+    #[arg(long, global = true)]
+    allow_same_model: bool,
     #[command(subcommand)]
     command: Command,
 }
@@ -73,6 +76,11 @@ enum Command {
         #[arg(long)]
         kind: Option<String>,
     },
+    /// Manage the key that seals hidden acceptance tests.
+    Seal {
+        #[command(subcommand)]
+        command: SealCommand,
+    },
     /// Allow-listing HTTPS proxy used inside the sandbox for dependency installation.
     #[command(hide = true)]
     SandboxProxy {
@@ -82,6 +90,12 @@ enum Command {
         #[arg(long, value_delimiter = ',', required = true)]
         allow: Vec<String>,
     },
+}
+
+#[derive(Debug, Subcommand)]
+enum SealCommand {
+    /// Print a new age key pair for PROOFGATE_SEAL_KEY.
+    Keygen,
 }
 
 #[derive(Debug, Subcommand)]
@@ -149,8 +163,13 @@ async fn main() -> Result<()> {
     match cli.command {
         Command::SandboxProxy { .. } => Ok(()),
         Command::Init { force } => commands::init(&cli.config, force, &mut out),
+        Command::Seal {
+            command: SealCommand::Keygen,
+        } => commands::seal_keygen(&mut out),
         Command::Run { command } => {
-            let ctx = context::Context::load(&cli.config, cli.data_dir.as_deref()).await?;
+            let ctx =
+                context::Context::load(&cli.config, cli.data_dir.as_deref(), cli.allow_same_model)
+                    .await?;
             match command {
                 RunCommand::Status { id, json } => {
                     commands::status(&ctx, &id, json, &mut out).await
@@ -165,11 +184,15 @@ async fn main() -> Result<()> {
             base,
             lang,
         } => {
-            let ctx = context::Context::load(&cli.config, cli.data_dir.as_deref()).await?;
+            let ctx =
+                context::Context::load(&cli.config, cli.data_dir.as_deref(), cli.allow_same_model)
+                    .await?;
             commands::ingest(&ctx, &files, &repo, base, &lang, &mut out).await
         }
         Command::Spec { command } => {
-            let ctx = context::Context::load(&cli.config, cli.data_dir.as_deref()).await?;
+            let ctx =
+                context::Context::load(&cli.config, cli.data_dir.as_deref(), cli.allow_same_model)
+                    .await?;
             match command {
                 SpecCommand::Show { run, json } => commands::spec_show(&ctx, &run, json, &mut out),
                 SpecCommand::Approve {
@@ -198,11 +221,15 @@ async fn main() -> Result<()> {
             }
         }
         Command::Comment { run, author, body } => {
-            let ctx = context::Context::load(&cli.config, cli.data_dir.as_deref()).await?;
+            let ctx =
+                context::Context::load(&cli.config, cli.data_dir.as_deref(), cli.allow_same_model)
+                    .await?;
             commands::comment(&ctx, &run, &author, &body, &mut out).await
         }
         Command::Events { id, json, kind } => {
-            let ctx = context::Context::load(&cli.config, cli.data_dir.as_deref()).await?;
+            let ctx =
+                context::Context::load(&cli.config, cli.data_dir.as_deref(), cli.allow_same_model)
+                    .await?;
             commands::events(&ctx, &id, json, kind.as_deref(), &mut out).await
         }
     }

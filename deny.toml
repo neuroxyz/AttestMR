@@ -6,6 +6,16 @@ all-features = true
 [advisories]
 version = 2
 yanked = "deny"
+# Each ignore states why the advisory cannot affect ProofGate. Both arrive via the
+# age crate (hidden-test sealing); remove them once age moves to fixed releases.
+ignore = [
+  # curve25519-dalek AVX-512 backend bug: needs nightly or explicit opt-in; we build
+  # on stable, and x25519's x-only multiplication is unaffected per the advisory.
+  { id = "RUSTSEC-2026-0620", reason = "AVX-512 backend not used on stable; x25519 unaffected" },
+  # crypto-bigint timing leaks in P-256 arithmetic, reached via age's P-256 recipient
+  # support. ProofGate seals only with X25519 identities, so no secret touches P-256.
+  { id = "RUSTSEC-2026-0387", reason = "P-256 path in age unused; only X25519 identities" },
+]
 
 [licenses]
 version = 2
