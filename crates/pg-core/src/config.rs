@@ -669,8 +669,30 @@ pub struct ForgeConfig {
     pub base_url: Option<String>,
     /// `owner/repo` on GitHub, `group/project` on GitLab.
     pub project: String,
+    /// Environment variable with a token (GitHub PAT or GitLab project/group token).
     #[serde(default)]
     pub token_env: Option<String>,
+    /// GitHub App authentication, used instead of `token_env` when set.
+    #[serde(default)]
+    pub github_app: Option<GithubAppConfig>,
+    /// Environment variable with the webhook secret (GitHub HMAC key or GitLab secret token).
+    #[serde(default)]
+    pub webhook_secret_env: Option<String>,
+    /// ProofGate's own forge account; its comments are never treated as commands.
+    #[serde(default)]
+    pub bot_username: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct GithubAppConfig {
+    /// The app's client ID (recommended by GitHub) or numeric app ID.
+    pub client_id: String,
+    /// Environment variable holding the app's PEM private key.
+    pub private_key_env: String,
+    /// Looked up from the repository when not set.
+    #[serde(default)]
+    pub installation_id: Option<u64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]

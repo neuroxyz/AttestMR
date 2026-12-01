@@ -289,6 +289,26 @@
             "null"
           ]
         },
+        "bot_username": {
+          "default": null,
+          "description": "ProofGate's own forge account; its comments are never treated as commands.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "github_app": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GithubAppConfig"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "GitHub App authentication, used instead of `token_env` when set."
+        },
         "kind": {
           "$ref": "#/$defs/ForgeKind"
         },
@@ -298,6 +318,15 @@
         },
         "token_env": {
           "default": null,
+          "description": "Environment variable with a token (GitHub PAT or GitLab project/group token).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "webhook_secret_env": {
+          "default": null,
+          "description": "Environment variable with the webhook secret (GitHub HMAC key or GitLab secret token).",
           "type": [
             "string",
             "null"
@@ -316,6 +345,34 @@
         "gitlab"
       ],
       "type": "string"
+    },
+    "GithubAppConfig": {
+      "additionalProperties": false,
+      "properties": {
+        "client_id": {
+          "description": "The app's client ID (recommended by GitHub) or numeric app ID.",
+          "type": "string"
+        },
+        "installation_id": {
+          "default": null,
+          "description": "Looked up from the repository when not set.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "private_key_env": {
+          "description": "Environment variable holding the app's PEM private key.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "client_id",
+        "private_key_env"
+      ],
+      "type": "object"
     },
     "HiddenTestPolicy": {
       "additionalProperties": false,

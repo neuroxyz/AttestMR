@@ -1,1 +1,137 @@
 //! GitHub and GitLab clients.
+//!
+//! ProofGate never merges: no client here has a merge operation, and a test
+//! scans the sources for merge endpoints. Humans merge.
+
+pub mod github;
+pub mod gitlab;
+pub mod push;
+
+use async_trait::async_trait;
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, thiserror::Error)]
+pub enum ForgeError {
+    #[error("{forge}: HTTP {status}: {message}")]
+    Http {
+        forge: &'static str,
+        status: u16,
+        message: String,
+    },
+    #[error("{forge}: request failed: {message}")]
+    Transport {
+        forge: &'static str,
+        message: String,
+    },
+    #[error("{0}")]
+    Config(String),
+    #[error("git push failed: {0}")]
+    Push(String),
+}
+
+/// A merge request (GitLab) or pull request (GitHub).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MrRef {
+    /// PR number or MR iid.
+    pub number: u64,
+    pub url: String,
+    /// GitHub GraphQL node id, needed to mark a PR ready.
+    pub node_id: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ForgeComment {
+    pub id: u64,
+    pub author: String,
+    pub body: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StatusState {
+    Pending,
+    Success,
+    Failure,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NewMr {
+    pub head: String,
+    pub base: String,
+    pub title: String,
+    pub body: String,
+}
+
+/// What ProofGate may do on a forge. There is deliberately no merge.
+#[async_trait]
+pub trait Forge: Send + Sync {
+    fn name(&self) -> &'static str;
+    /// Pushes `branch` from the local repository.
+    async fn push_branch(&self, repo: &std::path::Path, branch: &str) -> Result<(), ForgeError>;
+    async fn open_draft(&self, mr: &NewMr) -> Result<MrRef, ForgeError>;
+    async fn update_description(&self, mr: &MrRef, body: &str) -> Result<(), ForgeError>;
+    /// Moves a draft to ready for review; `title` is the undrafted title.
+    async fn mark_ready(&self, mr: &MrRef, title: &str) -> Result<(), ForgeError>;
+    async fn comment(&self, mr: &MrRef, body: &str) -> Result<u64, ForgeError>;
+    /// A comment on a line of the head version of `path`.
+    async fn inline_comment(
+        &self,
+        mr: &MrRef,
+        path: &str,
+        line: u32,
+        body: &str,
+    ) -> Result<u64, ForgeError>;
+    async fn add_labels(&self, mr: &MrRef, labels: &[String]) -> Result<(), ForgeError>;
+    async fn set_status(
+        &self,
+        sha: &str,
+        state: StatusState,
+        context: &str,
+        description: &str,
+        url: Option<&str>,
+    ) -> Result<(), ForgeError>;
+    /// Requests review from users (and on GitLab adds an approval rule where available).
+    async fn request_reviewers(&self, mr: &MrRef, users: &[String]) -> Result<(), ForgeError>;
+    async fn comments(&self, mr: &MrRef) -> Result<Vec<ForgeComment>, ForgeError>;
+    /// Usernames that reacted to a comment with thumbs-down.
+    async fn thumbs_down(&self, mr: &MrRef, comment_id: u64) -> Result<Vec<String>, ForgeError>;
+    async fn read_file(&self, path: &str, git_ref: &str) -> Result<Option<String>, ForgeError>;
+}
+
+pub(crate) fn client() -> Result<reqwest::Client, ForgeError> {
+    reqwest::Client::builder()
+        .user_agent(concat!("proofgate/", env!("CARGO_PKG_VERSION")))
+        .timeout(std::time::Duration::from_secs(30))
+        .build()
+        .map_err(|e| ForgeError::Config(e.to_string()))
+}
+
+/// Error bodies are cut short: they can echo request content.
+pub(crate) async fn check(
+    forge: &'static str,
+    resp: reqwest::Response,
+) -> Result<reqwest::Response, ForgeError> {
+    if resp.status().is_success() {
+        return Ok(resp);
+    }
+    let status = resp.status().as_u16();
+    let message = resp
+        .text()
+        .await
+        .unwrap_or_default()
+        .chars()
+        .take(500)
+        .collect();
+    Err(ForgeError::Http {
+        forge,
+        status,
+        message,
+    })
+}
+
+pub(crate) fn transport(forge: &'static str) -> impl Fn(reqwest::Error) -> ForgeError {
+    move |e| ForgeError::Transport {
+        forge,
+        message: e.without_url().to_string(),
+    }
+}
