@@ -1,0 +1,20 @@
+# Summary
+
+[Introduction](introduction.md)
+
+- [Getting started](getting-started.md)
+- [How it works](how-it-works.md)
+  - [Pipeline steps](steps.md)
+  - [Proofs](proofs.md)
+  - [Cheating patterns](cheating.md)
+  - [Risk and routing](risk.md)
+  - [Learning from verdicts](learning.md)
+- [Setup](setup.md)
+  - [Forges: GitHub and GitLab](forges.md)
+  - [CI and webhooks](ci.md)
+  - [Worker adapters](workers.md)
+  - [Editor extension](editor.md)
+  - [Bangla support](bangla.md)
+- [Security model](security.md)
+- [Configuration reference](configuration.md)
+- [FAQ](faq.md)

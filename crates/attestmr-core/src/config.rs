@@ -1268,5 +1268,16 @@ mod tests {
             published == generated,
             "docs/config.schema.json is stale; rerun with ATTESTMR_UPDATE_SCHEMA=1"
         );
+        let reference =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/src/configuration.md");
+        let rendered = crate::config_doc::render(&Config::json_schema());
+        if std::env::var_os("ATTESTMR_UPDATE_SCHEMA").is_some() {
+            std::fs::create_dir_all(reference.parent().unwrap()).unwrap();
+            std::fs::write(&reference, &rendered).unwrap();
+        }
+        assert!(
+            std::fs::read_to_string(&reference).unwrap_or_default() == rendered,
+            "docs/src/configuration.md is stale; rerun with ATTESTMR_UPDATE_SCHEMA=1"
+        );
     }
 }

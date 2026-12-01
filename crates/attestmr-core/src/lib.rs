@@ -1,6 +1,7 @@
 //! Run model, configuration, pipeline state machine and event log.
 
 pub mod config;
+pub mod config_doc;
 pub mod error;
 pub mod ledger;
 pub mod money;

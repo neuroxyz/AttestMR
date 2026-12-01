@@ -50,7 +50,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - uses: OWNER/attestmr@v0
+      - uses: neuroxyz/AttestMR@v0
         with:
           documents: docs/requirements/orders.md
 ```
@@ -69,9 +69,9 @@ encrypted with `ATTESTMR_SEAL_KEY`.
 ```yaml
 # .gitlab-ci.yml
 include:
-  - component: $CI_SERVER_FQDN/OWNER/attestmr/attestmr@0
+  - component: $CI_SERVER_FQDN/<group>/attestmr/attestmr@0   # the GitLab project that hosts the component
     inputs:
-      download_url: https://github.com/OWNER/attestmr/releases
+      download_url: https://github.com/neuroxyz/AttestMR/releases
       documents: docs/requirements/orders.md
 ```
 

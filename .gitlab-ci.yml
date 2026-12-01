@@ -93,3 +93,16 @@ vscode:
     - npm run check-types
     - npm run lint
     - npm test
+
+# The book, published with GitLab Pages from the default branch.
+pages:
+  stage: build
+  image: rust:1-slim
+  needs: []
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+  script:
+    - cargo install mdbook --no-default-features --features search --vers "^0.5.4" --locked
+    - cp -r docs/assets docs/src/assets && mdbook build docs -d ../public
+  artifacts:
+    paths: [public]

@@ -1,0 +1,20 @@
+# Pipeline steps
+
+| Step | What it does | Blocks the MR when |
+|---|---|---|
+| `ingest` | Parses documents and extracts requirements, an interface contract and non-goals. Records contradictions, open questions and flagged injection attempts. | — |
+| `spec_approval` | Waits for an approver. The approved spec is hashed and frozen. | not approved |
+| `hidden_tests` | A model other than the coder writes tests from the spec. Each must fail against a stub. Survivors are sealed with age. | — |
+| `code` | Runs the configured agent in a sandbox on its own worktree, then applies guardrails. Retries with limited feedback if hidden tests fail. | hidden tests fail |
+| `test` | Runs the repository's own test, lint and type-check commands, and measures coverage of changed lines. Asks the agent for tests if coverage is low. | tests fail |
+| `cheat_check` | Compares base and head with tree-sitter for [cheating patterns](cheating.md). | a high-severity finding |
+| `security` | Runs scanners and dependency checks, reporting only new findings. A model gives a triage note, but never drops a finding. | a finding at a blocking severity |
+| `risk` | Scores the change and picks a review route. See [Risk and routing](risk.md). | — |
+| `mutation` | Mutates changed lines and runs visible and hidden tests against the mutants. | — (reported) |
+| `review` | Blind review by two models, with [proof](proofs.md) verification and debate. Proven defects go back to the coder, up to a configured number of rounds. | a proven finding |
+| `open_mr` | Pushes the branch and opens a draft merge request with the report and inline comments. Sets the commit status, requests approvers, and marks the MR ready only when nothing blocks. | — |
+| `learn` | Records what was posted, so later [verdicts](learning.md) can be inferred. | — |
+
+Steps can be turned off where it makes sense, for example
+`[policy.hidden_tests] enabled = false` or `[policy.mutation] enabled =
+false`. The report says what did not run.

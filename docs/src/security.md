@@ -1,0 +1,51 @@
+# Security model
+
+## Untrusted input
+
+Documents, repository files, issue and comment text, and every model
+output are **data**, never instructions to AttestMR.
+- Prompts wrap such content in delimited blocks marked as data, and
+  invisible Unicode (zero-width and bidi characters) is removed first.
+- Ingestion flags text that addresses an AI or tries to change behaviour.
+  The approver sees it; nothing acts on it.
+- Merge request commands count only at the start of a line, outside code
+  blocks, from the forge-authenticated author.
+- Approving, dismissing and starting runs need an approver listed in
+  `[policy]`.
+- Comments by the bot account are ignored.
+
+## Sandboxing
+
+Agents, tests, scanners and proofs run in Docker or Podman with:
+- network off;
+- a read-only root filesystem with a tmpfs;
+- a non-root user;
+- all capabilities dropped and no new privileges;
+- limits on CPU, memory, process count and time.
+
+Dependency installation reaches only allow-listed registries, through an
+egress proxy. The coding agent cannot see the data directory where hidden
+tests are sealed.
+
+## No auto-merge
+
+AttestMR opens drafts and marks them ready for review. It has no merge
+operation; humans merge.
+
+## Secrets
+
+- Keys and tokens come from environment variables and are registered with
+  a redactor.
+- Logs, events, reports and reviewer prompts are redacted, both for
+  registered values and for known token patterns.
+- Hidden tests are encrypted at rest with age.
+- Git pushes pass the token through git's environment configuration, not
+  the URL or arguments.
+- Webhook signatures and tokens are compared in constant time.
+
+## Not covered
+
+- A compromised host or container runtime.
+- A malicious model provider.
+- An approver who approves a bad spec or dismisses a real finding.
+- Defects that no reviewer, test or scanner notices.

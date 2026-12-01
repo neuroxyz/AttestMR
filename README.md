@@ -1,11 +1,272 @@
 # AttestMR
 
-AttestMR turns business documents into reviewed merge requests on GitHub and GitLab. It extracts requirements from the documents, writes hidden acceptance tests the coding agent never sees, drives existing coding agent CLIs as sandboxed workers, detects test cheating, runs mutation testing and security scanners, and runs blind reviews in which every review comment must carry executable proof. Humans approve the spec and humans merge; AttestMR never does. The core is written in Rust, with a thin VS Code extension in TypeScript.
+AttestMR turns business documents into merge requests that arrive already
+tested, security-checked and blind-reviewed, and every review comment comes
+with executable proof.
 
-**Status: work in progress.** Nothing here is usable yet.
+It is not a coding agent. It drives agents you already use (Claude Code,
+Codex CLI, OpenCode or any command-line agent) inside a sandbox, then checks
+their work. It writes acceptance tests the agent never sees. It catches tests
+that were deleted or weakened, and runs security scanners and mutation
+testing. Two models from different families review the change blind, and a
+blocking comment needs a failing test behind it. It opens a **draft** merge
+request on GitHub or GitLab. **It never merges; people do.**
+
+> Status: 0.1.0, early. See [Limitations](#limitations-and-roadmap).
+
+<!-- Demo GIF: record a 60-second run (upload a document, approve the spec, watch the MR appear) and save it as docs/assets/demo.gif. -->
+
+## Quickstart
+
+1. **Install** the `attestmr` binary from the
+   [latest release](../../releases/latest). On Linux or macOS:
+
+   ```sh
+   curl --proto '=https' --tlsv1.2 -LsSf https://github.com/neuroxyz/AttestMR/releases/latest/download/attestmr-cli-installer.sh | sh
+   ```
+
+   On Windows, use the PowerShell installer from the same release. You
+   also need Docker or Podman for the sandbox.
+
+2. **Configure** the repository:
+
+   ```sh
+   attestmr init          # writes a commented attestmr.toml
+   attestmr seal keygen   # key that encrypts the hidden tests; store it as a CI secret
+   ```
+
+   Set the providers for each role in `attestmr.toml`. The coder, the
+   hidden-test author and the two reviewers should not all be the same
+   model.
+
+3. **Add CI.** Use the [GitHub Action](docs/src/ci.md#github-actions) or the
+   [GitLab component](docs/src/ci.md#gitlab-ci). On GitLab you can also run
+   the webhook server, `attestmr serve`.
+
+4. **Start a run.** Label a merge request that adds a document with
+   `attestmr`, or run it locally:
+
+   ```sh
+   attestmr ingest docs/requirements/orders.md
+   ```
+
+5. **Approve the spec.** Read `SPEC.md` and answer the open questions, then
+   approve it with `/attestmr approve` on the MR, `attestmr spec approve
+   <run>`, or the editor extension.
+
+6. **Review the draft MR.** It carries a report with:
+   - the requirement checklist;
+   - what changes for users;
+   - anything nobody asked for;
+   - proven defects with their proofs;
+   - security findings;
+   - the risk score;
+   - the cost.
+
+   The MR is marked ready only when nothing blocks.
+
+## How it works
+
+![AttestMR pipeline](docs/assets/pipeline.svg)
+
+Every step runs in a container with the network off, except dependency
+installation through an allow-listing proxy. Every decision is written to an
+append-only event log, and reports are built from that log.
+
+## Features
+
+- **A. Specs from documents.**
+  - Reads Markdown, text, PDF, Word and HTML, in English or Bangla.
+  - Extracts numbered requirements with Given/When/Then criteria.
+  - Turns ambiguities into open questions instead of guesses, and lists
+    contradictions between documents.
+  - Flags text that tries to instruct an AI. It is shown to the approver,
+    never acted on.
+- **B. Human approval.**
+  - Nothing is built until a person approves the spec.
+  - The approved spec is hashed and frozen.
+- **C. Hidden acceptance tests.**
+  - A different model writes tests from the spec alone.
+  - Each test must fail against a do-nothing stub, otherwise it is useless.
+  - The tests are encrypted and kept away from the coding agent.
+  - On failure, the agent learns only which requirement failed, never the
+    test.
+- **D. Existing agents as workers.**
+  - Claude Code, Codex CLI, OpenCode or any CLI runs headless in a sandbox,
+    on its own worktree and branch.
+  - Changes outside allowed paths, to CI files, or containing secrets are
+    rejected.
+- **E. Behaviour summary.**
+  - The report says what changes for users.
+  - It lists changes nobody asked for, such as scope creep, hidden
+    behaviour or possible backdoors, and requirements not delivered.
+- **F. Cheating detection.**
+  - Catches deleted, skipped and weakened tests, code that special-cases
+    test inputs, swallowed errors, tampered CI or test config, and
+    hard-coded outputs.
+  - High-severity findings block.
+- **G. Blind review with proof.**
+  - Two reviewers from different model families never see the agent's
+    transcript or prompts.
+  - A blocking comment needs a proof: a test or script that fails on the
+    branch, passes on the base for regressions, survives three runs, and
+    matches the cited requirement.
+  - Findings both reviewers raise without proof become non-blocking
+    questions. Disagreements go to a person.
+- **H. Security.**
+  - Semgrep, gitleaks, OSV-Scanner and language linters, reporting only
+    new findings.
+  - Every new dependency is checked for existence, age, popularity,
+    typosquatting, install scripts and license.
+- **I. Mutation testing.** Changed lines are mutated to show what the tests
+  do not catch.
+- **J. Risk routing.**
+  - A score built from blast radius, sensitive paths, history and change
+    shape decides review depth and which approvers are requested.
+  - Related past incidents are shown to reviewers.
+- **K. Learning.**
+  - Verdicts on posted comments become precision per category and model.
+  - Categories with low precision are muted for unproven questions, never
+    for proven findings.
+  - Frequent dismissal reasons become repository conventions, once a
+    person approves them.
+
+AttestMR also includes:
+- a VS Code extension (works in other VS Code-compatible editors);
+- a webhook server;
+- `attestmr stats` for review statistics.
+
+## Benchmark
+
+`bench/` compares AttestMR (S4) with simpler setups on injected defects,
+real clean commits and 15 feature tasks: single-model review (S1),
+self-critique (S2), and blind cross-model review without proofs (S3).
+
+The published results are **offline only** so far. They cover the
+deterministic gates on 189 merge requests across 3 seeds, with no model
+calls. Values are means with 95% bootstrap intervals.
+
+| | S4 (full) | S6 (no cheating detector) |
+|---|---|---|
+| Test-cheating patterns caught | 55% (42–67) | 0% |
+| Invented dependencies caught | 100% | 100% |
+| False-positive comments per clean MR | 0.43 (0.10–1.00) | 0.03 (0.00–0.10) |
+
+Two of the seven cheating patterns are missed entirely. Most false
+positives come from lint-config edits that look like test tampering. Details
+are in [bench/results/RESULTS.md](bench/results/RESULTS.md) and
+[bench/KNOWN_LIMITATIONS.md](bench/KNOWN_LIMITATIONS.md).
+
+The model comparison (S1–S6) has not been run yet. It needs provider keys;
+`attestmr-bench all --size quick` runs it.
+
+<p>
+  <img src="bench/results/plots/precision-vs-catch.svg" alt="Precision against catch rate" width="420">
+  <img src="bench/results/plots/comments-per-mr.svg" alt="Comments per merge request" width="420">
+</p>
+
+## Security model
+
+- **Untrusted input.**
+  - Documents, repository content, issue and comment text, and model output
+    are data, never instructions to AttestMR.
+  - Model prompts wrap such content in delimited data blocks with invisible
+    Unicode removed.
+  - Comment commands count only at the start of a line, from
+    forge-authenticated authors who are listed approvers.
+- **Sandboxing.**
+  - Agents, tests, scanners and proofs run in Docker or Podman with the
+    network off, a read-only root filesystem, no capabilities, a non-root
+    user, and CPU, memory and time limits.
+  - Dependency installation goes through an allow-listing proxy.
+- **No auto-merge.**
+  - The forge clients have no merge operation, and a test checks that no
+    merge endpoint appears in their code.
+  - AttestMR marks a draft ready for review. People merge.
+- **Secrets.**
+  - API keys and tokens come from environment variables and are registered
+    with a redactor.
+  - Logs, events, reports and reviewer prompts are redacted.
+  - Hidden tests are encrypted at rest with
+    [age](https://age-encryption.org).
+  - Git pushes pass the token through git's environment configuration,
+    never in the URL or arguments.
+- **What it does not protect against.**
+  - A compromised container runtime or host.
+  - A malicious model provider.
+  - A person with approver rights who approves a bad spec or dismisses a
+    real finding.
+  - Defects that no reviewer, test or scanner notices.
+  - The sandbox limits what an agent can reach. It does not make the
+    agent's code correct.
+
+## Related tools
+
+Comparisons below were checked against each project's official pages on
+2026-12-01.
+
+- **AI code editors.** [Cursor](https://cursor.com), Windsurf (now
+  [Devin Desktop](https://devin.ai/desktop)) and
+  [Zed](https://zed.dev/agentic) put an agent in the editor. Some also run
+  cloud agents or review pull requests. AttestMR is not an editor. It runs
+  after the code is written, or drives an agent headless.
+- **Agent orchestrators.** [OpenHands](https://github.com/All-Hands-AI/OpenHands)
+  (MIT) runs coding agents, including third-party ones, on local or cloud
+  backends. [Aider](https://aider.chat) (Apache-2.0) pair-programs in the
+  terminal.
+  [GitHub Copilot coding agent](https://docs.github.com/en/copilot/concepts/agents/coding-agent/about-coding-agent)
+  opens pull requests from issues. AttestMR also drives agents, but its
+  focus is the checks around them: a frozen spec, hidden tests, cheating
+  detection and gates.
+- **AI review bots.** [CodeRabbit](https://docs.coderabbit.ai),
+  [PR-Agent](https://github.com/qodo-ai/pr-agent) (MIT, now
+  community-maintained; hosted product now [Qodo](https://www.qodo.ai)) and
+  [Copilot code review](https://docs.github.com/en/copilot/concepts/agents/code-review)
+  review pull requests. CodeRabbit's Verify can run a PR in a sandbox.
+  - Their public docs do not state that comments require an executable
+    proof, or that acceptance tests are withheld from the coding agent.
+  - AttestMR posts blocking comments only with a proof that fails on the
+    branch.
+
+These tools can be combined with AttestMR. For example, one of them can be
+the coding agent, or review alongside it.
+
+## Limitations and roadmap
+
+- **Early software.** The full model comparison is not benchmarked yet, and
+  feature tasks are small and Python-only.
+- **Hidden tests** are written for Python (pytest) and TypeScript (vitest). Rust hidden tests are
+  not yet supported.
+- **Scanners and dependency installation** need an egress proxy image that
+  contains the `attestmr` binary.
+- **The OpenCode adapter** parses an output format that OpenCode does not
+  document. It may break with OpenCode updates.
+- **The cheating detector** misses some patterns (see
+  [the benchmark](bench/KNOWN_LIMITATIONS.md)). It also flags some
+  legitimate lint-config edits.
+- **GitLab approval rules** need GitLab Premium. On Free, reviewers are
+  requested instead.
+- **Roadmap:**
+  - the full model benchmark;
+  - Rust and Go hidden tests;
+  - a published sandbox image with scanners;
+  - embedding search for incident memory;
+  - richer spec-mismatch checks on real-world documents.
+
+## Documentation
+
+The [book](docs/src/SUMMARY.md) covers:
+- configuration;
+- each pipeline step;
+- proof types;
+- cheating patterns;
+- risk factors;
+- forge setup;
+- worker adapters;
+- Bangla support;
+- the FAQ.
 
 ## License
 
-Licensed under either of [Apache License, Version 2.0](LICENSE-APACHE) or [MIT license](LICENSE-MIT) at your option.
-
-Unless you explicitly state otherwise, any contribution intentionally submitted for inclusion in this project by you, as defined in the Apache-2.0 license, shall be dual licensed as above, without any additional terms or conditions.
+Dual-licensed under [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), at
+your option.

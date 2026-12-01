@@ -1,0 +1,12 @@
+[book]
+title = "AttestMR"
+description = "Turn business documents into tested, security-checked, blind-reviewed merge requests."
+language = "en"
+src = "src"
+
+[build]
+build-dir = "book"
+
+[output.html]
+git-repository-url = "https://github.com/neuroxyz/AttestMR"
+edit-url-template = "https://github.com/neuroxyz/AttestMR/edit/main/docs/{path}"

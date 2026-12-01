@@ -1,0 +1,278 @@
+# Configuration reference
+
+<!-- Generated from docs/config.schema.json by the attestmr-core tests; do not edit by hand. -->
+
+AttestMR reads `attestmr.toml` from the repository root. Every section is optional and unknown keys are rejected. `attestmr init` writes a commented starting point. The machine-readable schema is [`config.schema.json`](../config.schema.json).
+
+## `[forge]`
+
+| Key | Type | Default | Description |
+|---|---|---|---|
+| `base_url` | string |  | API base URL for self-hosted instances; defaults to the public service. |
+| `bot_username` | string |  | AttestMR's own forge account; its comments are never treated as commands. |
+| `kind` | one of `"github"`, `"gitlab"` |  |  |
+| `project` | string |  | `owner/repo` on GitHub, `group/project` on GitLab. |
+| `run_url` | string |  | Link to a run's event log in reports, with `{run}` for the run id (e.g. `https://attestmr.example.com/runs/{run}`). |
+| `token_env` | string |  | Environment variable with a token (GitHub PAT or GitLab project/group token). |
+| `webhook_secret_env` | string |  | Environment variable with the webhook secret (GitHub HMAC key or GitLab secret token). |
+
+## `[forge.github_app]`
+
+| Key | Type | Default | Description |
+|---|---|---|---|
+| `client_id` | string |  | The app's client ID (recommended by GitHub) or numeric app ID. |
+| `installation_id` | integer |  | Looked up from the repository when not set. |
+| `private_key_env` | string |  | Environment variable holding the app's PEM private key. |
+
+## `[ingest]`
+
+| Key | Type | Default | Description |
+|---|---|---|---|
+| `max_document_mb` | integer | `20` | Larger documents are refused. |
+| `pdf_image` | string |  | Image with `pdftotext` (poppler-utils). PDFs are converted inside the sandbox when set; otherwise a built-in Rust extractor is used. |
+
+## `[memory]`
+
+Incident memory: past incidents and bug fixes shown to reviewers.
+
+| Key | Type | Default | Description |
+|---|---|---|---|
+| `max_fix_commits` | integer | `2000` | How many bug-fix commits to index, newest first. |
+| `max_notes` | integer | `8` | Matches shown to reviewers per change. |
+| `postmortem_dirs` | list of string | see `attestmr init` | Folders (relative to the repository) with postmortems or incident write-ups. |
+
+## `[paths]`
+
+| Key | Type | Default | Description |
+|---|---|---|---|
+| `allowed` | list of string | `["**"]` | Globs the coder may change. Anything else is rejected after the worker exits. |
+| `sensitive` | list of string | `[]` | Globs that raise the risk score (auth, payments, migrations, ...). |
+
+## `[policy]`
+
+| Key | Type | Default | Description |
+|---|---|---|---|
+| `required_approvers` | list of string | `[]` | Users or groups always requested as MR approvers. |
+| `routing` | list of table | see `attestmr init` | Risk-based routing: the rule with the highest `min_score` at or below the change's risk score decides review depth and approvers. |
+| `spec_approvers` | list of string | `[]` | Users or groups allowed to approve specs. |
+
+## `[policy.budgets]`
+
+| Key | Type | Default | Description |
+|---|---|---|---|
+| `max_usd_per_run` | number |  | Hard limit for all model calls in one run. `None` means unlimited. |
+
+## `[policy.budgets.max_usd_per_step]`
+
+Optional tighter limits for single steps.
+
+| Key | Type | Default | Description |
+|---|---|---|---|
+| `cheat_check` | number |  | Amount in US dollars |
+| `code` | number |  | Amount in US dollars |
+| `hidden_tests` | number |  | Amount in US dollars |
+| `ingest` | number |  | Amount in US dollars |
+| `learn` | number |  | Amount in US dollars |
+| `mutation` | number |  | Amount in US dollars |
+| `open_mr` | number |  | Amount in US dollars |
+| `review` | number |  | Amount in US dollars |
+| `risk` | number |  | Amount in US dollars |
+| `security` | number |  | Amount in US dollars |
+| `spec_approval` | number |  | Amount in US dollars |
+| `test` | number |  | Amount in US dollars |
+
+## `[policy.cheating]`
+
+| Key | Type | Default | Description |
+|---|---|---|---|
+| `block_at` | one of `"low"`, `"medium"`, `"high"` | `"high"` | Findings at or above this severity keep the MR from being marked ready. |
+| `enabled` | boolean | `true` | Run the test-integrity (cheating) detector. Off only for ablation studies. |
+| `severity` | table of one of `"low"`, `"medium"`, `"high"` |  | Severity per finding kind, e.g. `{ ERROR_SWALLOWED = "high" }`. |
+
+## `[policy.hidden_tests]`
+
+| Key | Type | Default | Description |
+|---|---|---|---|
+| `allow_same_model` | boolean | `false` | Allow the test author to be the same model as the coder. Weakens the exam: a model tends to share blind spots with itself. |
+| `enabled` | boolean | `true` | Write and run hidden acceptance tests. Turning this off removes the strongest check on whether requirements are met; it exists for ablation studies and repositories without a supported test framework. |
+| `max_retries` | integer | `2` | Coder attempts after the first when hidden tests fail. |
+| `publish_after_approval` | boolean | `false` | After a human approves the MR, propose a follow-up commit adding the hidden tests to the repository as a permanent acceptance suite. |
+| `seal_key_env` | string | `"ATTESTMR_SEAL_KEY"` | Environment variable holding the age identity that seals hidden tests. |
+
+## `[policy.learn]`
+
+What AttestMR may change on its own from reviewer verdicts. Every change is logged as an event and shown in the report.
+
+| Key | Type | Default | Description |
+|---|---|---|---|
+| `convention_min_dismissals` | integer | `3` | Similar dismissal reasons needed to propose a repository convention. |
+| `enabled` | boolean | `true` | Apply learned policies at all. |
+| `min_verdicts` | integer | `10` | Accepted plus dismissed verdicts a cell needs before it counts. |
+| `mute_upper_bound` | number | `0.5` | Unproven (AGREED) findings of a category are muted when the upper bound of its 95% precision interval is below this. PROVEN findings are never muted automatically. |
+| `prefer_precise_reviewer` | boolean | `true` | With a single-reviewer route for medium risk, use the reviewer whose model has the higher precision on this repository. |
+
+## `[policy.mutation]`
+
+| Key | Type | Default | Description |
+|---|---|---|---|
+| `enabled` | boolean | `false` | Run mutation testing on every run. Risk routing can also require it. |
+| `max_changed_lines` | integer | `300` | Above this many changed lines, a deterministic sample is mutated and the report says so. |
+| `timeout_secs` | integer | `1800` | Time box for each mutation run (visible and hidden tests run separately). |
+
+## `[policy.quality]`
+
+| Key | Type | Default | Description |
+|---|---|---|---|
+| `add_tests_attempts` | integer | `1` | How many times the coder is asked to add missing tests. |
+| `min_changed_line_coverage` | number | `0.8` | Below this share of covered changed lines, the coder is asked to add tests. |
+
+## `[policy.review]`
+
+| Key | Type | Default | Description |
+|---|---|---|---|
+| `add_regression_tests` | boolean | `false` | Add verified proof tests to the MR as regression tests, in a separate commit. |
+| `context_budget_chars` | integer | `24000` | Characters of related code (definitions and callers) given to reviewers. |
+| `max_fix_loops` | integer | `2` | Rounds of "fix the proven findings, then review again". |
+| `proof_runs` | integer | `3` | Each proof runs this many times; inconsistent results mean flaky, rejected. |
+
+## `[pricing]`
+
+Prices per model id, used for cost tracking and budgets.
+
+## `[pricing.<name>]`
+
+USD per million tokens.
+
+| Key | Type | Default | Description |
+|---|---|---|---|
+| `cache_read_per_mtok` | number |  |  |
+| `cache_write_per_mtok` | number |  |  |
+| `input_per_mtok` | number |  |  |
+| `output_per_mtok` | number |  |  |
+
+## `[project]`
+
+| Key | Type | Default | Description |
+|---|---|---|---|
+| `build_commands` | list of string | `[]` |  |
+| `cli_command` | string |  | How to invoke the project's CLI, for contracts with CLI commands (e.g. "python -m orders.cli"). |
+| `coverage_command` | string |  | Runs the tests with coverage. Defaults per language: coverage.py, c8, cargo-llvm-cov. |
+| `coverage_format` | one of `"coverage_py"`, `"istanbul"`, `"llvm_cov"` |  |  |
+| `coverage_report` | string |  | Report written by `coverage_command`, relative to the repository root. |
+| `install_commands` | list of string | `[]` | Dependency installation, run with network access to `[sandbox] registries` only. |
+| `languages` | list of one of `"python"`, `"typescript"`, `"javascript"`, `"rust"` | `[]` |  |
+| `lint_commands` | list of string | `[]` |  |
+| `serve_command` | string |  | Starts the service for contracts with HTTP endpoints; must listen on `serve_port`. |
+| `serve_port` | integer | `8000` |  |
+| `team_language` | one of `"en"`, `"bn"` | `"en"` | Language used for human-facing text such as specs and summaries. |
+| `test_commands` | list of string | `[]` | Shell commands run inside the sandbox, from the repository root. |
+
+## `[providers]`
+
+Named LLM providers. The key is a free-form name used in reports.
+
+## `[providers.<name>]`
+
+| Key | Type | Default | Description |
+|---|---|---|---|
+| `api_key_env` | string |  | Name of the environment variable holding the API key. Keys never live in this file. |
+| `base_url` | string |  | Overrides the provider's default endpoint, e.g. for a proxy or a local server. |
+| `kind` | one of `"anthropic"`, `"openai_compatible"` |  |  |
+| `max_output_tokens` | integer | `8192` |  |
+| `max_retries` | integer | `2` | Retries for transient HTTP failures (rate limits, overload), not for bad output. |
+| `model` | string |  |  |
+| `native_structured_output` | boolean | `false` | Ask the provider to enforce the JSON schema itself. Output is validated locally either way. |
+| `roles` | list of one of `"coder"`, `"test_author"`, `"reviewer_a"`, `"reviewer_b"`, `"triage"`, `"summary"`, `"judge"` | `[]` |  |
+| `timeout_secs` | integer | `600` |  |
+
+## `[providers.<name>.anthropic]`
+
+| Key | Type | Default | Description |
+|---|---|---|---|
+| `api_version` | string |  | Value of the `anthropic-version` header. |
+| `workspace_id` | string |  | Required for organization-scoped keys. |
+
+## `[providers.<name>.openai]`
+
+| Key | Type | Default | Description |
+|---|---|---|---|
+| `max_tokens_field` | one of `"max_completion_tokens"`, `"max_tokens"` | `"max_completion_tokens"` | Which request field carries the output limit. OpenAI deprecated `max_tokens`, but many local servers still only understand it. |
+| `seed` | integer |  |  |
+| `system_role` | one of `"system"`, `"developer"` | `"system"` | Role used for the system prompt. Newer OpenAI models prefer `developer`. |
+| `temperature` | number |  |  |
+
+## `[sandbox]`
+
+| Key | Type | Default | Description |
+|---|---|---|---|
+| `cpus` | number | `2.0` |  |
+| `egress_proxy_image` | string |  | Image that runs the egress proxy for allow-listed network steps. |
+| `memory_mb` | integer | `4096` |  |
+| `output_limit_bytes` | integer | `262144` | Bytes kept from each of stdout and stderr. |
+| `pids_limit` | integer | `512` |  |
+| `registries` | list of string | see `attestmr init` | Hosts reachable from dependency-installation steps. Everything else stays blocked. |
+| `runtime` | one of `"docker"`, `"podman"`, `"auto"` | `"auto"` |  |
+| `timeout_secs` | integer | `900` |  |
+| `tmpfs_mb` | integer | `1024` |  |
+
+## `[sandbox.images]`
+
+Base image per language.
+
+| Key | Type | Default | Description |
+|---|---|---|---|
+| `javascript` | string |  |  |
+| `python` | string |  |  |
+| `rust` | string |  |  |
+| `typescript` | string |  |  |
+
+## `[security]`
+
+Scanners, package checks and the security gate.
+
+| Key | Type | Default | Description |
+|---|---|---|---|
+| `block_severities` | list of string | `["critical","high"]` | Severities that block the MR; others only warn. |
+| `dismiss` | list of table | `[]` | Findings dropped by rule, with the reason shown in the report. |
+| `eslint_node_path` | string | `"/usr/local/lib/node_modules"` | Module search path for eslint-plugin-security in the eslint image. |
+| `hosts` | table of list of string | see below | Hosts each scanner may reach. Scanners not listed run with the network off. |
+| `images` | table of string | see below | Image per scanner. A scanner without an image is not run. |
+| `license_allow` | list of string | see `attestmr init` | Licenses new dependencies may use (SPDX ids). |
+| `min_package_age_days` | integer | `30` | Packages younger than this are flagged. |
+| `registry_urls` | table of string |  | Base URLs of the package registries; overridable for mirrors and tests. |
+| `semgrep_configs` | list of string | `["p/default"]` | Semgrep rulesets (registry names or paths inside the repository). |
+
+## `[storage]`
+
+| Key | Type | Default | Description |
+|---|---|---|---|
+| `data_dir` | string |  | Where events, hidden tests and transcripts live. Must be outside the repository. |
+| `database_url` | string |  | `sqlite://...` or `postgres://...`. Defaults to SQLite in the data directory. Can also be set with ATTESTMR_DATABASE_URL, which keeps credentials out of the file. |
+
+## `[workers]`
+
+Coding agents AttestMR drives. AttestMR has no coding agent of its own.
+
+| Key | Type | Default | Description |
+|---|---|---|---|
+| `agents` | table of table |  |  |
+| `bot_email` | string | `"attestmr@localhost"` |  |
+| `bot_name` | string | `"AttestMR"` | Identity for commits made on the work branch. |
+| `default` | string |  | Name of the agent in `agents` used for coding. |
+| `keep_worktrees` | boolean | `false` | Keep worktrees after the run for inspection. |
+| `max_binary_kb` | integer | `256` | Binary files larger than this are rejected. |
+
+## `[workers.agents.<name>]`
+
+| Key | Type | Default | Description |
+|---|---|---|---|
+| `api_key_env` | string |  | Environment variable with the agent's API key; passed into the sandbox for this step only. |
+| `codex_sandbox` | string |  | Codex only: value for `--sandbox`. |
+| `command` | list of string | `[]` | For `command`: argv template. Placeholders: {task_file}, {workdir}, {model}. |
+| `endpoints` | list of string | `[]` | Hosts the agent may reach (its model API). Package registries are added from [sandbox]. |
+| `image` | string |  | Container image with the agent CLI installed. |
+| `kind` | one of `"claude_code"`, `"codex"`, `"opencode"`, `"command"` |  |  |
+| `max_budget_usd` | number |  | Spend cap passed to agents that support one. |
+| `max_turns` | integer |  |  |
+| `model` | string |  | Model id passed to the agent; also used to keep the hidden-test author independent. |
+| `timeout_secs` | integer | `3600` |  |

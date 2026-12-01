@@ -1,0 +1,66 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1030 430" role="img" aria-labelledby="t d">
+  <title id="t">AttestMR pipeline</title>
+  <desc id="d">Business documents become a spec that a person approves. Hidden acceptance tests are written and sealed. A coding agent works in a sandbox. Its branch goes through tests, the cheating detector, security checks, risk scoring, mutation testing and a blind two-model review with executable proofs. Proven defects go back to the agent. The result is a draft merge request with a report; a person merges.</desc>
+  <style>
+    .box{fill:#f6f8fa;stroke:#8c959f;stroke-width:1.2}
+    .human{fill:#fff8c5;stroke:#bf8700}
+    .seal{fill:#f3e8ff;stroke:#8250df}
+    .gate{fill:#ddf4ff;stroke:#0969da}
+    .out{fill:#dafbe1;stroke:#1a7f37}
+    text{font:13px system-ui,-apple-system,"Segoe UI",sans-serif;fill:#1f2328}
+    .small{font-size:11px;fill:#59636e}
+    .title{font-weight:600}
+    .arrow{stroke:#59636e;stroke-width:1.5;fill:none;marker-end:url(#a)}
+    .loop{stroke:#cf222e;stroke-dasharray:5 4}
+    .lane{font-size:11px;letter-spacing:.06em;fill:#59636e}
+    @media (prefers-color-scheme:dark){
+      .box{fill:#161b22;stroke:#6e7681}.human{fill:#3b2e00;stroke:#d29922}.seal{fill:#2a1a3e;stroke:#a371f7}
+      .gate{fill:#0c2d4a;stroke:#4493f8}.out{fill:#0f2e1a;stroke:#3fb950}
+      text{fill:#e6edf3}.small,.lane{fill:#9198a1}.arrow{stroke:#9198a1}.loop{stroke:#f85149}
+    }
+  </style>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" fill="#59636e"/></marker>
+  </defs>
+
+  <text class="lane" x="20" y="28">SPECIFY</text>
+  <rect class="box" x="20" y="40" width="150" height="62" rx="8"/>
+  <text class="title" x="34" y="66">Documents</text><text class="small" x="34" y="85">English or বাংলা</text>
+  <rect class="box" x="200" y="40" width="160" height="62" rx="8"/>
+  <text class="title" x="214" y="66">Ingest</text><text class="small" x="214" y="85">requirements, flags</text>
+  <rect class="box human" x="390" y="40" width="160" height="62" rx="8"/>
+  <text class="title" x="404" y="66">Spec approval</text><text class="small" x="404" y="85">a person approves; frozen</text>
+  <rect class="box seal" x="580" y="40" width="180" height="62" rx="8"/>
+  <text class="title" x="594" y="66">Hidden tests</text><text class="small" x="594" y="85">written blind, sealed with age</text>
+  <rect class="box" x="790" y="40" width="170" height="62" rx="8"/>
+  <text class="title" x="804" y="66">Code</text><text class="small" x="804" y="85">existing agent, sandboxed</text>
+  <path class="arrow" d="M170 71h28"/><path class="arrow" d="M360 71h28"/><path class="arrow" d="M550 71h28"/><path class="arrow" d="M760 71h28"/>
+
+  <text class="lane" x="20" y="158">CHECK</text>
+  <path class="arrow" d="M875 102v40H95v26"/>
+  <rect class="box gate" x="20" y="170" width="150" height="62" rx="8"/>
+  <text class="title" x="34" y="196">Tests</text><text class="small" x="34" y="215">visible, hidden, coverage</text>
+  <rect class="box gate" x="200" y="170" width="160" height="62" rx="8"/>
+  <text class="title" x="214" y="196">Cheat check</text><text class="small" x="214" y="215">tampered tests</text>
+  <rect class="box gate" x="390" y="170" width="160" height="62" rx="8"/>
+  <text class="title" x="404" y="196">Security</text><text class="small" x="404" y="215">scanners, package checks</text>
+  <rect class="box gate" x="580" y="170" width="180" height="62" rx="8"/>
+  <text class="title" x="594" y="196">Risk + mutation</text><text class="small" x="594" y="215">routing, surviving mutants</text>
+  <rect class="box gate" x="790" y="170" width="170" height="62" rx="8"/>
+  <text class="title" x="804" y="196">Blind review</text><text class="small" x="804" y="215">2 models, proof required</text>
+  <path class="arrow" d="M170 201h28"/><path class="arrow" d="M360 201h28"/><path class="arrow" d="M550 201h28"/><path class="arrow" d="M760 201h28"/>
+  <path class="arrow loop" d="M960 201c55 0 55-130 2-130"/>
+  <text class="small" x="1020" y="138" text-anchor="middle" transform="rotate(90 1020 138)">proven defects → fix</text>
+
+  <text class="lane" x="20" y="288">DELIVER</text>
+  <path class="arrow" d="M875 232v40H555v26"/>
+  <rect class="box out" x="390" y="300" width="330" height="70" rx="8"/>
+  <text class="title" x="404" y="326">Draft MR + report</text><text class="small" x="404" y="345">ready for review only when nothing blocks;</text><text class="small" x="404" y="361">approvers requested from the risk route</text>
+  <rect class="box human" x="760" y="300" width="200" height="70" rx="8"/>
+  <text class="title" x="774" y="326">A person merges</text><text class="small" x="774" y="345">AttestMR never merges</text>
+  <path class="arrow" d="M720 335h38"/>
+  <rect class="box" x="20" y="300" width="330" height="70" rx="8"/>
+  <text class="title" x="34" y="326">Learn</text><text class="small" x="34" y="345">verdicts → precision → muting, conventions</text><text class="small" x="34" y="361">(changes need a person's approval)</text>
+  <path class="arrow" d="M390 335h-38"/>
+  <text class="small" x="20" y="410">Every step runs in a container with the network off unless it installs dependencies. Every decision is an event in an append-only log.</text>
+</svg>
