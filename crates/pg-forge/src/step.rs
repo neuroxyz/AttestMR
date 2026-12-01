@@ -168,6 +168,7 @@ impl StepHandler for OpenMrStep {
             .as_ref()
             .and_then(|f| f.run_url.as_ref())
             .map(|u| u.replace("{run}", &ctx.run.id.to_string()));
+        let policy = learned_policy(ctx, &s.config).await?;
         let report = render(&ReportInput {
             run_id: ctx.run.id.to_string(),
             spec: &spec,
@@ -176,6 +177,7 @@ impl StepHandler for OpenMrStep {
             usage,
             events_url,
             dismissals: dismissals(&ctx.store, ctx.run.id).await?,
+            policy: Some(policy.clone()),
         });
         // Scanner messages and proofs can quote secrets from the code under review.
         let body = s.redactor.redact_str(&report.markdown);
@@ -389,6 +391,9 @@ pub async fn local_report(
         usage,
         events_url,
         dismissals: dismissals(store, run.id).await?,
+        policy: pg_learn::current_policy(store, &run.repo, &config.policy.learn)
+            .await
+            .ok(),
     }))
 }
 
@@ -439,4 +444,33 @@ pub async fn refresh_mr(
         StepOutcome::Completed(v) => Ok(v),
         other => Ok(serde_json::json!({ "outcome": format!("{other:?}") })),
     }
+}
+
+/// The repository's learned policy, logged on the run whenever it differs
+/// from what this run last used, so every change is auditable.
+async fn learned_policy(
+    ctx: &StepContext,
+    config: &Config,
+) -> Result<pg_learn::policy::LearnedPolicy, StepError> {
+    let policy = pg_learn::current_policy(&ctx.store, &ctx.run.repo, &config.policy.learn)
+        .await
+        .map_err(|e| StepError::Failed(e.to_string()))?;
+    let last = ctx
+        .store
+        .events_of_kind(ctx.run.id, pg_learn::policy::POLICY_EVENT)
+        .await?
+        .pop()
+        .map(|e| e.payload);
+    let now = serde_json::to_value(&policy).unwrap_or_default();
+    if last.as_ref() != Some(&now) && (!policy.is_empty() || last.is_some()) {
+        ctx.store
+            .append_event(
+                ctx.run.id,
+                Some(StepKind::OpenMr),
+                pg_learn::policy::POLICY_EVENT,
+                &now,
+            )
+            .await?;
+    }
+    Ok(policy)
 }

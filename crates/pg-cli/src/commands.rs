@@ -516,3 +516,97 @@ pub async fn learn_sync(ctx: &Context, run: Option<&str>, out: &mut impl Write) 
     }
     Ok(())
 }
+
+fn print_convention(c: &pg_learn::conventions::Convention, out: &mut impl Write) -> Result<()> {
+    let status = match &c.status {
+        pg_learn::conventions::Status::Proposed => "proposed".to_owned(),
+        pg_learn::conventions::Status::Approved { by } => format!("approved by {by}"),
+        pg_learn::conventions::Status::Rejected { by } => format!("rejected by {by}"),
+    };
+    writeln!(
+        out,
+        "{}  [{}] {}  ({} dismissal(s); {status})",
+        c.id, c.category, c.text, c.support
+    )?;
+    Ok(())
+}
+
+pub fn conventions_list(ctx: &Context, repo: &Path, out: &mut impl Write) -> Result<()> {
+    let store = pg_learn::conventions::ConventionStore::new(&ctx.data_dir, repo);
+    let all = store.load()?;
+    if all.is_empty() {
+        writeln!(
+            out,
+            "no conventions yet; run `proofgate conventions review` after some dismissals"
+        )?;
+    }
+    for c in &all {
+        print_convention(c, out)?;
+    }
+    Ok(())
+}
+
+pub async fn conventions_review(
+    ctx: &Context,
+    repo: &Path,
+    approve: &[String],
+    reject: &[String],
+    actor: Option<String>,
+    out: &mut impl Write,
+) -> Result<()> {
+    let repo = repo
+        .canonicalize()
+        .with_context(|| format!("repository {}", repo.display()))?;
+    let actor = local_actor(actor, &repo);
+    let verdicts: Vec<_> =
+        pg_learn::capture::repo_verdicts(&ctx.store, &repo.display().to_string())
+            .await?
+            .into_iter()
+            .map(|(_, v)| v)
+            .collect();
+    let store = pg_learn::conventions::ConventionStore::new(&ctx.data_dir, &repo);
+    let all = store.refresh(pg_learn::conventions::propose(
+        &verdicts,
+        ctx.config.policy.learn.convention_min_dismissals,
+    ))?;
+    if !approve.is_empty() || !reject.is_empty() {
+        for (ids, yes) in [(approve, true), (reject, false)] {
+            for id in ids {
+                print_convention(&store.decide(id, yes, &actor)?, out)?;
+            }
+        }
+        return Ok(());
+    }
+    let proposed: Vec<_> = all
+        .iter()
+        .filter(|c| c.status == pg_learn::conventions::Status::Proposed)
+        .collect();
+    if proposed.is_empty() {
+        writeln!(out, "no proposals waiting for review")?;
+        return Ok(());
+    }
+    use std::io::IsTerminal;
+    if !std::io::stdin().is_terminal() {
+        for c in &proposed {
+            print_convention(c, out)?;
+        }
+        writeln!(
+            out,
+            "approve with --approve <id> or reject with --reject <id>"
+        )?;
+        return Ok(());
+    }
+    for c in proposed {
+        print_convention(c, out)?;
+        write!(out, "approve? [y/n/s=skip] ")?;
+        out.flush()?;
+        let mut line = String::new();
+        std::io::stdin().read_line(&mut line)?;
+        match line.trim() {
+            "y" | "Y" => print_convention(&store.decide(&c.id, true, &actor)?, out)?,
+            "n" | "N" => print_convention(&store.decide(&c.id, false, &actor)?, out)?,
+            _ => writeln!(out, "skipped")?,
+        }
+    }
+    Ok(())
+}

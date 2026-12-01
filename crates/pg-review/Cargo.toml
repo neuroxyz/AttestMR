@@ -12,6 +12,7 @@ async-trait.workspace = true
 ignore.workspace = true
 pg-analysis.workspace = true
 pg-core.workspace = true
+pg-learn.workspace = true
 pg-llm.workspace = true
 pg-quality.workspace = true
 pg-sandbox.workspace = true

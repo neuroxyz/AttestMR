@@ -724,6 +724,61 @@ pub struct PolicyConfig {
     pub mutation: MutationPolicy,
     #[serde(default)]
     pub review: ReviewPolicy,
+    #[serde(default)]
+    pub learn: LearnPolicy,
+}
+
+/// What ProofGate may change on its own from reviewer verdicts. Every change
+/// is logged as an event and shown in the report.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct LearnPolicy {
+    /// Apply learned policies at all.
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+    /// Accepted plus dismissed verdicts a cell needs before it counts.
+    #[serde(default = "default_min_verdicts")]
+    pub min_verdicts: u32,
+    /// Unproven (AGREED) findings of a category are muted when the upper
+    /// bound of its 95% precision interval is below this. PROVEN findings are
+    /// never muted automatically.
+    #[serde(default = "default_mute_upper_bound")]
+    pub mute_upper_bound: f64,
+    /// With a single-reviewer route for medium risk, use the reviewer whose
+    /// model has the higher precision on this repository.
+    #[serde(default = "default_true")]
+    pub prefer_precise_reviewer: bool,
+    /// Similar dismissal reasons needed to propose a repository convention.
+    #[serde(default = "default_convention_min")]
+    pub convention_min_dismissals: u32,
+}
+
+impl Default for LearnPolicy {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            min_verdicts: default_min_verdicts(),
+            mute_upper_bound: default_mute_upper_bound(),
+            prefer_precise_reviewer: true,
+            convention_min_dismissals: default_convention_min(),
+        }
+    }
+}
+
+fn default_true() -> bool {
+    true
+}
+
+fn default_min_verdicts() -> u32 {
+    10
+}
+
+fn default_mute_upper_bound() -> f64 {
+    0.5
+}
+
+fn default_convention_min() -> u32 {
+    3
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -856,6 +911,7 @@ impl Default for PolicyConfig {
             cheating: CheatingPolicy::default(),
             mutation: MutationPolicy::default(),
             review: ReviewPolicy::default(),
+            learn: LearnPolicy::default(),
         }
     }
 }

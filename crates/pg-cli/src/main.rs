@@ -100,6 +100,11 @@ enum Command {
         #[command(subcommand)]
         command: LearnCommand,
     },
+    /// Repository conventions learned from dismissals; inactive until approved.
+    Conventions {
+        #[command(subcommand)]
+        command: ConventionsCommand,
+    },
     /// Incident memory used to give reviewers history notes.
     Memory {
         #[command(subcommand)]
@@ -138,6 +143,28 @@ enum Command {
         /// Comma-separated host names; `*.example.com` allows subdomains.
         #[arg(long, value_delimiter = ',', required = true)]
         allow: Vec<String>,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+enum ConventionsCommand {
+    /// Show every convention and its status.
+    List {
+        #[arg(long, default_value = ".")]
+        repo: PathBuf,
+    },
+    /// Refresh proposals from dismissals, then approve or reject them.
+    /// Without --approve/--reject, asks about each proposal on a terminal.
+    Review {
+        #[arg(long, default_value = ".")]
+        repo: PathBuf,
+        #[arg(long)]
+        approve: Vec<String>,
+        #[arg(long)]
+        reject: Vec<String>,
+        /// Who decides; defaults to the git user.
+        #[arg(long = "as")]
+        actor: Option<String>,
     },
 }
 
@@ -318,6 +345,25 @@ async fn main() -> Result<()> {
                         &mut out,
                     )
                     .await
+                }
+            }
+        }
+        Command::Conventions { command } => {
+            let ctx =
+                context::Context::load(&cli.config, cli.data_dir.as_deref(), cli.allow_same_model)
+                    .await?;
+            match command {
+                ConventionsCommand::List { repo } => {
+                    commands::conventions_list(&ctx, &repo, &mut out)
+                }
+                ConventionsCommand::Review {
+                    repo,
+                    approve,
+                    reject,
+                    actor,
+                } => {
+                    commands::conventions_review(&ctx, &repo, &approve, &reject, actor, &mut out)
+                        .await
                 }
             }
         }

@@ -13,6 +13,7 @@ base64.workspace = true
 jsonwebtoken.workspace = true
 pg-analysis.workspace = true
 pg-core.workspace = true
+pg-learn.workspace = true
 pg-llm.workspace = true
 pg-review.workspace = true
 pg-security.workspace = true

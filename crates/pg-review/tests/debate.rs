@@ -58,6 +58,7 @@ fn input() -> ReviewInput {
         visible_tests: String::new(),
         prior_findings: "[]".into(),
         history_notes: "[]".into(),
+        conventions: vec![],
     }
 }
 

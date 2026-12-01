@@ -25,6 +25,9 @@ pub struct ReviewInput {
     pub prior_findings: String,
     /// Past incidents and fixes touching the same code, as JSON.
     pub history_notes: String,
+    /// Repository conventions a person approved; proposals never get here.
+    #[serde(default)]
+    pub conventions: Vec<String>,
 }
 
 /// Model family: the model id's first word ("claude", "gpt", "qwen3", ...).
@@ -172,13 +175,14 @@ pub fn render(input: &ReviewInput) -> (String, String) {
     }))
     .unwrap_or_default();
     let user = format!(
-        "Approved specification:\n{}\n\nThe change (git diff):\n{}\n\nRelated code:\n{}\n\nVisible tests:\n{}\n\nEarlier gate findings:\n{}\n\nHistory notes:\n{}\n\nReturn your findings as JSON.",
+        "Approved specification:\n{}\n\nThe change (git diff):\n{}\n\nRelated code:\n{}\n\nVisible tests:\n{}\n\nEarlier gate findings:\n{}\n\nHistory notes:\n{}\n\nRepository conventions (approved by the team; do not report what they allow):\n{}\n\nReturn your findings as JSON.",
         untrusted_block("approved specification", &spec),
         untrusted_block("diff", &input.diff),
         untrusted_block("related code", &input.context),
         untrusted_block("visible tests", &input.visible_tests),
         untrusted_block("earlier findings", &input.prior_findings),
         untrusted_block("history notes", &input.history_notes),
+        untrusted_block("repository conventions", &input.conventions.join("\n")),
     );
     (system, user)
 }

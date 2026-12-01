@@ -122,6 +122,7 @@ fn blocked_report_shows_every_section() {
         ],
         events_url: Some("https://proofgate.example/runs/run-1".into()),
         dismissals: vec![],
+        policy: None,
     };
     let report = render(&input);
     assert!(report.markdown.starts_with(MARKER));
@@ -174,6 +175,7 @@ fn ready_report_has_no_blockers() {
         usage: vec![],
         events_url: None,
         dismissals: vec![],
+        policy: None,
     });
     assert!(report.ready(), "{:?}", report.blocking);
     assert!(report.inline.is_empty());
@@ -201,6 +203,7 @@ fn unreadable_findings_block_instead_of_vanishing() {
         usage: vec![],
         events_url: None,
         dismissals: vec![],
+        policy: None,
     });
     assert!(!report.ready());
     assert!(
@@ -245,6 +248,7 @@ fn human_dismissals_unblock_without_rerunning_anything() {
         usage: vec![],
         events_url: None,
         dismissals: vec![dismiss("SEC-1a2b")],
+        policy: None,
     };
     let report = render(&input);
     assert_eq!(report.blocking, vec!["1 proven review finding(s)"]);
@@ -259,4 +263,59 @@ fn human_dismissals_unblock_without_rerunning_anything() {
         .markdown
         .contains("Not blocking: dismissed by alice: fixture data"));
     assert!(report.markdown.contains("SEC-1a2b by alice: fixture data"));
+}
+
+#[test]
+fn learned_muting_hides_questions_but_never_proofs() {
+    use pg_learn::policy::LearnedPolicy;
+    let spec = common::spec("run-5");
+    let mut proven = common::proven_finding();
+    let mut agreed = common::agreed_finding();
+    // Same category for both: only the unproven one may be muted.
+    proven["category"] = json!("maintainability");
+    agreed["category"] = json!("maintainability");
+    let steps = BTreeMap::from([
+        (
+            StepKind::Code,
+            json!({"branch": "b", "hidden_tests": "passing", "not_delivered": []}),
+        ),
+        (
+            StepKind::Review,
+            json!({"findings": [proven, agreed], "blocking": true}),
+        ),
+    ]);
+    let policy = LearnedPolicy {
+        muted_categories: ["maintainability".to_owned()].into(),
+        preferred_reviewer: None,
+        reasons: vec![
+            "muted unproven maintainability findings: 1 of 12 accepted, precision at most 0.35"
+                .into(),
+        ],
+    };
+    let report = render(&ReportInput {
+        run_id: "run-5".into(),
+        spec: &spec,
+        steps,
+        summary: None,
+        usage: vec![],
+        events_url: None,
+        dismissals: vec![],
+        policy: Some(policy),
+    });
+    assert_eq!(
+        report
+            .inline
+            .iter()
+            .map(|i| i.id.as_str())
+            .collect::<Vec<_>>(),
+        vec!["RF-1"],
+        "the proven finding is still posted"
+    );
+    assert!(report
+        .markdown
+        .contains("1 question(s) muted by learned policy"));
+    assert!(report
+        .markdown
+        .contains("Learned policy: muted unproven maintainability"));
+    assert!(!report.ready());
 }

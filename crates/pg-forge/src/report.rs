@@ -14,6 +14,7 @@ use pg_analysis::memory::HistoryNote;
 use pg_analysis::risk::Factor;
 use pg_core::store::UsageRecord;
 use pg_core::{StepKind, Usd};
+use pg_learn::policy::LearnedPolicy;
 use pg_review::debate::{Tier, TieredFinding};
 use pg_review::model::Proof;
 use pg_review::summary::BehaviourSummary;
@@ -38,6 +39,8 @@ pub struct ReportInput<'a> {
     /// Human `/proofgate dismiss` decisions, applied over the step outputs so
     /// the report reflects them without re-running scanners or reviewers.
     pub dismissals: Vec<HumanDismissal>,
+    /// Policy learned from verdicts on this repository.
+    pub policy: Option<LearnedPolicy>,
 }
 
 /// A comment anchored to a diff line.
@@ -502,9 +505,22 @@ pub fn render(input: &ReportInput) -> Report {
         }
         md.push('\n');
     }
-    if by_tier(Tier::Agreed).next().is_some() {
+    // Learned muting applies only to unproven tiers; PROVEN never reaches this check.
+    let muted = |f: &TieredFinding| {
+        input.policy.as_ref().is_some_and(|p| {
+            p.mutes(
+                "AGREED",
+                &serde_json::to_value(f.category)
+                    .ok()
+                    .and_then(|v| v.as_str().map(String::from))
+                    .unwrap_or_default(),
+            )
+        })
+    };
+    let muted_agreed: Vec<&TieredFinding> = by_tier(Tier::Agreed).filter(|f| muted(f)).collect();
+    if by_tier(Tier::Agreed).any(|f| !muted(f)) {
         md.push_str("### Questions both reviewers raised\n\nNo proof; not blocking.\n\n");
-        for f in by_tier(Tier::Agreed) {
+        for f in by_tier(Tier::Agreed).filter(|f| !muted(f)) {
             let lead = &f.members[0].finding;
             let _ = writeln!(
                 md,
@@ -531,6 +547,27 @@ pub fn render(input: &ReportInput) -> Report {
                 ),
             });
         }
+        md.push('\n');
+    }
+    if !muted_agreed.is_empty() {
+        let mut body = String::new();
+        for f in &muted_agreed {
+            let lead = &f.members[0].finding;
+            let _ = writeln!(
+                body,
+                "- **{}** {} {}",
+                f.id,
+                code(&format!(
+                    "{}:{}",
+                    lead.location.file, lead.location.start_line
+                )),
+                esc(&lead.claim)
+            );
+        }
+        md.push_str(&details(
+            &format!("{} question(s) muted by learned policy", muted_agreed.len()),
+            &body,
+        ));
         md.push('\n');
     }
     if by_tier(Tier::Disputed).next().is_some() {
@@ -736,6 +773,17 @@ pub fn render(input: &ReportInput) -> Report {
         let _ = write!(md, " · [event log]({})", url.replace(['(', ')', ' '], ""));
     }
     md.push_str(" · ProofGate never merges.</sub>\n");
+    if let Some(p) = input.policy.as_ref().filter(|p| !p.reasons.is_empty()) {
+        let _ = writeln!(
+            md,
+            "<sub>Learned policy: {}.</sub>",
+            p.reasons
+                .iter()
+                .map(|r| esc(r))
+                .collect::<Vec<_>>()
+                .join("; ")
+        );
+    }
 
     Report {
         markdown: md,

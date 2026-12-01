@@ -53,6 +53,7 @@ fn context_has_definitions_and_callers_and_no_transcript() {
         visible_tests: tests,
         prior_findings: "[]".into(),
         history_notes: "[]".into(),
+        conventions: vec![],
     };
     let (system, user) = render(&input);
     let all = format!("{system}{user}");
@@ -70,4 +71,13 @@ fn context_has_definitions_and_callers_and_no_transcript() {
         );
     }
     assert!(user.contains("source=\"diff\"") && system.contains("FailingTest"));
+
+    // Approved conventions reach reviewers, as data.
+    let mut with = input.clone();
+    with.conventions = vec!["[correctness] broad except is allowed in CLI entry points".into()];
+    let (_, user) = render(&with);
+    assert!(
+        user.contains("broad except is allowed in CLI entry points")
+            && user.contains("repository conventions")
+    );
 }

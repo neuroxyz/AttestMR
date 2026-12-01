@@ -440,6 +440,43 @@
       ],
       "type": "string"
     },
+    "LearnPolicy": {
+      "additionalProperties": false,
+      "description": "What ProofGate may change on its own from reviewer verdicts. Every change\nis logged as an event and shown in the report.",
+      "properties": {
+        "convention_min_dismissals": {
+          "default": 3,
+          "description": "Similar dismissal reasons needed to propose a repository convention.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "enabled": {
+          "default": true,
+          "description": "Apply learned policies at all.",
+          "type": "boolean"
+        },
+        "min_verdicts": {
+          "default": 10,
+          "description": "Accepted plus dismissed verdicts a cell needs before it counts.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "mute_upper_bound": {
+          "default": 0.5,
+          "description": "Unproven (AGREED) findings of a category are muted when the upper\nbound of its 95% precision interval is below this. PROVEN findings are\nnever muted automatically.",
+          "format": "double",
+          "type": "number"
+        },
+        "prefer_precise_reviewer": {
+          "default": true,
+          "description": "With a single-reviewer route for medium risk, use the reviewer whose\nmodel has the higher precision on this repository.",
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
     "MaxTokensField": {
       "enum": [
         "max_completion_tokens",
@@ -621,6 +658,16 @@
             "max_retries": 2,
             "publish_after_approval": false,
             "seal_key_env": "PROOFGATE_SEAL_KEY"
+          }
+        },
+        "learn": {
+          "$ref": "#/$defs/LearnPolicy",
+          "default": {
+            "convention_min_dismissals": 3,
+            "enabled": true,
+            "min_verdicts": 10,
+            "mute_upper_bound": 0.5,
+            "prefer_precise_reviewer": true
           }
         },
         "mutation": {
@@ -1362,6 +1409,13 @@
           "max_retries": 2,
           "publish_after_approval": false,
           "seal_key_env": "PROOFGATE_SEAL_KEY"
+        },
+        "learn": {
+          "convention_min_dismissals": 3,
+          "enabled": true,
+          "min_verdicts": 10,
+          "mute_upper_bound": 0.5,
+          "prefer_precise_reviewer": true
         },
         "mutation": {
           "enabled": false,
