@@ -1,9 +1,10 @@
-//! Blind reviewers, proof verification and debate.
+//! Blind reviewers, proof verification, debate and the behaviour summary.
 
 pub mod debate;
 pub mod inputs;
 pub mod model;
 pub mod step;
+pub mod summary;
 pub mod verify;
 
 pub use inputs::{check_reviewer_independence, render, ReviewInput};
