@@ -42,4 +42,17 @@ suite("ProofGate extension", () => {
     assert.match(await backend.approve(RUN), /approved by/);
     assert.ok(calls().some((c) => c.join(" ").includes(`spec approve ${RUN}`)));
   });
+
+  test("opening a spec reads it from the CLI as JSON and as SPEC.md", async () => {
+    await (await api()).makeBackend();
+    await vscode.commands.executeCommand("proofgate.openSpec", RUN);
+    const reads = calls().filter((c) => c.join(" ").includes(`spec show ${RUN}`));
+    assert.ok(reads.some((c) => c.includes("--json")), "structured spec");
+    assert.ok(reads.some((c) => !c.includes("--json")), "SPEC.md");
+  });
+
+  test("the runs view is contributed", async () => {
+    await vscode.commands.executeCommand("workbench.view.extension.proofgate");
+    await vscode.commands.executeCommand("proofgate.refreshRuns");
+  });
 });

@@ -4,6 +4,8 @@ import * as path from "node:path";
 import * as vscode from "vscode";
 
 import { type Backend, CliBackend, type Exec, ServerBackend } from "./backend";
+import { poll, RunsProvider } from "./runs";
+import { openSpec } from "./spec";
 
 const TOKEN_KEY = "proofgate.serverToken";
 
@@ -84,10 +86,42 @@ export function activate(context: vscode.ExtensionContext): { makeBackend: () =>
       }
     };
 
+  const backend = () => makeBackend(context);
+  const runs = new RunsProvider(backend);
+  const view = vscode.window.createTreeView("proofgate.runs", { treeDataProvider: runs, showCollapseAll: true });
+  const runId = (arg: unknown): string | undefined => (typeof arg === "string" ? arg : undefined);
+
   context.subscriptions.push(
+    view,
+    poll(view, runs),
     vscode.commands.registerCommand("proofgate.newRun", guarded(() => newRun(context))),
-    // Views subscribe to this; on its own it does nothing.
-    vscode.commands.registerCommand("proofgate.runStarted", () => undefined),
+    vscode.commands.registerCommand(
+      "proofgate.runStarted",
+      guarded(async (run: unknown) => {
+        runs.refresh();
+        const id = runId(run);
+        if (id !== undefined) {
+          await openSpec(context, backend, id, () => {
+            runs.refresh();
+          });
+        }
+      }),
+    ),
+    vscode.commands.registerCommand("proofgate.refreshRuns", () => {
+      runs.refresh();
+    }),
+    vscode.commands.registerCommand(
+      "proofgate.openSpec",
+      guarded(async (arg: unknown) => {
+        const id = runId(arg) ?? (arg as { run?: { id?: unknown } } | undefined)?.run?.id;
+        if (typeof id !== "string") {
+          throw new Error("choose a run in the ProofGate view");
+        }
+        await openSpec(context, backend, id, () => {
+          runs.refresh();
+        });
+      }),
+    ),
     vscode.commands.registerCommand(
       "proofgate.setToken",
       guarded(async () => {
@@ -106,7 +140,7 @@ export function activate(context: vscode.ExtensionContext): { makeBackend: () =>
       }),
     ),
   );
-  return { makeBackend: () => makeBackend(context) };
+  return { makeBackend: backend };
 }
 
 export function deactivate(): void {

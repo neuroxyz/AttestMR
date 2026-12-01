@@ -8,14 +8,47 @@
   "engines": {
     "vscode": "^1.100.0"
   },
-  "categories": ["Other", "Testing"],
-  "keywords": ["code review", "acceptance tests", "merge request", "pull request"],
+  "categories": [
+    "Other",
+    "Testing"
+  ],
+  "keywords": [
+    "code review",
+    "acceptance tests",
+    "merge request",
+    "pull request"
+  ],
   "main": "./dist/extension.js",
   "contributes": {
     "commands": [
-      { "command": "proofgate.newRun", "title": "New run from documents", "category": "ProofGate" },
-      { "command": "proofgate.setToken", "title": "Set server token", "category": "ProofGate" },
-      { "command": "proofgate.clearToken", "title": "Clear server token", "category": "ProofGate" }
+      {
+        "command": "proofgate.newRun",
+        "title": "New run from documents",
+        "category": "ProofGate",
+        "icon": "$(add)"
+      },
+      {
+        "command": "proofgate.refreshRuns",
+        "title": "Refresh runs",
+        "category": "ProofGate",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "proofgate.openSpec",
+        "title": "Open spec",
+        "category": "ProofGate",
+        "icon": "$(checklist)"
+      },
+      {
+        "command": "proofgate.setToken",
+        "title": "Set server token",
+        "category": "ProofGate"
+      },
+      {
+        "command": "proofgate.clearToken",
+        "title": "Clear server token",
+        "category": "ProofGate"
+      }
     ],
     "configuration": {
       "title": "ProofGate",
@@ -43,6 +76,56 @@
           "description": "How often the runs view refreshes."
         }
       }
+    },
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "proofgate",
+          "title": "ProofGate",
+          "icon": "media/icon.svg"
+        }
+      ]
+    },
+    "views": {
+      "proofgate": [
+        {
+          "id": "proofgate.runs",
+          "name": "Runs"
+        }
+      ]
+    },
+    "viewsWelcome": [
+      {
+        "view": "proofgate.runs",
+        "contents": "No ProofGate runs yet.\n[New run from documents](command:proofgate.newRun)"
+      }
+    ],
+    "menus": {
+      "view/title": [
+        {
+          "command": "proofgate.newRun",
+          "when": "view == proofgate.runs",
+          "group": "navigation"
+        },
+        {
+          "command": "proofgate.refreshRuns",
+          "when": "view == proofgate.runs",
+          "group": "navigation"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "proofgate.openSpec",
+          "when": "view == proofgate.runs && viewItem == run",
+          "group": "inline"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "proofgate.openSpec",
+          "when": "false"
+        }
+      ]
     }
   },
   "scripts": {
@@ -64,6 +147,7 @@
     "@vscode/test-electron": "3.1.0",
     "esbuild": "0.28.2",
     "eslint": "10.16.0",
+    "happy-dom": "21.0.4",
     "mocha": "12.0.3",
     "typescript": "6.0.3",
     "typescript-eslint": "8.74.0",

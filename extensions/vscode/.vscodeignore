@@ -2,6 +2,7 @@
 !dist/extension.js
 !dist/media/**
 !media/*.css
+!media/*.svg
 !package.json
 !README.md
 !LICENSE-MIT

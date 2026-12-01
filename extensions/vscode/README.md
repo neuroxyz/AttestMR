@@ -15,6 +15,15 @@ proven review findings as diagnostics. All pipeline work happens in the
   the server; approving, answering and proof runs need the CLI locally or a
   `/proofgate` comment on the merge request.
 
+## Views
+
+- **Runs** (ProofGate activity bar): recent runs with the status of each
+  step, refreshed every `proofgate.pollSeconds` while visible.
+- **Spec**: requirements with acceptance criteria, open questions you can
+  answer inline, contradictions, and passages flagged as possible prompt
+  injection (shown, never acted on). **Approve spec** calls the same path as
+  `proofgate spec approve` and records you as the approver.
+
 ## Commands
 
 - **ProofGate: New run from documents** — pick documents and a language
