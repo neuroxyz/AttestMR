@@ -9,6 +9,7 @@ authors.workspace = true
 
 [dependencies]
 async-trait.workspace = true
+globset.workspace = true
 pg-core.workspace = true
 pg-sandbox.workspace = true
 pg-spec.workspace = true

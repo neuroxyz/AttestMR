@@ -117,6 +117,12 @@ impl Redactor {
     }
 }
 
+/// Whether `text` contains something formatted like a credential (API keys,
+/// forge tokens, cloud keys, private keys, bearer tokens, URL passwords).
+pub fn looks_like_secret(text: &str) -> bool {
+    TOKEN_PATTERNS.iter().any(|p| p.is_match(text))
+}
+
 fn is_secret_key(key: &str) -> bool {
     // Token counts are usage data, not secrets.
     let lower = key.to_ascii_lowercase();

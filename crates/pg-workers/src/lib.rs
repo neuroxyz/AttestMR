@@ -3,6 +3,7 @@
 
 pub mod adapters;
 pub mod error;
+pub mod guardrails;
 pub mod task;
 pub mod worker;
 pub mod worktree;
