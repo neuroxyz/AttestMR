@@ -6,6 +6,7 @@
 
 pub mod document;
 pub mod error;
+pub mod extract;
 pub mod flags;
 pub mod lang;
 mod parse;
@@ -17,6 +18,7 @@ use unicode_normalization::UnicodeNormalization;
 
 pub use document::{Block, BlockKind, Document, Format, Hidden};
 pub use error::IngestError;
+pub use extract::{extract_requirements, is_bilingual, ExtractOptions, Extraction, LangOption};
 pub use flags::{FlagKind, InjectionFlag};
 pub use lang::Lang;
 

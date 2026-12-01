@@ -14,6 +14,7 @@ authors = ["ProofGate contributors"]
 pg-core = { path = "crates/pg-core", version = "0.1.0" }
 pg-llm = { path = "crates/pg-llm", version = "0.1.0" }
 pg-sandbox = { path = "crates/pg-sandbox", version = "0.1.0" }
+pg-spec = { path = "crates/pg-spec", version = "0.1.0" }
 pg-testkit = { path = "crates/pg-testkit" }
 
 # Third-party crates.

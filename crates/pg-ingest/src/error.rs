@@ -6,6 +6,8 @@ pub enum IngestError {
     TooLarge(String),
     #[error("cannot read document: {0}")]
     Malformed(String),
+    #[error("requirement extraction failed: {0}")]
+    Extraction(String),
     #[error("io error: {0}")]
     Io(#[from] std::io::Error),
 }

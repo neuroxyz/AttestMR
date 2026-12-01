@@ -1945,9 +1945,12 @@ dependencies = [
  "pg-core",
  "pg-llm",
  "pg-sandbox",
+ "pg-spec",
+ "pg-testkit",
  "pulldown-cmark",
  "regex",
  "roxmltree",
+ "schemars",
  "scraper",
  "serde",
  "serde_json",
@@ -2019,6 +2022,10 @@ version = "0.1.0"
 [[package]]
 name = "pg-spec"
 version = "0.1.0"
+dependencies = [
+ "schemars",
+ "serde",
+]
 
 [[package]]
 name = "pg-testkit"
