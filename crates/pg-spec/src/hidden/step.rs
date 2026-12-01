@@ -73,6 +73,11 @@ fn failed(e: impl std::fmt::Display) -> StepError {
 impl StepHandler for HiddenTestsStep {
     async fn run(&self, ctx: &StepContext) -> Result<StepOutcome, StepError> {
         let s = &self.0;
+        if !s.config.policy.hidden_tests.enabled {
+            return Ok(StepOutcome::Skipped {
+                reason: "hidden tests are disabled in [policy.hidden_tests]".into(),
+            });
+        }
         let run_id = ctx.run.id.to_string();
         let (spec, _) = SpecDir::new(&s.data_dir, &run_id)
             .read_frozen()

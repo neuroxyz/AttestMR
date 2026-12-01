@@ -861,15 +861,28 @@ pub enum FindingSeverity {
     High,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CheatingPolicy {
+    /// Run the test-integrity (cheating) detector. Off only for ablation studies.
+    #[serde(default = "default_true")]
+    pub enabled: bool,
     /// Severity per finding kind, e.g. `{ ERROR_SWALLOWED = "high" }`.
     #[serde(default)]
     pub severity: BTreeMap<String, FindingSeverity>,
     /// Findings at or above this severity keep the MR from being marked ready.
     #[serde(default)]
     pub block_at: FindingSeverity,
+}
+
+impl Default for CheatingPolicy {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            severity: BTreeMap::new(),
+            block_at: FindingSeverity::default(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -919,6 +932,11 @@ impl Default for PolicyConfig {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct HiddenTestPolicy {
+    /// Write and run hidden acceptance tests. Turning this off removes the
+    /// strongest check on whether requirements are met; it exists for
+    /// ablation studies and repositories without a supported test framework.
+    #[serde(default = "default_true")]
+    pub enabled: bool,
     /// Coder attempts after the first when hidden tests fail.
     #[serde(default = "default_hidden_retries")]
     pub max_retries: u32,
@@ -946,6 +964,7 @@ fn default_seal_key_env() -> String {
 impl Default for HiddenTestPolicy {
     fn default() -> Self {
         Self {
+            enabled: true,
             max_retries: default_hidden_retries(),
             allow_same_model: false,
             publish_after_approval: false,

@@ -190,6 +190,11 @@
           "default": "high",
           "description": "Findings at or above this severity keep the MR from being marked ready."
         },
+        "enabled": {
+          "default": true,
+          "description": "Run the test-integrity (cheating) detector. Off only for ablation studies.",
+          "type": "boolean"
+        },
         "severity": {
           "additionalProperties": {
             "$ref": "#/$defs/FindingSeverity"
@@ -388,6 +393,11 @@
         "allow_same_model": {
           "default": false,
           "description": "Allow the test author to be the same model as the coder. Weakens the exam:\na model tends to share blind spots with itself.",
+          "type": "boolean"
+        },
+        "enabled": {
+          "default": true,
+          "description": "Write and run hidden acceptance tests. Turning this off removes the\nstrongest check on whether requirements are met; it exists for\nablation studies and repositories without a supported test framework.",
           "type": "boolean"
         },
         "max_retries": {
@@ -648,6 +658,7 @@
           "$ref": "#/$defs/CheatingPolicy",
           "default": {
             "block_at": "high",
+            "enabled": true,
             "severity": {}
           }
         },
@@ -655,6 +666,7 @@
           "$ref": "#/$defs/HiddenTestPolicy",
           "default": {
             "allow_same_model": false,
+            "enabled": true,
             "max_retries": 2,
             "publish_after_approval": false,
             "seal_key_env": "PROOFGATE_SEAL_KEY"
@@ -1402,10 +1414,12 @@
         },
         "cheating": {
           "block_at": "high",
+          "enabled": true,
           "severity": {}
         },
         "hidden_tests": {
           "allow_same_model": false,
+          "enabled": true,
           "max_retries": 2,
           "publish_after_approval": false,
           "seal_key_env": "PROOFGATE_SEAL_KEY"

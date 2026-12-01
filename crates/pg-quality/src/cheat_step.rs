@@ -56,6 +56,11 @@ pub fn spec_requires_config(spec: &Spec) -> bool {
 impl StepHandler for CheatCheckStep {
     async fn run(&self, ctx: &StepContext) -> Result<StepOutcome, StepError> {
         let s = &self.0;
+        if !s.config.policy.cheating.enabled {
+            return Ok(StepOutcome::Skipped {
+                reason: "the cheating detector is disabled in [policy.cheating]".into(),
+            });
+        }
         let repo = PathBuf::from(&ctx.run.repo);
         let branch = work_branch(ctx)?;
         let (spec, _) = SpecDir::new(&s.data_dir, &ctx.run.id.to_string())
