@@ -21,7 +21,9 @@ First release.
   - `attestmr.toml` with a published JSON schema and a generated
     configuration reference.
 - **Model providers**
-  - The Anthropic Messages API and OpenAI-compatible APIs.
+  - The Anthropic Messages API and OpenAI-compatible APIs, with presets for
+    OpenAI, Google Gemini, DeepSeek, Moonshot Kimi, OpenRouter, Ollama,
+    vLLM and LM Studio.
   - Structured output with validation and retries.
   - Cost tracking.
   - Prompt hygiene for untrusted content.
@@ -42,6 +44,9 @@ First release.
 - **Workers**
   - Headless Claude Code, Codex CLI and OpenCode adapters, plus a generic
     command adapter.
+  - Claude Code with an API key, or with your own Claude subscription token
+    with the repository's Claude Code configuration switched off.
+  - OpenCode provider settings for local models and custom endpoints.
   - A worktree per run, and guardrails after the agent exits.
 - **Quality**
   - Visible tests with changed-line coverage.

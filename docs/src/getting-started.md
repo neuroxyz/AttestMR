@@ -33,6 +33,12 @@ In `attestmr.toml`, give each role a provider:
 API keys are read from the environment variables you name, never from the
 file.
 
+A provider with `preset = "gemini"`, `"deepseek"`, `"kimi"`, `"openai"`,
+`"openrouter"`, `"ollama"`, `"vllm"` or `"lmstudio"` needs only a model id.
+The preset fills in the endpoint, the key variable and the JSON mode. The
+coding agent can use your own Claude subscription; see
+[Worker adapters](workers.md).
+
 ## A first run
 
 ```sh

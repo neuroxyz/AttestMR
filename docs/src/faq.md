@@ -4,8 +4,12 @@
 when nothing blocks. A person merges.
 
 **Which models can I use?**
-- Anthropic, or anything behind an OpenAI-compatible API: OpenAI, vLLM,
-  Ollama, LM Studio, OpenRouter.
+- Anthropic, or any OpenAI-compatible API.
+- Presets cover OpenAI, Google Gemini, DeepSeek, Moonshot Kimi and
+  OpenRouter. They also cover local servers: Ollama, vLLM and LM Studio.
+- The coding agent can be Claude Code (with an API key or your own Claude
+  subscription), Codex CLI, OpenCode (any provider it supports, including
+  local models) or any command.
 - Give the hidden-test author and the reviewers different models from the
   coder. `attestmr` refuses identical test-author and coder models unless
   you pass `--allow-same-model`.
