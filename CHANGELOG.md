@@ -1,0 +1,105 @@
+# Changelog
+
+All notable changes to this project are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+## [0.1.0] - 2026-12-01
+
+First release.
+
+### Added
+
+- **Core**
+  - A resumable pipeline state machine with an append-only event log.
+  - SQLite and Postgres storage.
+  - Budgets per run and per step.
+  - Secret redaction in logs, events and reports.
+  - `attestmr.toml` with a published JSON schema and a generated
+    configuration reference.
+- **Model providers**
+  - The Anthropic Messages API and OpenAI-compatible APIs.
+  - Structured output with validation and retries.
+  - Cost tracking.
+  - Prompt hygiene for untrusted content.
+- **Sandbox**
+  - Docker or Podman with the network off, a read-only root filesystem, no
+    capabilities, a non-root user and resource limits.
+  - An allow-listing egress proxy for dependency installation.
+- **Ingestion and specs**
+  - Markdown, text, PDF, Word and HTML documents, in English and Bangla.
+  - Requirement extraction with open questions, contradictions and
+    flagged injection attempts.
+  - Interface contracts.
+  - Spec approval from the CLI, the editor or merge request comments.
+- **Hidden acceptance tests**
+  - Written by a different model from the spec alone.
+  - Validated against a stub, linted, and sealed with age.
+  - Run with feedback limited to the requirement that failed.
+- **Workers**
+  - Headless Claude Code, Codex CLI and OpenCode adapters, plus a generic
+    command adapter.
+  - A worktree per run, and guardrails after the agent exits.
+- **Quality**
+  - Visible tests with changed-line coverage.
+  - A tree-sitter cheating detector for deleted, skipped and weakened
+    tests, special-cased inputs, swallowed errors, tampered configuration,
+    hard-coded outputs, and the gap between visible and hidden tests.
+  - Diff-limited mutation testing.
+- **Security**
+  - Semgrep, gitleaks, OSV-Scanner and language linters, normalized to
+    SARIF.
+  - Package existence, age, popularity, typosquat, install-script and
+    license checks.
+  - Advisory triage and a configurable gate.
+- **Review**
+  - Blind review by two model families, with executable proofs verified
+    in the sandbox.
+  - Debate and tiers (PROVEN, AGREED, DISPUTED).
+  - A bounded fix loop and optional regression tests.
+- **Risk**
+  - A risk score from blast radius, sensitive paths, history, change shape
+    and gate findings.
+  - Risk-based routing and CODEOWNERS approvers.
+  - Incident memory.
+- **Forges**
+  - GitHub (token or GitHub App, including Enterprise Server) and GitLab
+    (gitlab.com and self-managed) clients with no merge operation.
+  - Draft merge requests with a regenerated report, inline comments, a
+    commit status and approver requests.
+  - A behaviour summary in English and Bangla.
+- **Server and CI**
+  - `attestmr serve` with verified, deduplicated webhooks for both forges,
+    a JSON API, health and metrics.
+  - A GitHub Action and a GitLab CI component.
+  - `attestmr ci-event`.
+- **Learning**
+  - Verdict capture.
+  - Precision with Wilson intervals.
+  - Muting of low-precision unproven categories (never proven findings).
+  - Reviewer preference.
+  - Repository conventions that need approval.
+  - `attestmr stats` with an HTML report.
+- **VS Code extension**
+  - Runs, spec and report views.
+  - Inline answers and spec approval.
+  - Local proof runs.
+  - Diagnostics.
+  - Local (CLI) and team (server) modes.
+- **Benchmark**
+  - `attestmr-bench` with a pinned corpus of eight repositories, a seeded
+    defect injector, clean merge requests, 15 feature tasks (five in
+    Bangla), six systems, and bootstrap confidence intervals.
+  - Offline results for the deterministic gates.
+- **Release**
+  - Binaries for Linux, macOS and Windows with shell and PowerShell
+    installers, checksums and build provenance.
+  - Container images on GHCR.
+  - Crates on crates.io.
+  - The extension on the VS Code Marketplace and Open VSX.
+
+[Unreleased]: https://github.com/neuroxyz/AttestMR/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/neuroxyz/AttestMR/releases/tag/v0.1.0
