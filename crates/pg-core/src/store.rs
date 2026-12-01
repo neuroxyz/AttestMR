@@ -202,6 +202,68 @@ impl Store {
     }
 
     /// Most recent runs first.
+    /// Records a webhook delivery id; false when it was already handled.
+    pub async fn claim_delivery(&self, id: &str) -> Result<bool, CoreError> {
+        let done = sqlx::query(
+            "INSERT INTO webhook_deliveries (id, received_at) VALUES ($1, $2) ON CONFLICT (id) DO NOTHING",
+        )
+        .bind(id)
+        .bind(fmt_time(now()))
+        .execute(&self.pool)
+        .await?;
+        Ok(done.rows_affected() == 1)
+    }
+
+    /// Forgets a delivery whose handling failed, so the forge's retry is processed.
+    pub async fn release_delivery(&self, id: &str) -> Result<(), CoreError> {
+        sqlx::query("DELETE FROM webhook_deliveries WHERE id = $1")
+            .bind(id)
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+
+    pub async fn link_mr(
+        &self,
+        forge: &str,
+        project: &str,
+        number: u64,
+        run: RunId,
+    ) -> Result<(), CoreError> {
+        sqlx::query(
+            "INSERT INTO mr_links (forge, project, number, run_id) VALUES ($1, $2, $3, $4) \
+             ON CONFLICT (forge, project, number) DO UPDATE SET run_id = excluded.run_id",
+        )
+        .bind(forge)
+        // Forges treat project paths case-insensitively.
+        .bind(project.to_lowercase())
+        .bind(i64::try_from(number).unwrap_or(i64::MAX))
+        .bind(run.to_string())
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    pub async fn run_for_mr(
+        &self,
+        forge: &str,
+        project: &str,
+        number: u64,
+    ) -> Result<Option<RunId>, CoreError> {
+        let row = sqlx::query(
+            "SELECT run_id FROM mr_links WHERE forge = $1 AND project = $2 AND number = $3",
+        )
+        .bind(forge)
+        .bind(project)
+        .bind(i64::try_from(number).unwrap_or(i64::MAX))
+        .fetch_optional(&self.pool)
+        .await?;
+        match row {
+            Some(r) => Ok(Some(parse_id(&r.try_get::<String, _>("run_id")?)?)),
+            None => Ok(None),
+        }
+    }
+
     pub async fn list_runs(
         &self,
         limit: u32,
@@ -759,5 +821,37 @@ mod tests {
             .execute(store.pool())
             .await
             .is_err());
+    }
+
+    #[tokio::test]
+    async fn deliveries_are_claimed_once_and_mrs_link_to_runs() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open_in(dir.path(), Redactor::new()).await.unwrap();
+        assert!(store.claim_delivery("d-1").await.unwrap());
+        assert!(!store.claim_delivery("d-1").await.unwrap());
+        let run = store
+            .create_run(NewRun {
+                repo: "r".into(),
+                base_ref: "main".into(),
+                plan: vec![StepKind::Ingest],
+            })
+            .await
+            .unwrap();
+        assert_eq!(
+            store.run_for_mr("github", "acme/shop", 7).await.unwrap(),
+            None
+        );
+        store
+            .link_mr("github", "acme/shop", 7, run.id)
+            .await
+            .unwrap();
+        assert_eq!(
+            store.run_for_mr("github", "acme/shop", 7).await.unwrap(),
+            Some(run.id)
+        );
+        assert_eq!(
+            store.run_for_mr("gitlab", "acme/shop", 7).await.unwrap(),
+            None
+        );
     }
 }

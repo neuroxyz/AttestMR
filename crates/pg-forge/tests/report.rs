@@ -121,6 +121,7 @@ fn blocked_report_shows_every_section() {
             usage("reviewer_a", "model-a", 30_000),
         ],
         events_url: Some("https://proofgate.example/runs/run-1".into()),
+        dismissals: vec![],
     };
     let report = render(&input);
     assert!(report.markdown.starts_with(MARKER));
@@ -172,6 +173,7 @@ fn ready_report_has_no_blockers() {
         summary: None,
         usage: vec![],
         events_url: None,
+        dismissals: vec![],
     });
     assert!(report.ready(), "{:?}", report.blocking);
     assert!(report.inline.is_empty());
@@ -198,6 +200,7 @@ fn unreadable_findings_block_instead_of_vanishing() {
         summary: None,
         usage: vec![],
         events_url: None,
+        dismissals: vec![],
     });
     assert!(!report.ready());
     assert!(
@@ -208,4 +211,52 @@ fn unreadable_findings_block_instead_of_vanishing() {
         "{:?}",
         report.blocking
     );
+}
+
+#[test]
+fn human_dismissals_unblock_without_rerunning_anything() {
+    use pg_security::gate::HumanDismissal;
+    let spec = common::spec("run-4");
+    let steps = BTreeMap::from([
+        (
+            StepKind::Code,
+            json!({"branch": "b", "hidden_tests": "passing", "not_delivered": []}),
+        ),
+        (
+            StepKind::Security,
+            json!({"findings": [{"id": "SEC-1a2b", "tool": "semgrep", "rule_id": "r", "severity": "high", "file": "a.py", "line": 1, "message": "m", "cwe": null, "help_uri": null, "status": {"state": "open"}, "triage": null}],
+            "packages": [], "gate": {"blocking": ["SEC-1a2b"], "warnings": []}, "blocking": true}),
+        ),
+        (
+            StepKind::Review,
+            json!({"findings": [common::proven_finding()], "blocking": true}),
+        ),
+    ]);
+    let dismiss = |f: &str| HumanDismissal {
+        finding: f.into(),
+        by: "alice".into(),
+        reason: "fixture data".into(),
+    };
+    let mut input = ReportInput {
+        run_id: "run-4".into(),
+        spec: &spec,
+        steps,
+        summary: None,
+        usage: vec![],
+        events_url: None,
+        dismissals: vec![dismiss("SEC-1a2b")],
+    };
+    let report = render(&input);
+    assert_eq!(report.blocking, vec!["1 proven review finding(s)"]);
+    input.dismissals.push(dismiss("RF-1"));
+    let report = render(&input);
+    assert!(report.ready(), "{:?}", report.blocking);
+    assert!(
+        report.inline.is_empty(),
+        "dismissed findings get no inline comment"
+    );
+    assert!(report
+        .markdown
+        .contains("Not blocking: dismissed by alice: fixture data"));
+    assert!(report.markdown.contains("SEC-1a2b by alice: fixture data"));
 }

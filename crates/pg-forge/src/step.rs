@@ -175,6 +175,7 @@ impl StepHandler for OpenMrStep {
             summary: summary.as_ref(),
             usage,
             events_url,
+            dismissals: dismissals(&ctx.store, ctx.run.id).await?,
         });
         // Scanner messages and proofs can quote secrets from the code under review.
         let body = s.redactor.redact_str(&report.markdown);
@@ -219,6 +220,15 @@ impl StepHandler for OpenMrStep {
                         MR_EVENT,
                         &serde_json::json!({ "mr": mr }),
                     )
+                    .await?;
+                let project = s
+                    .config
+                    .forge
+                    .as_ref()
+                    .map(|f| f.project.as_str())
+                    .unwrap_or("");
+                ctx.store
+                    .link_mr(forge.name(), project, mr.number, ctx.run.id)
                     .await?;
                 mr
             }
@@ -378,5 +388,55 @@ pub async fn local_report(
         summary: summary.as_ref(),
         usage,
         events_url,
+        dismissals: dismissals(store, run.id).await?,
     }))
+}
+
+async fn dismissals(
+    store: &pg_core::Store,
+    run: pg_core::RunId,
+) -> Result<Vec<pg_security::gate::HumanDismissal>, StepError> {
+    Ok(store
+        .events_of_kind(run, pg_security::gate::DISMISS_EVENT)
+        .await?
+        .into_iter()
+        .filter_map(|e| serde_json::from_value(e.payload).ok())
+        .collect())
+}
+
+pub const REFRESH_EVENT: &str = "forge.refreshed";
+
+/// Re-renders and republishes the report of a finished run, e.g. after a
+/// human dismissal. Runs only the `open_mr` handler: no scanners, reviewers
+/// or agents, and the run's state machine is left as it is.
+pub async fn refresh_mr(
+    services: Arc<OpenMrServices>,
+    store: &pg_core::Store,
+    run: pg_core::RunId,
+) -> Result<serde_json::Value, StepError> {
+    let loaded = store.load_run(run).await?;
+    store
+        .append_event(
+            run,
+            Some(StepKind::OpenMr),
+            REFRESH_EVENT,
+            &serde_json::json!({}),
+        )
+        .await?;
+    let ctx = StepContext {
+        ledger: pg_core::CostLedger::load(
+            store.clone(),
+            run,
+            services.config.policy.budgets.clone(),
+        )
+        .await?,
+        run: loaded,
+        step: StepKind::OpenMr,
+        attempt: 1,
+        store: store.clone(),
+    };
+    match OpenMrStep(services).run(&ctx).await? {
+        StepOutcome::Completed(v) => Ok(v),
+        other => Ok(serde_json::json!({ "outcome": format!("{other:?}") })),
+    }
 }

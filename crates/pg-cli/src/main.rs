@@ -1,5 +1,6 @@
 mod commands;
 mod context;
+mod serve;
 
 use std::path::PathBuf;
 
@@ -109,6 +110,11 @@ enum Command {
         #[command(subcommand)]
         command: SealCommand,
     },
+    /// Serve forge webhooks and the JSON API used by the editor extension.
+    Serve {
+        #[arg(long, default_value = "127.0.0.1:8080")]
+        listen: String,
+    },
     /// Allow-listing HTTPS proxy used inside the sandbox for dependency installation.
     #[command(hide = true)]
     SandboxProxy {
@@ -201,13 +207,19 @@ async fn main() -> Result<()> {
         .with_writer(std::io::stderr)
         .init();
     let cli = Cli::parse();
+    if let Command::Serve { listen } = &cli.command {
+        let ctx =
+            context::Context::load(&cli.config, cli.data_dir.as_deref(), cli.allow_same_model)
+                .await?;
+        return serve::serve(ctx, listen).await;
+    }
     if let Command::SandboxProxy { listen, allow } = cli.command {
         // Long-running and logs from many tasks, so it must not hold the stdout lock below.
         return commands::sandbox_proxy(&listen, allow).await;
     }
     let mut out = std::io::stdout().lock();
     match cli.command {
-        Command::SandboxProxy { .. } => Ok(()),
+        Command::SandboxProxy { .. } | Command::Serve { .. } => Ok(()),
         Command::Init { force } => commands::init(&cli.config, force, &mut out),
         Command::Seal {
             command: SealCommand::Keygen,

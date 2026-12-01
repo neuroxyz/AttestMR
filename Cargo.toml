@@ -18,6 +18,7 @@ pg-llm = { path = "crates/pg-llm", version = "0.1.0" }
 pg-quality = { path = "crates/pg-quality", version = "0.1.0" }
 pg-review = { path = "crates/pg-review", version = "0.1.0" }
 pg-sandbox = { path = "crates/pg-sandbox", version = "0.1.0" }
+pg-server = { path = "crates/pg-server", version = "0.1.0" }
 pg-security = { path = "crates/pg-security", version = "0.1.0" }
 pg-spec = { path = "crates/pg-spec", version = "0.1.0" }
 pg-forge = { path = "crates/pg-forge", version = "0.1.0" }
@@ -28,11 +29,13 @@ pg-workers = { path = "crates/pg-workers", version = "0.1.0" }
 age = { version = "0.12", default-features = false }
 anyhow = "1"
 async-trait = "0.1"
+axum = { version = "0.8", default-features = false, features = ["http1", "json", "tokio", "query"] }
 base64 = "0.22"
 clap = { version = "4", features = ["derive", "env"] }
 ego-tree = "0.11"
 globset = "0.4"
 hex = "0.4"
+hmac = "0.13"
 ignore = "0.4"
 jsonschema = { version = "0.64", default-features = false }
 jsonwebtoken = { version = "12", default-features = false, features = ["use_pem", "aws_lc_rs"] }
@@ -47,12 +50,14 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.11"
 sqlx = { version = "0.9", default-features = false, features = ["any", "sqlite-bundled", "postgres", "runtime-tokio", "tls-rustls", "macros", "migrate"] }
+subtle = "2.6"
 tantivy = { version = "0.27", default-features = false, features = ["mmap", "lz4-compression"] }
 tempfile = "3"
 thiserror = "2"
 time = { version = "0.3", features = ["serde", "formatting", "parsing"] }
 tokio = { version = "1", features = ["full"] }
 toml = "1"
+tower = { version = "0.5", default-features = false, features = ["util"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
 tree-sitter = "0.27"

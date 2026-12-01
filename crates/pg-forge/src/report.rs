@@ -18,6 +18,7 @@ use pg_review::debate::{Tier, TieredFinding};
 use pg_review::model::Proof;
 use pg_review::summary::BehaviourSummary;
 use pg_security::finding::{Finding as SecFinding, Status as SecStatus};
+use pg_security::gate::HumanDismissal;
 use pg_security::packages::PackageFinding;
 use pg_spec::Spec;
 use serde_json::Value;
@@ -34,6 +35,9 @@ pub struct ReportInput<'a> {
     pub usage: Vec<UsageRecord>,
     /// Link to the run's event log, when a server is configured.
     pub events_url: Option<String>,
+    /// Human `/proofgate dismiss` decisions, applied over the step outputs so
+    /// the report reflects them without re-running scanners or reviewers.
+    pub dismissals: Vec<HumanDismissal>,
 }
 
 /// A comment anchored to a diff line.
@@ -231,8 +235,28 @@ pub fn render(input: &ReportInput) -> Report {
     let review = step(StepKind::Review);
 
     let (cheats, bad_cheats) = parse_counted::<CheatFinding>(&cheat["findings"]);
-    let (tiers, bad_tiers) = parse_counted::<TieredFinding>(&review["findings"]);
-    let (sec, bad_sec) = parse_counted::<SecFinding>(&security["findings"]);
+    let (mut tiers, bad_tiers) = parse_counted::<TieredFinding>(&review["findings"]);
+    let (mut sec, bad_sec) = parse_counted::<SecFinding>(&security["findings"]);
+    // The latest decision on a finding wins.
+    let dismissed = |id: &str| input.dismissals.iter().rev().find(|d| d.finding == id);
+    for f in &mut sec {
+        if let Some(d) = dismissed(&f.id) {
+            f.status = SecStatus::Dismissed {
+                by: d.by.clone(),
+                reason: d.reason.clone(),
+            };
+        }
+    }
+    let mut review_dismissed: BTreeMap<String, String> = BTreeMap::new();
+    for t in &mut tiers {
+        if let Some(d) = dismissed(&t.id) {
+            t.blocking = false;
+            review_dismissed.insert(
+                t.id.clone(),
+                format!("dismissed by {}: {}", esc(&d.by), esc(&d.reason)),
+            );
+        }
+    }
     let (packages, bad_packages) = parse_counted::<PackageFinding>(&security["packages"]);
     // A finding the report cannot read must not vanish from it: fail closed.
     let unreadable = [
@@ -284,6 +308,7 @@ pub fn render(input: &ReportInput) -> Report {
         .as_array()
         .into_iter()
         .flatten()
+        .filter(|b| dismissed(b.as_str().unwrap_or("")).is_none())
     {
         blocking.push(format!("security: {}", esc(b.as_str().unwrap_or(""))));
     }
@@ -449,8 +474,14 @@ pub fn render(input: &ReportInput) -> Report {
                 if f.regression { " (regression)" } else { "" }
             );
             let _ = writeln!(md, "  Expected: {}", esc(&lead.expected_behaviour));
+            if let Some(note) = review_dismissed.get(&f.id) {
+                let _ = writeln!(md, "  Not blocking: {note}");
+            }
             if let Some(p) = &f.proof {
                 md.push_str(&details("Proof", &proof_markdown(p)));
+            }
+            if review_dismissed.contains_key(&f.id) {
+                continue;
             }
             inline.push(InlineItem {
                 id: f.id.clone(),
@@ -485,6 +516,9 @@ pub fn render(input: &ReportInput) -> Report {
                 )),
                 esc(&lead.claim)
             );
+            if review_dismissed.contains_key(&f.id) {
+                continue;
+            }
             inline.push(InlineItem {
                 id: f.id.clone(),
                 path: lead.location.file.clone(),

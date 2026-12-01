@@ -12,6 +12,8 @@ name = "proofgate"
 path = "src/main.rs"
 
 [dependencies]
+async-trait.workspace = true
+axum.workspace = true
 anyhow.workspace = true
 clap.workspace = true
 pg-analysis.workspace = true
@@ -23,6 +25,7 @@ pg-quality.workspace = true
 pg-review.workspace = true
 pg-sandbox.workspace = true
 pg-security.workspace = true
+pg-server.workspace = true
 pg-spec.workspace = true
 pg-workers.workspace = true
 serde_json.workspace = true
