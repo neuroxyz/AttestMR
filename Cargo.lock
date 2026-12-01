@@ -2618,15 +2618,19 @@ dependencies = [
 name = "pg-review"
 version = "0.1.0"
 dependencies = [
+ "async-trait",
  "ignore",
  "pg-analysis",
  "pg-core",
  "pg-llm",
+ "pg-sandbox",
  "pg-spec",
+ "pg-testkit",
  "schemars",
  "serde",
  "serde_json",
  "tempfile",
+ "tokio",
 ]
 
 [[package]]

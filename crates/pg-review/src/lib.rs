@@ -2,6 +2,7 @@
 
 pub mod inputs;
 pub mod model;
+pub mod verify;
 
 pub use inputs::{check_reviewer_independence, render, ReviewInput};
 pub use model::{Category, Proof, ReviewFinding, ReviewOutput};
