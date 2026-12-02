@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>AttestMR</title>
+<link rel="stylesheet" href="/ui/app.css">
+<script src="/ui/app.js" defer></script>
+</head>
+<body>
+<header class="bar">
+  <a class="brand" href="#/">AttestMR</a>
+  <span class="muted" id="where"></span>
+  <span class="spacer"></span>
+  <button type="button" id="signout" hidden>Forget token</button>
+</header>
+<main id="main">
+  <section id="login" class="card narrow" hidden>
+    <h1>Sign in</h1>
+    <p class="muted">Paste the server's API token (<code>ATTESTMR_API_TOKEN</code>). It is kept in this tab only.</p>
+    <form id="login-form">
+      <input id="token" type="password" autocomplete="off" spellcheck="false" placeholder="API token" required>
+      <button type="submit">Open</button>
+    </form>
+    <p class="error" id="login-error" role="alert"></p>
+  </section>
+  <section id="view"></section>
+</main>
+</body>
+</html>

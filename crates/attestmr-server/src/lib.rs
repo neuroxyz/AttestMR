@@ -4,7 +4,8 @@
 //! delivery id, reduced to a few events and handed to a [`CommandSink`],
 //! which the `attestmr serve` binary implements with the same code paths as
 //! the CLI. The server itself never touches a merge request, so it cannot
-//! merge one. A small read-only JSON API serves the editor extension.
+//! merge one. A small read-only JSON API serves the editor extension and
+//! the team page at `/`.
 
 pub mod events;
 pub mod verify;
@@ -111,6 +112,9 @@ const MAX_BODY: usize = 5 * 1024 * 1024;
 
 pub fn router(state: Arc<ServerState>) -> Router {
     Router::new()
+        .route("/", get(ui_index))
+        .route("/ui/app.js", get(ui_script))
+        .route("/ui/app.css", get(ui_style))
         .route("/healthz", get(|| async { "ok" }))
         .route("/metrics", get(metrics))
         .route("/webhooks/github", post(github))
@@ -122,6 +126,40 @@ pub fn router(state: Arc<ServerState>) -> Router {
         .route("/api/runs/{id}/spec", get(run_spec))
         .layer(DefaultBodyLimit::max(MAX_BODY))
         .with_state(state)
+}
+
+// The team page. It is static; all data comes from the token-protected API.
+const UI_HTML: &str = include_str!("../ui/index.html");
+const UI_JS: &str = include_str!("../ui/app.js");
+const UI_CSS: &str = include_str!("../ui/app.css");
+
+/// Only this origin's own script, style and API; never framed.
+const UI_CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+
+fn ui_file(content_type: &'static str, body: &'static str) -> Response {
+    (
+        [
+            ("content-type", content_type),
+            ("content-security-policy", UI_CSP),
+            ("x-content-type-options", "nosniff"),
+            ("referrer-policy", "no-referrer"),
+            ("cache-control", "no-cache"),
+        ],
+        body,
+    )
+        .into_response()
+}
+
+async fn ui_index() -> Response {
+    ui_file("text/html; charset=utf-8", UI_HTML)
+}
+
+async fn ui_script() -> Response {
+    ui_file("text/javascript; charset=utf-8", UI_JS)
+}
+
+async fn ui_style() -> Response {
+    ui_file("text/css; charset=utf-8", UI_CSS)
 }
 
 async fn metrics(State(s): State<Arc<ServerState>>) -> impl IntoResponse {
@@ -285,7 +323,13 @@ async fn run_status(
         return reply(StatusCode::BAD_REQUEST, "invalid run id");
     };
     match s.store.load_run(id).await {
-        Ok(run) => Json(json!(run)).into_response(),
+        Ok(run) => {
+            let mut v = json!(run);
+            if let Ok(cost) = s.store.cost(id).await {
+                v["cost"] = json!(cost);
+            }
+            Json(v).into_response()
+        }
         Err(_) => reply(StatusCode::NOT_FOUND, "no such run"),
     }
 }

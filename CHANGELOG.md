@@ -35,6 +35,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Semantic search for incident memory through any OpenAI-compatible
   `/embeddings` endpoint, local ones included, fused with the keyword index
   (`[memory.embeddings]`).
+- A read-only team page at `/` on `attestmr serve`: runs, reports, steps,
+  specs and event logs, over the token-protected API. Run status now
+  includes the run's model cost.
 - `attestmr-bench run --only/--limit` to pick merge requests.
 
 ### Fixed

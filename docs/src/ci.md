@@ -139,3 +139,17 @@ at `/webhooks/github` or `/webhooks/gitlab`:
 
 The server has no checkout, so it applies commands to existing runs and
 regenerates reports, but does not start runs; start those from CI.
+
+### Team page
+
+With `ATTESTMR_API_TOKEN` set, `attestmr serve` also serves a read-only page
+at `/` for the team: recent runs, and for each run its report, steps, spec
+and event log.
+
+![The team page showing a blocked run](assets/team-page.jpg)
+
+The page asks for the API token and keeps it in that browser tab only. It
+runs under a Content-Security-Policy that allows only its own script and the
+API, and it puts report text, which can contain model output, into the page
+as text, never as HTML. Put the server behind TLS when it is reachable from
+other machines.
