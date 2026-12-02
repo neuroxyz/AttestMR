@@ -18,6 +18,16 @@ Text in a merge request that addresses the reviewer, and characters that
 hide text, are reported and removed from reviewer prompts; see
 [Cheating patterns](cheating.md#reviewer-manipulation).
 
+### Personal data
+
+New lines that pass personal fields (email, phone, national ID, date of
+birth, address, health and diagnosis fields, card numbers, IBAN, passwords,
+IP addresses, location) to a log call, an analytics event, an outgoing HTTP
+request or a cache are listed in the report, unless the value is masked or
+hashed on the same line. They also go to the reviewers as leads, who prove
+a real leak with a test, for example one that captures log output; a proven
+leak blocks like any proven finding. `attestmr check` lists the flows too.
+
 ## Sandboxing
 
 Agents, tests, scanners and proofs run in Docker or Podman with:

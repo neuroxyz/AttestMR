@@ -529,6 +529,29 @@ pub fn render(input: &ReportInput) -> Report {
         md.push('\n');
     }
 
+    let pii: Vec<&Value> = review["personal_data_flows"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .collect();
+    if !pii.is_empty() {
+        md.push_str("### Personal data\n\nPersonal data reaches these sinks on new lines. The reviewers were asked to prove a leak; a proven one is listed with the review findings.\n\n");
+        for f in pii {
+            let _ = writeln!(
+                md,
+                "- {} {} data `{}` into a {} call",
+                code(&format!(
+                    "{}:{}",
+                    f["file"].as_str().unwrap_or(""),
+                    f["line"]
+                )),
+                esc(f["category"].as_str().unwrap_or("")),
+                f["field"].as_str().unwrap_or("").replace('`', "'"),
+                f["sink"].as_str().unwrap_or("").replace('_', " ")
+            );
+        }
+        md.push('\n');
+    }
     let applied: Vec<&crate::policy_rules::RuleOutcome> = input
         .rules
         .iter()

@@ -18,6 +18,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   test and serve commands, sensitive paths and migration folders. It notes
   what the Linux sandbox cannot run (iOS apps, Android instrumented tests).
   `--no-detect` writes the plain template.
+- Personal data flows: personal fields reaching logs, analytics, outgoing
+  requests or caches on new lines are listed and handed to the reviewers
+  to prove.
 - `attestmr prove-comments`: other reviewers' comments become tests run in
   the sandbox and are labelled proven, disproven or not provable.
 - Team policy as code (`[[policy.rules]]`: path-based approvals, licences

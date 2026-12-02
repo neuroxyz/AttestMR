@@ -8,6 +8,7 @@ pub mod inject;
 pub mod interface;
 pub mod memory;
 pub mod migrations;
+pub mod privacy;
 pub mod project;
 pub mod risk;
 pub mod rng;

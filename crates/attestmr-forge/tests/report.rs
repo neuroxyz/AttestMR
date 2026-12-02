@@ -568,3 +568,40 @@ fn breaking_api_changes_block_unless_the_spec_asks_for_them() {
         .iter()
         .any(|b| b.contains("breaking API")));
 }
+
+#[test]
+fn personal_data_flows_are_listed_for_the_humans() {
+    let spec = common::spec("run-11");
+    let steps = BTreeMap::from([
+        (
+            StepKind::Code,
+            json!({"branch": "b", "hidden_tests": "passing", "not_delivered": []}),
+        ),
+        (
+            StepKind::Review,
+            json!({"findings": [], "blocking": false, "personal_data_flows": [
+                {"file": "app/signup.py", "line": 12, "field": "email", "category": "contact", "sink": "log", "evidence": "logger.info(user.email)"}
+            ]}),
+        ),
+    ]);
+    let r = render(&ReportInput {
+        run_id: "run-11".into(),
+        spec: &spec,
+        steps,
+        summary: None,
+        usage: vec![],
+        events_url: None,
+        dismissals: vec![],
+        replays: vec![],
+        air_gapped: false,
+        rules: vec![],
+        policy: None,
+    });
+    assert!(r.markdown.contains("### Personal data"), "{}", r.markdown);
+    assert!(
+        r.markdown
+            .contains("`app/signup.py:12` contact data `email` into a log call"),
+        "{}",
+        r.markdown
+    );
+}

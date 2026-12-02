@@ -183,6 +183,7 @@ impl StepHandler for ReviewStep {
         let mut tiers: Vec<TieredFinding> = Vec::new();
         let mut history = Vec::new();
         let mut neutralized = 0usize;
+        let mut privacy: Vec<attestmr_analysis::privacy::PiiFlow> = Vec::new();
 
         for round in 0..=policy.max_fix_loops {
             let tmp = tempfile::tempdir().map_err(failed)?;
@@ -220,6 +221,11 @@ impl StepHandler for ReviewStep {
             )
             .await;
             history = notes.clone();
+            // Leads for the reviewers to prove: personal data reaching logs,
+            // analytics, outgoing requests or caches.
+            privacy = attestmr_analysis::diff::file_versions(&repo, &ctx.run.base_ref, &branch)
+                .map(|f| attestmr_analysis::privacy::flows(&f))
+                .unwrap_or_default();
             // Text in the change that talks to the reviewer is replaced before
             // any reviewer sees it; the cheat_check step reports the original.
             use attestmr_analysis::cheating::rules_manipulation::neutralize;
@@ -233,7 +239,7 @@ impl StepHandler for ReviewStep {
                 diff,
                 context,
                 visible_tests,
-                prior_findings: serde_json::json!({ "cheating": cheat["findings"], "security": security["findings"], "packages": security["packages"] }).to_string(),
+                prior_findings: serde_json::json!({ "cheating": cheat["findings"], "security": security["findings"], "packages": security["packages"], "personal_data_flows": privacy }).to_string(),
                 history_notes: serde_json::to_string(&notes).unwrap_or_default(),
                 conventions: attestmr_learn::conventions::ConventionStore::new(&s.code.data_dir, &repo)
                     .active()
@@ -391,6 +397,7 @@ impl StepHandler for ReviewStep {
             "regression_commit": regression_commit,
             "related_incidents": history,
             "neutralized_lines": neutralized,
+            "personal_data_flows": privacy,
         })))
     }
 }

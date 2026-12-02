@@ -1354,6 +1354,17 @@ pub fn check(
         )?;
         writeln!(out, "         {}", f.evidence.lines().next().unwrap_or(""))?;
     }
+    let pii = attestmr_analysis::privacy::flows(&files);
+    if !pii.is_empty() {
+        writeln!(out, "{} personal data flow(s)", pii.len())?;
+        for p in &pii {
+            writeln!(
+                out,
+                "  {}:{}  {} data `{}` into a {:?} call",
+                p.file, p.line, p.category, p.field, p.sink
+            )?;
+        }
+    }
     let api = attestmr_analysis::api_diff::breaks(&files);
     if !api.is_empty() {
         writeln!(out, "{} breaking API change(s)", api.len())?;
