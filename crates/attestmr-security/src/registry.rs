@@ -146,7 +146,7 @@ struct Cached {
 
 impl Registry {
     pub fn new(urls: RegistryUrls, cache_dir: Option<PathBuf>) -> Result<Self, SecurityError> {
-        let client = reqwest::Client::builder()
+        let client = attestmr_core::privacy::guard_client(reqwest::Client::builder())
             .user_agent(USER_AGENT)
             .timeout(Duration::from_secs(20))
             // Never follow a registry to another host.

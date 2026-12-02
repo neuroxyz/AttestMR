@@ -179,6 +179,7 @@ impl StepHandler for OpenMrStep {
             dismissals: dismissals(&ctx.store, ctx.run.id).await?,
             replays: replays(&ctx.store, ctx.run.id).await?,
             policy: Some(policy.clone()),
+            air_gapped: s.config.privacy.air_gapped,
         });
         // Scanner messages and proofs can quote secrets from the code under review.
         let body = s.redactor.redact_str(&report.markdown);
@@ -403,6 +404,7 @@ pub async fn local_report(
         events_url,
         dismissals: dismissals(store, run.id).await?,
         replays: replays(store, run.id).await?,
+        air_gapped: config.privacy.air_gapped,
         policy: attestmr_learn::current_policy(store, &run.repo, &config.policy.learn)
             .await
             .ok(),

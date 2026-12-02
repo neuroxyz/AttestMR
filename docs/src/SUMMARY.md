@@ -17,5 +17,6 @@
   - [Editor extension](editor.md)
   - [Bangla support](bangla.md)
 - [Security model](security.md)
+  - [Air-gapped mode](air-gapped.md)
 - [Configuration reference](configuration.md)
 - [FAQ](faq.md)

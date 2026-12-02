@@ -48,6 +48,8 @@ pub struct Config {
     #[serde(default)]
     pub paths: PathsConfig,
     #[serde(default)]
+    pub privacy: PrivacyConfig,
+    #[serde(default)]
     pub storage: StorageConfig,
 }
 
@@ -537,6 +539,22 @@ pub struct MemoryConfig {
     /// that text must stay in-house.
     #[serde(default)]
     pub embeddings: Option<EmbeddingsConfig>,
+}
+
+/// For organisations that cannot send code outside their network.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PrivacyConfig {
+    /// Refuse any configuration, and any connection at run time, that would
+    /// reach a host outside the private network: model servers, the forge,
+    /// package mirrors and agent endpoints must all be internal.
+    #[serde(default)]
+    pub air_gapped: bool,
+    /// Internal hosts with public-looking names (`llm.acme.com.bd`, or
+    /// `*.mirror.acme.com`). Loopback, private addresses, single-label names
+    /// and .internal/.local/.corp/.lan names are private already.
+    #[serde(default)]
+    pub allowed_hosts: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -1342,6 +1360,35 @@ impl Config {
             if !self.workers.agents.contains_key(d) {
                 return Err(CoreError::Config(format!(
                     "workers.default names unknown agent {d:?}"
+                )));
+            }
+        }
+        if self.privacy.air_gapped {
+            let public = crate::privacy::public_hosts(self);
+            if !public.is_empty() {
+                // Grouped per setting: the default registry list alone has dozens of hosts.
+                let mut grouped: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+                for (what, host) in &public {
+                    grouped
+                        .entry(what.as_str())
+                        .or_default()
+                        .push(host.as_str());
+                }
+                let list: Vec<String> = grouped
+                    .iter()
+                    .map(|(what, hosts)| {
+                        let shown: Vec<&str> = hosts.iter().take(3).copied().collect();
+                        let more = if hosts.len() > 3 {
+                            format!(" and {} more", hosts.len() - 3)
+                        } else {
+                            String::new()
+                        };
+                        format!("{what} ({}{more})", shown.join(", "))
+                    })
+                    .collect();
+                return Err(CoreError::Config(format!(
+                    "privacy.air_gapped is on, but these would leave the private network: {}. Point them at internal hosts, or list internal hosts in privacy.allowed_hosts.",
+                    list.join("; ")
                 )));
             }
         }

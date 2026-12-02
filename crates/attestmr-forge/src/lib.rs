@@ -108,7 +108,7 @@ pub trait Forge: Send + Sync {
 }
 
 pub(crate) fn client() -> Result<reqwest::Client, ForgeError> {
-    reqwest::Client::builder()
+    attestmr_core::privacy::guard_client(reqwest::Client::builder())
         .user_agent(concat!("attestmr/", env!("CARGO_PKG_VERSION")))
         .timeout(std::time::Duration::from_secs(30))
         .build()

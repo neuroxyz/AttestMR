@@ -9,6 +9,7 @@ pub mod ledger;
 pub mod money;
 pub mod paths;
 pub mod pipeline;
+pub mod privacy;
 pub mod redact;
 pub mod run;
 pub mod store;

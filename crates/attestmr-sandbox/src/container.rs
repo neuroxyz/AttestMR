@@ -115,6 +115,10 @@ impl ContainerSandbox {
         cleanup: &mut Cleanup,
     ) -> Result<String, SandboxError> {
         let proxy = self.proxy.as_ref().ok_or(SandboxError::NoProxyImage)?;
+        // The proxy would forward to these hosts; while air-gapped they must be internal.
+        for h in hosts {
+            attestmr_core::privacy::check_host(h).map_err(SandboxError::InvalidSpec)?;
+        }
         let network = format!("pg-net-{id}");
         let proxy_name = format!("pg-proxy-{id}");
         self.cli_ok(&["network", "create", "--internal", &network])

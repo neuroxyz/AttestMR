@@ -123,6 +123,7 @@ fn blocked_report_shows_every_section() {
         events_url: Some("https://attestmr.example/runs/run-1".into()),
         dismissals: vec![],
         replays: vec![],
+        air_gapped: false,
         policy: None,
     };
     let report = render(&input);
@@ -174,6 +175,7 @@ fn ready_report_has_no_blockers() {
         events_url: None,
         dismissals: vec![],
         replays: vec![],
+        air_gapped: false,
         policy: None,
     });
     assert!(report.ready(), "{:?}", report.blocking);
@@ -203,6 +205,7 @@ fn unreadable_findings_block_instead_of_vanishing() {
         events_url: None,
         dismissals: vec![],
         replays: vec![],
+        air_gapped: false,
         policy: None,
     });
     assert!(!report.ready());
@@ -249,6 +252,7 @@ fn human_dismissals_unblock_without_rerunning_anything() {
         events_url: None,
         dismissals: vec![dismiss("SEC-1a2b")],
         replays: vec![],
+        air_gapped: false,
         policy: None,
     };
     let report = render(&input);
@@ -302,6 +306,7 @@ fn learned_muting_hides_questions_but_never_proofs() {
         events_url: None,
         dismissals: vec![],
         replays: vec![],
+        air_gapped: false,
         policy: Some(policy),
     });
     assert_eq!(
@@ -352,6 +357,7 @@ fn a_proof_that_passes_on_the_current_head_no_longer_blocks() {
         events_url: None,
         dismissals: vec![],
         replays,
+        air_gapped: false,
         policy: None,
     };
     assert!(!render(&input(vec![])).ready());
@@ -370,4 +376,45 @@ fn a_proof_that_passes_on_the_current_head_no_longer_blocks() {
     assert!(report
         .markdown
         .contains("fixed, the proof now passes on `0123456789`"));
+}
+
+#[test]
+fn air_gapped_reports_name_the_self_hosted_models() {
+    let spec = common::spec("run-7");
+    let usage = |model: &str, role: &str| attestmr_core::UsageRecord {
+        provider: "local".into(),
+        model: model.into(),
+        role: role.into(),
+        input_tokens: 10,
+        output_tokens: 5,
+        cache_read_tokens: 0,
+        cache_write_tokens: 0,
+        cost: attestmr_core::Usd::ZERO,
+    };
+    let input = |air_gapped: bool| ReportInput {
+        run_id: "run-7".into(),
+        spec: &spec,
+        steps: BTreeMap::new(),
+        summary: None,
+        usage: vec![
+            usage("qwen3-coder:30b", "reviewer_a"),
+            usage("llama3.3:70b", "reviewer_b"),
+            usage("qwen3-coder:30b", "reviewer_a"),
+        ],
+        events_url: None,
+        dismissals: vec![],
+        replays: vec![],
+        air_gapped,
+        policy: None,
+    };
+    let md = render(&input(true)).markdown;
+    assert!(md.contains("Self-hosted models"), "{md}");
+    // Markdown-escaped role names; each model listed once.
+    assert!(
+        md.contains(r"`llama3.3:70b` (reviewer\_b), `qwen3-coder:30b` (reviewer\_a)"),
+        "{md}"
+    );
+    assert!(!render(&input(false))
+        .markdown
+        .contains("Self-hosted models"));
 }

@@ -9,6 +9,7 @@ authors.workspace = true
 repository.workspace = true
 
 [dependencies]
+reqwest.workspace = true
 async-trait.workspace = true
 regex.workspace = true
 schemars.workspace = true

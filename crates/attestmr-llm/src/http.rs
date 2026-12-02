@@ -10,8 +10,24 @@ use crate::error::LlmError;
 /// pipeline's own resume handle it.
 const MAX_RETRY_AFTER: Duration = Duration::from_secs(60);
 
+/// The error and its causes: reqwest's own message ("error sending request")
+/// hides why, such as a refused connection or the air-gap guard.
+fn with_causes(e: &dyn std::error::Error) -> String {
+    let mut msg = e.to_string();
+    let mut source = e.source();
+    while let Some(s) = source {
+        let text = s.to_string();
+        if !msg.contains(&text) {
+            msg.push_str(": ");
+            msg.push_str(&text);
+        }
+        source = s.source();
+    }
+    msg
+}
+
 pub(crate) fn client(timeout_secs: u64) -> Result<reqwest::Client, LlmError> {
-    reqwest::Client::builder()
+    attestmr_core::privacy::guard_client(reqwest::Client::builder())
         .timeout(Duration::from_secs(timeout_secs))
         .user_agent(concat!("attestmr/", env!("CARGO_PKG_VERSION")))
         .build()
@@ -55,7 +71,7 @@ pub(crate) async fn send_with_retries(
                 return result.map_err(|e| LlmError::Transport {
                     provider: provider.to_owned(),
                     // Without the URL: it may carry credentials for some self-hosted servers.
-                    message: e.without_url().to_string(),
+                    message: with_causes(&e.without_url()),
                 });
             }
         }

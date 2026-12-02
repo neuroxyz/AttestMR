@@ -47,6 +47,8 @@ impl Context {
         } else {
             Config::default()
         };
+        // Before any client is built, so every connection is checked.
+        attestmr_core::privacy::install(&config);
         let redactor = Redactor::new();
         let data_dir = match data_dir
             .map(Path::to_path_buf)

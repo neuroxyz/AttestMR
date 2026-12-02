@@ -881,6 +881,26 @@
       },
       "type": "object"
     },
+    "PrivacyConfig": {
+      "additionalProperties": false,
+      "description": "For organisations that cannot send code outside their network.",
+      "properties": {
+        "air_gapped": {
+          "default": false,
+          "description": "Refuse any configuration, and any connection at run time, that would\nreach a host outside the private network: model servers, the forge,\npackage mirrors and agent endpoints must all be internal.",
+          "type": "boolean"
+        },
+        "allowed_hosts": {
+          "default": [],
+          "description": "Internal hosts with public-looking names (`llm.acme.com.bd`, or\n`*.mirror.acme.com`). Loopback, private addresses, single-label names\nand .internal/.local/.corp/.lan names are private already.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
     "ProjectConfig": {
       "additionalProperties": false,
       "properties": {
@@ -1704,6 +1724,13 @@
       "default": {},
       "description": "Prices per model id, used for cost tracking and budgets.",
       "type": "object"
+    },
+    "privacy": {
+      "$ref": "#/$defs/PrivacyConfig",
+      "default": {
+        "air_gapped": false,
+        "allowed_hosts": []
+      }
     },
     "project": {
       "$ref": "#/$defs/ProjectConfig",

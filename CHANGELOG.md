@@ -18,6 +18,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   test and serve commands, sensitive paths and migration folders. It notes
   what the Linux sandbox cannot run (iOS apps, Android instrumented tests).
   `--no-detect` writes the plain template.
+- Air-gapped mode (`[privacy] air_gapped = true`): the configuration is
+  refused if any model, forge, agent or registry host is public, every HTTP
+  client resolves names through a guard that refuses public hosts, and the
+  report names the self-hosted models used.
 - Hidden acceptance tests for services in any language: black-box Python
   tests against the HTTP endpoints, with the service built in its own image
   and served from a second container on a private network.

@@ -15,6 +15,7 @@ pub async fn push(
     username: &str,
     token: &str,
 ) -> Result<(), ForgeError> {
+    attestmr_core::privacy::check_url(remote_url).map_err(ForgeError::Push)?;
     let basic = base64::engine::general_purpose::STANDARD.encode(format!("{username}:{token}"));
     let refspec = format!("refs/heads/{branch}:refs/heads/{branch}");
     let out = tokio::process::Command::new("git")

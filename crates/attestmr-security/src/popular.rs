@@ -27,6 +27,12 @@ pub async fn refresh(
     data_dir: &Path,
     limit: usize,
 ) -> Result<Vec<(&'static str, usize)>, SecurityError> {
+    // The lists come from public services; an air-gapped install keeps the bundled ones.
+    if attestmr_core::privacy::air_gapped() {
+        return Err(SecurityError::Config(
+            "air-gapped mode: popular-package lists are fetched from public services; keep the bundled lists or copy refreshed ones into <data dir>/popular".into(),
+        ));
+    }
     let client = reqwest::Client::builder()
         .user_agent(concat!(
             "attestmr/",

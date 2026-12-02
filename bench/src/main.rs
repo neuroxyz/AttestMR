@@ -135,6 +135,7 @@ async fn run(dir: &Path, args: &RunArgs) -> Result<()> {
             args.config.display()
         );
     };
+    attestmr_core::privacy::install(&config);
     let redactor = Redactor::new();
     let providers = if args.offline {
         None

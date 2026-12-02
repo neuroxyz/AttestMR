@@ -159,6 +159,15 @@ USD per million tokens.
 | `input_per_mtok` | number |  |  |
 | `output_per_mtok` | number |  |  |
 
+## `[privacy]`
+
+For organisations that cannot send code outside their network.
+
+| Key | Type | Default | Description |
+|---|---|---|---|
+| `air_gapped` | boolean | `false` | Refuse any configuration, and any connection at run time, that would reach a host outside the private network: model servers, the forge, package mirrors and agent endpoints must all be internal. |
+| `allowed_hosts` | list of string | `[]` | Internal hosts with public-looking names (`llm.acme.com.bd`, or `*.mirror.acme.com`). Loopback, private addresses, single-label names and .internal/.local/.corp/.lan names are private already. |
+
 ## `[project]`
 
 | Key | Type | Default | Description |

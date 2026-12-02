@@ -182,6 +182,12 @@ allowed = ["**"]
 # Changes here raise the risk score.
 sensitive = ["**/auth/**", "**/payments/**", "**/migrations/**"]
 
+# [privacy]
+# Nothing leaves your network: every model, forge and registry host must be
+# internal. See docs/src/air-gapped.md.
+# air_gapped = true
+# allowed_hosts = ["llm.acme.com.bd"]
+
 # [storage]
 # Defaults to SQLite in the data directory (~/.local/share/attestmr).
 # database_url = "postgres://attestmr@db/attestmr"   # or set ATTESTMR_DATABASE_URL

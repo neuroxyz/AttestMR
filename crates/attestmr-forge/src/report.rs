@@ -34,6 +34,8 @@ pub struct ReportInput<'a> {
     pub steps: BTreeMap<StepKind, Value>,
     pub summary: Option<&'a BehaviourSummary>,
     pub usage: Vec<UsageRecord>,
+    /// The models ran on the organisation's own servers (`privacy.air_gapped`).
+    pub air_gapped: bool,
     /// Link to the run's event log, when a server is configured.
     pub events_url: Option<String>,
     /// Human `/attestmr dismiss` decisions, applied over the step outputs so
@@ -759,6 +761,21 @@ pub fn render(input: &ReportInput) -> Report {
             );
         }
         md.push('\n');
+    }
+
+    if input.air_gapped && !input.usage.is_empty() {
+        let mut models: Vec<String> = input
+            .usage
+            .iter()
+            .map(|u| format!("{} ({})", code(&u.model), esc(&u.role)))
+            .collect();
+        models.sort();
+        models.dedup();
+        let _ = writeln!(
+            md,
+            "> **Self-hosted models.** This review ran air-gapped on {}. Smaller local models catch fewer defects than the largest hosted ones, so a report with no findings is weaker evidence here; the proofs, hidden tests and scanners are unaffected.\n",
+            models.join(", ")
+        );
     }
 
     if !input.usage.is_empty() {
