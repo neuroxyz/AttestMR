@@ -77,3 +77,53 @@ async fn a_rerun_that_passes_marks_the_command_flaky() {
     let never = run_with(0).await;
     assert!(never.passed && !never.flaky);
 }
+
+async fn run_outputs(outputs: Vec<&'static str>) -> attestmr_quality::visible::CommandResult {
+    let r = repo();
+    let sandbox = FakeSandbox::new();
+    let calls = Arc::new(AtomicUsize::new(0));
+    sandbox.on_fn("run-tests", move |_| {
+        let i = calls.fetch_add(1, Ordering::SeqCst);
+        FakeSandbox::fail(1, outputs[i.min(outputs.len() - 1)])
+    });
+    let project = ProjectConfig {
+        test_commands: vec!["run-tests".into()],
+        ..ProjectConfig::default()
+    };
+    let run = run_visible(
+        Path::new(r.path()),
+        "main",
+        &project,
+        &sandbox,
+        &SandboxConfig::default(),
+        &Redactor::new(),
+    )
+    .await
+    .unwrap();
+    run.commands
+        .into_iter()
+        .find(|c| c.command == "run-tests")
+        .unwrap()
+}
+
+#[tokio::test]
+async fn flaky_tests_are_named_and_real_failures_still_block() {
+    // A different test fails each time and none fails every time.
+    let wobble = run_outputs(vec![
+        "--- FAIL: TestA (0.00s)\n",
+        "--- FAIL: TestB (0.00s)\n",
+        "--- FAIL: TestA (0.00s)\n",
+    ])
+    .await;
+    assert!(wobble.passed && wobble.flaky, "{wobble:?}");
+    assert_eq!(wobble.flaky_tests, vec!["TestA", "TestB"]);
+    // TestA fails every run: real, even with flaky TestB next to it.
+    let real = run_outputs(vec![
+        "--- FAIL: TestA (0.00s)\n--- FAIL: TestB (0.00s)\n",
+        "--- FAIL: TestA (0.00s)\n",
+        "--- FAIL: TestA (0.00s)\n",
+    ])
+    .await;
+    assert!(!real.passed, "{real:?}");
+    assert_eq!(real.flaky_tests, vec!["TestB"]);
+}

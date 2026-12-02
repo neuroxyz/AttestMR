@@ -35,6 +35,9 @@ pub struct CommandResult {
     /// which is reported but does not block.
     #[serde(default)]
     pub flaky: bool,
+    /// Tests that failed in some runs and passed in others.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub flaky_tests: Vec<String>,
 }
 
 /// Reruns of a failing test command before it counts as a real failure.
@@ -209,15 +212,29 @@ pub async fn run_visible(
         let out = sandbox.run(&spec(cmd, network)).await?;
         let mut passed = out.success();
         let mut flaky = false;
-        // A test command that fails, then passes unchanged, is flaky: one such
-        // test must not make every merge request look broken.
+        let mut flaky_tests = Vec::new();
+        // Failing tests are rerun unchanged. A test that fails in some runs
+        // and passes in others is flaky and must not make every merge request
+        // look broken; one that fails every time is a real failure, even
+        // when a flaky test fails next to it.
         if kind == CommandKind::Test && !passed && !out.timed_out {
+            let names = |o: &attestmr_sandbox::Output| {
+                crate::flaky::failed_tests(&format!("{}\n{}", o.stdout, o.stderr))
+            };
+            let mut runs = vec![Some(names(&out))];
             for _ in 0..FLAKY_RERUNS {
-                if sandbox.run(&spec(cmd, Network::Off)).await?.success() {
-                    passed = true;
-                    flaky = true;
+                let again = sandbox.run(&spec(cmd, Network::Off)).await?;
+                if again.success() {
+                    runs.push(None);
                     break;
                 }
+                runs.push(Some(names(&again)));
+            }
+            let (tests, only_flaky) = crate::flaky::classify(&runs);
+            flaky_tests = tests;
+            if runs.iter().any(Option::is_none) || only_flaky {
+                passed = true;
+                flaky = true;
             }
         }
         run.commands.push(CommandResult {
@@ -228,6 +245,7 @@ pub async fn run_visible(
             passed,
             tail: tail(&out.stdout, &out.stderr, redactor),
             flaky,
+            flaky_tests,
         });
         if kind == CommandKind::Install && !passed {
             // Nothing else can run meaningfully without dependencies.
@@ -245,6 +263,7 @@ pub async fn run_visible(
             passed: out.success(),
             tail: tail(&out.stdout, &out.stderr, redactor),
             flaky: false,
+            flaky_tests: Vec::new(),
         });
         match std::fs::read_to_string(work.join(&report)) {
             Ok(json) => match parse(format, &json) {

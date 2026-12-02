@@ -33,8 +33,12 @@ false`. The report says what did not run.
 When one of the repository's test commands fails, the `test` step runs it
 again, up to twice, with nothing changed. If a rerun passes, the command is
 marked flaky: it does not block the merge request, and the report names it
-so someone can fix or quarantine the test. A command that keeps failing is
-a real failure. Hidden acceptance tests and proofs already run several
+so someone can fix or quarantine the test. When every run fails, the failing
+test names are read from the runner's output (pytest, Go, Cargo, Maven,
+Gradle, Jest, Vitest, PHPUnit, dotnet, RSpec, XCTest, Flutter). Tests that
+failed in some runs but not others are flaky; a test that failed in every
+run is a real failure and blocks, even when flaky tests fail beside it. A
+failure that names no test is treated as real. Hidden acceptance tests and proofs already run several
 times, and inconsistent results there mean the test is rejected, not that
 the code is wrong.
 

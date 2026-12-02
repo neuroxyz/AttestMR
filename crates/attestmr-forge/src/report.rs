@@ -609,7 +609,20 @@ pub fn render(input: &ReportInput) -> Report {
         .filter(|c| c["flaky"] == Value::Bool(true))
         .filter_map(|c| c["command"].as_str())
         .collect();
-    if !flaky.is_empty() {
+    let flaky_tests: Vec<&str> = test["commands"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .flat_map(|c| c["flaky_tests"].as_array().into_iter().flatten())
+        .filter_map(Value::as_str)
+        .collect();
+    if !flaky_tests.is_empty() {
+        let _ = writeln!(
+            md,
+            "> **Flaky tests.** {} failed in some runs and passed in others with nothing changed. They do not block this merge request; fix or quarantine them.\n",
+            flaky_tests.iter().take(20).map(|c| code(c)).collect::<Vec<_>>().join(", ")
+        );
+    } else if !flaky.is_empty() {
         let _ = writeln!(
             md,
             "> **Flaky tests.** {} failed and then passed on a rerun with nothing changed. They do not block this merge request; fix or quarantine them.\n",

@@ -18,6 +18,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   test and serve commands, sensitive paths and migration folders. It notes
   what the Linux sandbox cannot run (iOS apps, Android instrumented tests).
   `--no-detect` writes the plain template.
+- Flaky tests are found per test: failing test names are read from the
+  output of pytest, Go, Cargo, Maven, Gradle, Jest, Vitest, PHPUnit,
+  dotnet, RSpec, XCTest and Flutter, so a test that fails every rerun
+  still blocks even when a flaky one fails beside it.
 - Hidden tests of command-line programs in every language: the program
   runs in its own image behind a small bridge the tests call.
 - `attestmr spec update` lists the code and tests each changed requirement
