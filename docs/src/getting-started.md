@@ -19,8 +19,19 @@ in a container.
 
 ```sh
 attestmr init           # commented attestmr.toml in the current directory
+attestmr doctor         # install, build and test every component in the sandbox
 attestmr seal keygen    # prints a key for ATTESTMR_SEAL_KEY
 ```
+
+`init` detects the languages, build tools, frameworks, monorepo components,
+the JDK a Java build pins, the package registries installs need, and the
+databases, caches and brokers in a Compose file. `doctor` then runs
+installation, the build and the tests of every component in the sandbox,
+with those services, and names any command or test that fails. It calls no
+model and needs no API key: run it until it says `ready` before the first
+real run. Typical fixes are an environment variable that points the
+application at a service (`[project.env]`), or a test that needs Docker
+itself (see [services](services.md#testcontainers)).
 
 In `attestmr.toml`, give each role a provider:
 - `coder`;

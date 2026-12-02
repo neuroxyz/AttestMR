@@ -351,3 +351,44 @@ fn modules_of_an_aggregating_build_are_one_project() {
     ]);
     assert!(p.components.is_empty(), "{:?}", p.components);
 }
+
+#[test]
+fn deep_java_packages_are_found() {
+    let (_d, p) = repo(&[
+        ("pom.xml", "<project><modules><module>customers-service</module></modules><properties><java.version>17</java.version></properties></project>"),
+        ("customers-service/pom.xml", "<project><dependencies><dependency><artifactId>spring-boot-starter-web</artifactId></dependency></dependencies></project>"),
+        ("customers-service/src/main/java/org/springframework/samples/petclinic/customers/web/OwnerResource.java", &"class OwnerResource {}\n".repeat(40)),
+        ("api-gateway/src/main/resources/static/scripts/app.js", &"var a = 1;\n".repeat(10)),
+    ]);
+    assert_eq!(
+        p.languages.first(),
+        Some(&Language::Java),
+        "{:?}",
+        p.languages
+    );
+    assert_eq!(p.java_version, Some(17));
+    assert!(
+        p.test_commands.iter().any(|c| c.contains("mvn")),
+        "{:?}",
+        p.test_commands
+    );
+}
+
+#[test]
+fn infrastructure_from_compose_becomes_services() {
+    let (_d, p) = repo(&[
+        ("app.py", &"x = 1\n".repeat(20)),
+        ("docker-compose.yml", "services:\n  web:\n    build: .\n  db:\n    image: postgres:16\n    environment:\n      - POSTGRES_PASSWORD=pw\n  cache:\n    image: redis:7\n  grafana:\n    image: grafana/grafana:11\n  api:\n    image: acme/orders-api:1\n"),
+    ]);
+    let names: Vec<(&str, &str)> = p
+        .services
+        .iter()
+        .map(|s| (s.name.as_str(), s.image.as_str()))
+        .collect();
+    assert_eq!(
+        names,
+        [("cache", "redis:7"), ("db", "postgres:16")],
+        "the app, its own images and tooling are left out"
+    );
+    assert_eq!(p.services[1].env["POSTGRES_PASSWORD"], "pw");
+}

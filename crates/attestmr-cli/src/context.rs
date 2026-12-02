@@ -141,6 +141,17 @@ impl Context {
     }
 
     /// Providers (API keys from the environment) and the sandbox, for commands that call models.
+    /// The sandbox alone, for commands that call no model: they must work
+    /// without provider API keys.
+    pub async fn sandbox(&self) -> Arc<dyn Sandbox> {
+        match ContainerSandbox::from_config(&self.config.sandbox, self.redactor.clone()).await {
+            Ok(s) => Arc::new(s),
+            Err(e) => Arc::new(UnavailableSandbox {
+                reason: e.to_string(),
+            }),
+        }
+    }
+
     pub async fn services(&self) -> Result<Services> {
         let providers = Providers::from_config(&self.config, &self.redactor)?;
         let sandbox: Arc<dyn Sandbox> = match ContainerSandbox::from_config(

@@ -120,6 +120,16 @@ enum Command {
         #[command(subcommand)]
         command: ProofCommand,
     },
+    /// Check the configuration against this repository before a first run:
+    /// install, build and test every component in the sandbox, with its
+    /// services. No model is called.
+    Doctor {
+        #[arg(long, default_value = ".")]
+        repo: PathBuf,
+        /// Only this component.
+        #[arg(long)]
+        component: Option<String>,
+    },
     /// Time changed functions on two revisions; report clear slowdowns.
     Perf {
         #[arg(long, default_value = "main")]
@@ -655,6 +665,12 @@ async fn main() -> Result<()> {
                 context::Context::load(&cli.config, cli.data_dir.as_deref(), cli.allow_same_model)
                     .await?;
             commands::proof_run(&ctx, &run, &finding, &mut out).await
+        }
+        Command::Doctor { repo, component } => {
+            let ctx =
+                context::Context::load(&cli.config, cli.data_dir.as_deref(), cli.allow_same_model)
+                    .await?;
+            commands::doctor(&ctx, &repo, component.as_deref(), &mut out).await
         }
         Command::Perf { base, head, repo } => {
             let ctx =

@@ -42,6 +42,7 @@ pipeline adds hidden acceptance tests and reviews with executable proofs.
 
    ```sh
    attestmr init          # writes a commented attestmr.toml
+   attestmr doctor        # builds and tests every component in the sandbox, no API key needed
    attestmr seal keygen   # key that encrypts the hidden tests; store it as a CI secret
    ```
 

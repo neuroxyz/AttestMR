@@ -38,6 +38,10 @@ pub struct CommandResult {
     /// Tests that failed in some runs and passed in others.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub flaky_tests: Vec<String>,
+    /// Tests that failed in every run, by name, when the runner's output
+    /// names them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub failed_tests: Vec<String>,
 }
 
 /// Reruns of a failing test command before it counts as a real failure.
@@ -175,7 +179,10 @@ fn image(config: &SandboxConfig, project: &ProjectConfig) -> Result<String, Qual
 }
 
 fn tail(stdout: &str, stderr: &str, redactor: &Redactor) -> String {
-    let text = format!("{stdout}\n{stderr}");
+    // The sandbox appends each service's log after a failure; the command's
+    // own output is what explains a failing test.
+    let own = stderr.split("\n--- ").next().unwrap_or(stderr);
+    let text = format!("{stdout}\n{own}");
     let lines: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty()).collect();
     let start = lines.len().saturating_sub(40);
     redactor.redact_str(&lines[start..].join("\n"))
@@ -262,6 +269,7 @@ pub async fn run_visible(
         let mut passed = out.success();
         let mut flaky = false;
         let mut flaky_tests = Vec::new();
+        let mut failed_tests: Vec<String> = Vec::new();
         // Failing tests are rerun unchanged. A test that fails in some runs
         // and passes in others is flaky and must not make every merge request
         // look broken; one that fails every time is a real failure, even
@@ -280,6 +288,17 @@ pub async fn run_visible(
                 runs.push(Some(names(&again)));
             }
             let (tests, only_flaky) = crate::flaky::classify(&runs);
+            failed_tests = runs
+                .iter()
+                .flatten()
+                .fold(None::<std::collections::BTreeSet<String>>, |acc, r| {
+                    Some(match acc {
+                        None => r.clone(),
+                        Some(a) => a.intersection(r).cloned().collect(),
+                    })
+                })
+                .map(|s| s.into_iter().collect())
+                .unwrap_or_default();
             flaky_tests = tests;
             if runs.iter().any(Option::is_none) || only_flaky {
                 passed = true;
@@ -295,6 +314,7 @@ pub async fn run_visible(
             tail: tail(&out.stdout, &out.stderr, redactor),
             flaky,
             flaky_tests,
+            failed_tests,
         });
         if kind == CommandKind::Install && !passed {
             // Nothing else can run meaningfully without dependencies.
@@ -313,6 +333,7 @@ pub async fn run_visible(
             tail: tail(&out.stdout, &out.stderr, redactor),
             flaky: false,
             flaky_tests: Vec::new(),
+            failed_tests: Vec::new(),
         });
         match std::fs::read_to_string(work.join(&report)) {
             Ok(json) => match parse(format, &json) {

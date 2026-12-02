@@ -65,7 +65,7 @@ cpus = 2.0
 memory_mb = 4096
 timeout_secs = 900
 # Hosts reachable during dependency installation. All other steps have no network.
-registries = ["pypi.org", "files.pythonhosted.org", "registry.npmjs.org", "crates.io", "index.crates.io", "static.crates.io"]
+# registries = ["pypi.org", "files.pythonhosted.org"]   # default: every supported language's registries
 
 # Image that runs the allow-listing proxy for network steps (dependency
 # installation, scanners that fetch rules). Defaults to this release's attestmr

@@ -7,9 +7,11 @@
 
 use std::collections::BTreeMap;
 use std::path::Path;
+use std::sync::LazyLock;
 
 use attestmr_core::config::Language;
 use attestmr_core::languages::{language_for_path, profile};
+use regex::Regex;
 use serde::Serialize;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -45,6 +47,134 @@ pub struct ProjectProfile {
     pub notes: Vec<String>,
     /// Parts of a monorepo with their own build, each detected on its own.
     pub components: Vec<DetectedComponent>,
+    /// The Java release the build pins (toolchain, `release`, `java.version`):
+    /// the sandbox image must provide that JDK.
+    pub java_version: Option<u32>,
+    /// Databases, caches and brokers from the repository's Compose file.
+    pub services: Vec<DetectedService>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct DetectedService {
+    pub name: String,
+    pub image: String,
+    pub env: BTreeMap<String, String>,
+}
+
+/// Infrastructure images tests commonly need. Other Compose entries are
+/// usually the application's own services or tooling, which would start the
+/// whole system rather than what the tests depend on.
+const INFRASTRUCTURE: &[&str] = &[
+    "postgres",
+    "postgis",
+    "mysql",
+    "mariadb",
+    "percona",
+    "mongo",
+    "mongodb",
+    "redis",
+    "valkey",
+    "rabbitmq",
+    "kafka",
+    "cp-kafka",
+    "zookeeper",
+    "cp-zookeeper",
+    "elasticsearch",
+    "opensearch",
+    "memcached",
+    "minio",
+    "localstack",
+    "mailhog",
+    "mailpit",
+    "nats",
+    "cassandra",
+    "neo4j",
+    "clickhouse-server",
+    "mssql-server-linux",
+];
+
+fn compose_services(repo: &Repo) -> Vec<DetectedService> {
+    let Some(file) = [
+        "docker-compose.yml",
+        "docker-compose.yaml",
+        "compose.yml",
+        "compose.yaml",
+    ]
+    .into_iter()
+    .find(|f| repo.has(f)) else {
+        return Vec::new();
+    };
+    let Ok(doc) = serde_norway::from_str::<serde_json::Value>(&repo.read(file)) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for (name, svc) in doc["services"].as_object().into_iter().flatten() {
+        let Some(image) = svc["image"].as_str() else {
+            continue;
+        };
+        let base = image.rsplit('/').next().unwrap_or(image);
+        let base = base.split([':', '@']).next().unwrap_or(base);
+        if svc.get("build").is_some() || !INFRASTRUCTURE.contains(&base) {
+            continue;
+        }
+        let mut env = BTreeMap::new();
+        match &svc["environment"] {
+            serde_json::Value::Object(m) => {
+                for (k, v) in m {
+                    if let Some(v) = v
+                        .as_str()
+                        .map(String::from)
+                        .or_else(|| (!v.is_null()).then(|| v.to_string()))
+                    {
+                        env.insert(k.clone(), v);
+                    }
+                }
+            }
+            serde_json::Value::Array(a) => {
+                for kv in a.iter().filter_map(serde_json::Value::as_str) {
+                    if let Some((k, v)) = kv.split_once('=') {
+                        env.insert(k.to_owned(), v.to_owned());
+                    }
+                }
+            }
+            _ => {}
+        }
+        out.push(DetectedService {
+            name: name.clone(),
+            image: image.to_owned(),
+            env,
+        });
+    }
+    out
+}
+
+/// Java release pinned by a Gradle or Maven build.
+fn java_version(repo: &Repo) -> Option<u32> {
+    static PATTERNS: LazyLock<Vec<Regex>> = LazyLock::new(|| {
+        [
+            r"JavaLanguageVersion\.of\(\s*(\d+)\s*\)",
+            r"(?:source|target)Compatibility\s*=\s*['\x22]?(?:JavaVersion\.VERSION_)?(?:1[._])?(\d+)",
+            r"jvmToolchain\(\s*(\d+)\s*\)",
+            r"<java\.version>\s*(?:1\.)?(\d+)\s*</java\.version>",
+            r"<maven\.compiler\.release>\s*(\d+)\s*<",
+            r"<maven\.compiler\.(?:source|target)>\s*(?:1\.)?(\d+)\s*<",
+            r"<release>\s*(\d+)\s*</release>",
+        ]
+        .iter()
+        .filter_map(|p| Regex::new(p).ok())
+        .collect()
+    });
+    for name in ["build.gradle.kts", "build.gradle", "pom.xml"] {
+        let text = repo.read(name);
+        for re in PATTERNS.iter() {
+            if let Some(v) = re.captures(&text).and_then(|c| c[1].parse::<u32>().ok()) {
+                if (8..=30).contains(&v) {
+                    return Some(v);
+                }
+            }
+        }
+    }
+    None
 }
 
 /// A folder with its own build in a monorepo.
@@ -202,7 +332,9 @@ const SKIP_DIRS: &[&str] = &[
 
 /// Caps keep detection fast on monorepos.
 const MAX_FILES: usize = 20_000;
-const MAX_DEPTH: usize = 8;
+// Java and Kotlin sources sit deep (module/src/main/java/com/acme/app/web/…);
+// the file cap bounds the walk on very large repositories.
+const MAX_DEPTH: usize = 16;
 
 struct Repo<'a> {
     root: &'a Path,
@@ -1060,6 +1192,12 @@ fn detect_one(root: &Path, with_components: bool) -> ProjectProfile {
         notes,
         components: if with_components {
             find_components(&repo)
+        } else {
+            Vec::new()
+        },
+        java_version: java_version(&repo),
+        services: if with_components {
+            compose_services(&repo)
         } else {
             Vec::new()
         },

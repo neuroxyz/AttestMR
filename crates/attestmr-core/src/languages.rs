@@ -195,6 +195,10 @@ pub const PROFILES: &[LanguageProfile] = &[
             "repo1.maven.org",
             "plugins.gradle.org",
             "services.gradle.org",
+            // Gradle wrapper distributions are GitHub release assets now:
+            // services.gradle.org redirects there. Install steps only.
+            "github.com",
+            "release-assets.githubusercontent.com",
             "downloads.gradle.org",
             // plugins.gradle.org redirects artifact downloads here.
             "plugins-artifacts.gradle.org",
@@ -218,6 +222,18 @@ pub const PROFILES: &[LanguageProfile] = &[
         env: &[
             ("MAVEN_OPTS", "-Dmaven.repo.local=/work/.pg-cache/m2"),
             ("GRADLE_USER_HOME", "/work/.pg-cache/gradle"),
+            // /tmp is noexec in the sandbox; JVM libraries that unpack native
+            // code there (JNA for Testcontainers, Netty, SQLite) cannot load it.
+            // Java takes user.home from the image's user database, whose home
+            // is read-only here; the Maven and Gradle wrappers write under it.
+            (
+                "JAVA_TOOL_OPTIONS",
+                "-Djava.io.tmpdir=/work -Duser.home=/work/.pg-cache/home",
+            ),
+            ("MAVEN_USER_HOME", "/work/.pg-cache/m2home"),
+            // The maven image sets MAVEN_CONFIG=/root/.m2 for its own entrypoint;
+            // a project's mvnw passes it to Maven as an argument.
+            ("MAVEN_CONFIG", ""),
         ],
     },
     LanguageProfile {
@@ -230,6 +246,10 @@ pub const PROFILES: &[LanguageProfile] = &[
             "repo1.maven.org",
             "plugins.gradle.org",
             "services.gradle.org",
+            // Gradle wrapper distributions are GitHub release assets now:
+            // services.gradle.org redirects there. Install steps only.
+            "github.com",
+            "release-assets.githubusercontent.com",
             "downloads.gradle.org",
             // plugins.gradle.org redirects artifact downloads here.
             "plugins-artifacts.gradle.org",
@@ -258,6 +278,18 @@ pub const PROFILES: &[LanguageProfile] = &[
         env: &[
             ("MAVEN_OPTS", "-Dmaven.repo.local=/work/.pg-cache/m2"),
             ("GRADLE_USER_HOME", "/work/.pg-cache/gradle"),
+            // /tmp is noexec in the sandbox; JVM libraries that unpack native
+            // code there (JNA for Testcontainers, Netty, SQLite) cannot load it.
+            // Java takes user.home from the image's user database, whose home
+            // is read-only here; the Maven and Gradle wrappers write under it.
+            (
+                "JAVA_TOOL_OPTIONS",
+                "-Djava.io.tmpdir=/work -Duser.home=/work/.pg-cache/home",
+            ),
+            ("MAVEN_USER_HOME", "/work/.pg-cache/m2home"),
+            // The maven image sets MAVEN_CONFIG=/root/.m2 for its own entrypoint;
+            // a project's mvnw passes it to Maven as an argument.
+            ("MAVEN_CONFIG", ""),
         ],
     },
     LanguageProfile {
@@ -472,6 +504,20 @@ pub fn is_test_path(path: &str) -> bool {
 }
 
 /// Environment for sandbox commands of a project in these languages.
+/// The package registries the given languages install from, in profile
+/// order without repeats.
+pub fn registries_for(languages: &[Language]) -> Vec<String> {
+    let mut hosts: Vec<String> = Vec::new();
+    for l in languages {
+        for h in profile(*l).registries {
+            if !hosts.iter().any(|x| x == h) {
+                hosts.push((*h).to_owned());
+            }
+        }
+    }
+    hosts
+}
+
 pub fn sandbox_env(languages: &[Language]) -> std::collections::BTreeMap<String, String> {
     let langs: &[Language] = if languages.is_empty() {
         &[Language::Python]

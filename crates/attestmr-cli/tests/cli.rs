@@ -235,6 +235,11 @@ fn init_detects_the_project_and_writes_a_loadable_config() {
         vec![attestmr_core::config::Language::Go]
     );
     assert_eq!(config.project.test_commands, vec!["go test ./..."]);
+    let hosts = &config.sandbox.registries;
+    assert!(
+        hosts.iter().any(|h| h == "proxy.golang.org") && !hosts.iter().any(|h| h == "pypi.org"),
+        "installs reach the Go registries and nothing else: {hosts:?}"
+    );
     assert_eq!(
         config.sandbox.images[&attestmr_core::config::Language::Go],
         "golang:1.24"
@@ -257,7 +262,7 @@ fn init_writes_monorepo_components_that_load() {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, t).unwrap();
     };
-    w("backend/pom.xml", "<project><dependencies><dependency><artifactId>spring-boot-starter-web</artifactId></dependency></dependencies></project>");
+    w("backend/pom.xml", "<project><properties><java.version>17</java.version></properties><dependencies><dependency><artifactId>spring-boot-starter-web</artifactId></dependency></dependencies></project>");
     w(
         "backend/src/main/java/App.java",
         &"class App {}\n".repeat(20),
@@ -291,5 +296,16 @@ fn init_writes_monorepo_components_that_load() {
     assert!(
         backend.serve_command.is_some(),
         "Spring Boot starts with spring-boot:run"
+    );
+    assert_eq!(
+        config.sandbox.images[&attestmr_core::config::Language::Java],
+        "maven:3-eclipse-temurin-17",
+        "the JDK the build pins"
+    );
+    let hosts = &config.sandbox.registries;
+    assert!(
+        hosts.iter().any(|h| h == "repo.maven.apache.org")
+            && hosts.iter().any(|h| h == "registry.npmjs.org"),
+        "{hosts:?}"
     );
 }

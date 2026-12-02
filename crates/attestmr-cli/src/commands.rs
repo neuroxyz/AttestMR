@@ -182,6 +182,44 @@ fn config_for(p: &attestmr_analysis::project::ProjectProfile) -> String {
     if let (Some(db), false) = (p.database, p.migrations.is_empty()) {
         text.push_str(&format!("\n# Migrations in {} are run on a real {db} in the sandbox.\n[policy.migrations]\ndatabase = \"{db}\"\n", p.migrations.join(", ")));
     }
+    // Network during dependency installation: the registries of the
+    // languages found, and no others.
+    let mut all_langs = p.languages.clone();
+    for c in &p.components {
+        all_langs.extend(c.profile.languages.iter().copied());
+    }
+    let hosts = attestmr_core::languages::registries_for(&all_langs);
+    if !hosts.is_empty() {
+        let marker = "# registries = [";
+        if let Some(i) = text.find(marker) {
+            let end = text[i..].find('\n').map_or(text.len(), |e| i + e);
+            text.replace_range(i..end, &format!("registries = {}", toml_list(&hosts)));
+        }
+    }
+    // A build that pins its Java release needs that JDK in the image.
+    let java = p
+        .java_version
+        .or_else(|| p.components.iter().find_map(|c| c.profile.java_version));
+    if let (Some(v), Some(i)) = (java, text.find("[sandbox.images]\n")) {
+        let at = i + "[sandbox.images]\n".len();
+        text.insert_str(
+            at,
+            &format!("# The build pins Java {v}.\njava = \"maven:3-eclipse-temurin-{v}\"\nkotlin = \"gradle:8-jdk{v}\"\n"),
+        );
+    }
+    for svc in &p.services {
+        let env: Vec<String> = svc
+            .env
+            .iter()
+            .map(|(k, v)| format!("{k} = {}", toml_str(v)))
+            .collect();
+        text.push_str(&format!(
+            "\n# From the Compose file: started next to the tests on a private network.\n[[project.services]]\nname = {}\nimage = {}\nenv = {{ {} }}\n",
+            toml_str(&svc.name),
+            toml_str(&svc.image),
+            env.join(", ")
+        ));
+    }
     // Tables of [project] may follow other tables; placed last so the
     // template's own [project] keys stay outside them.
     for c in &p.components {
@@ -970,13 +1008,13 @@ pub async fn proof_run(ctx: &Context, id: &str, finding: &str, out: &mut impl Wr
     let language = attestmr_spec::hidden::conventions::detect(&head, &ctx.config.project.languages)
         .map(|c| c.language)
         .unwrap_or(attestmr_spec::hidden::TestLanguage::Python);
-    let services = ctx.services().await?;
+    let sandbox = ctx.sandbox().await;
     let native = attestmr_review::native_proof::NativeSet::for_project(
         &ctx.config.project,
         &ctx.config.sandbox,
     )?;
     let runner = SandboxRunner {
-        sandbox: services.code.sandbox.as_ref(),
+        sandbox: sandbox.as_ref(),
         config: &ctx.config.sandbox,
         language,
         head,
@@ -1055,6 +1093,7 @@ pub async fn verify(ctx: &Context, id: Option<&str>, out: &mut impl Write) -> Re
             .collect(),
     };
     let services = ctx.services().await?;
+    let sandbox = services.code.sandbox.clone();
     let mut still = 0;
     let mut checked = 0;
     for id in ids {
@@ -1118,7 +1157,7 @@ pub async fn verify(ctx: &Context, id: Option<&str>, out: &mut impl Write) -> Re
             &ctx.config.sandbox,
         )?;
         let runner = SandboxRunner {
-            sandbox: services.code.sandbox.as_ref(),
+            sandbox: sandbox.as_ref(),
             config: &ctx.config.sandbox,
             language,
             head,
@@ -1629,13 +1668,13 @@ pub async fn equivalence(
     out: &mut impl Write,
 ) -> Result<()> {
     use attestmr_quality::equivalence::Verdict;
-    let services = ctx.services().await?;
+    let sandbox = ctx.sandbox().await;
     let results = attestmr_quality::equivalence::check(
         repo,
         base,
         head,
         &ctx.config.project,
-        services.code.sandbox.as_ref(),
+        sandbox.as_ref(),
         &ctx.config.sandbox,
         inputs,
     )
@@ -2012,13 +2051,13 @@ pub async fn perf(
     head: &str,
     out: &mut impl Write,
 ) -> Result<()> {
-    let services = ctx.services().await?;
+    let sandbox = ctx.sandbox().await;
     let results = attestmr_quality::perf::measure_project(
         repo,
         base,
         head,
         &ctx.config.project,
-        services.code.sandbox.as_ref(),
+        sandbox.as_ref(),
         &ctx.config.sandbox,
         &ctx.config.policy.performance.paths,
     )
@@ -2042,5 +2081,129 @@ pub async fn perf(
             "no changed Python function with generatable inputs exists in both revisions"
         )?;
     }
+    Ok(())
+}
+
+/// Installs, builds and tests each component in the sandbox, as a run would,
+/// and says what works. The committed state of the current branch is used.
+pub async fn doctor(
+    ctx: &Context,
+    repo: &Path,
+    only: Option<&str>,
+    out: &mut impl Write,
+) -> Result<()> {
+    let repo = repo
+        .canonicalize()
+        .with_context(|| format!("repository {}", repo.display()))?;
+    let branch = current_branch(&repo)
+        .context("check out a branch first; uncommitted changes are not included")?;
+    let project = &ctx.config.project;
+    let compose = project
+        .compose_file
+        .as_deref()
+        .and_then(|f| std::fs::read_to_string(repo.join(f)).ok());
+    let services = attestmr_sandbox::services::resolve(project, compose.as_deref())
+        .map_err(anyhow::Error::msg)?;
+    for s in &services {
+        writeln!(
+            out,
+            "service    {} ({}){}",
+            s.alias,
+            s.image,
+            if s.ready.is_some() {
+                ", waits until ready"
+            } else {
+                ", no readiness check"
+            }
+        )?;
+    }
+    let parts: Vec<(String, attestmr_core::config::ProjectConfig)> =
+        if project.components.is_empty() {
+            vec![(String::from("(repository)"), project.clone())]
+        } else {
+            project
+                .components
+                .iter()
+                .filter(|c| only.is_none_or(|o| o == c.name))
+                .map(|c| (c.name.clone(), project.component_view(c)))
+                .collect()
+        };
+    if parts.is_empty() {
+        bail!("no component named {:?}", only.unwrap_or_default());
+    }
+    let sandbox = ctx.sandbox().await;
+    let mut failures = 0usize;
+    for (name, view) in parts {
+        writeln!(
+            out,
+            "\n{name}: {}",
+            view.languages
+                .iter()
+                .map(|l| format!("{l:?}"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        )?;
+        if view.test_commands.is_empty() && view.build_commands.is_empty() {
+            writeln!(out, "  no build or test commands configured")?;
+            continue;
+        }
+        let started = std::time::Instant::now();
+        let run = attestmr_quality::visible::run_visible(
+            &repo,
+            &branch,
+            &view,
+            sandbox.as_ref(),
+            &ctx.config.sandbox,
+            &ctx.redactor,
+            &services,
+        )
+        .await?;
+        for c in &run.commands {
+            let mark = if c.flaky {
+                "flaky"
+            } else if c.passed {
+                "ok"
+            } else {
+                failures += 1;
+                "FAILED"
+            };
+            writeln!(
+                out,
+                "  {:<8} {:<6} {}",
+                format!("{:?}", c.kind).to_lowercase(),
+                mark,
+                c.command
+            )?;
+            for t in &c.failed_tests {
+                writeln!(out, "           failing test: {t}")?;
+            }
+            for t in &c.flaky_tests {
+                writeln!(out, "           flaky test: {t}")?;
+            }
+            if !c.passed {
+                for line in c
+                    .tail
+                    .lines()
+                    .rev()
+                    .take(12)
+                    .collect::<Vec<_>>()
+                    .into_iter()
+                    .rev()
+                {
+                    writeln!(out, "           {line}")?;
+                }
+            }
+        }
+        match (&run.coverage, &run.coverage_error) {
+            (Some(m), _) => writeln!(out, "  coverage {} files", m.len())?,
+            (None, Some(e)) => writeln!(out, "  coverage not read: {e}")?,
+            _ => {}
+        }
+        writeln!(out, "  took {}s", started.elapsed().as_secs())?;
+    }
+    if failures > 0 {
+        bail!("{failures} command(s) failed; fix the configuration before the first run")
+    }
+    writeln!(out, "\nready: every command passed in the sandbox")?;
     Ok(())
 }

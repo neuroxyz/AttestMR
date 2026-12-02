@@ -7,8 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Generated configurations allowed only Python, npm and Rust registries, so
+  installs failed for Java, Go, .NET, PHP, Ruby, Dart and Swift projects.
+- Gradle wrapper downloads (now GitHub release assets), JVM native
+  libraries on the non-executable /tmp, the Maven wrapper's home directory
+  and the maven image's MAVEN_CONFIG broke Java builds in the sandbox.
+- Detection missed Java sources in deep package folders.
+- `perf`, `equivalence`, `proof run` and `doctor` no longer need provider
+  API keys.
+
 ### Added
 
+- `attestmr doctor`: installs, builds and tests every component in the
+  sandbox with its services and names failing commands and tests, without
+  calling a model.
+- `attestmr init` writes the package registries of the detected languages,
+  the JDK image a Java build pins, and Compose databases, caches and
+  brokers as services.
 - Large merge requests are reviewed in parts, one per component or
   top-level folder, above `policy.review.max_diff_chars`.
 - Mutation testing on large suites runs only the related tests per mutant
