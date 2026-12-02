@@ -31,6 +31,9 @@ pub struct ServiceSpec {
     pub env: BTreeMap<String, String>,
     /// Host name of the service on the private network.
     pub alias: String,
+    /// Account to run as; the owner of /work when unset. A database image
+    /// runs as its own account, which its tools require.
+    pub user: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

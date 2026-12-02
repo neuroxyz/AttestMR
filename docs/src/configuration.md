@@ -121,6 +121,15 @@ What AttestMR may change on its own from reviewer verdicts. Every change is logg
 | `mute_upper_bound` | number | `0.5` | Unproven (AGREED) findings of a category are muted when the upper bound of its 95% precision interval is below this. PROVEN findings are never muted automatically. |
 | `prefer_precise_reviewer` | boolean | `true` | With a single-reviewer route for medium risk, use the reviewer whose model has the higher precision on this repository. |
 
+## `[policy.migrations]`
+
+Database migrations: static rules always; with `database` set, new SQL migrations are also run up and down on a real database in the sandbox.
+
+| Key | Type | Default | Description |
+|---|---|---|---|
+| `database` | string |  | `postgres` to prove migrations on Postgres. Unset: static rules only, since SQL for other databases would fail on Postgres for the wrong reason. |
+| `image` | string | `"postgres:16-alpine"` |  |
+
 ## `[policy.mutation]`
 
 | Key | Type | Default | Description |

@@ -5,6 +5,7 @@ pub mod cheating;
 pub mod diff;
 pub mod interface;
 pub mod memory;
+pub mod migrations;
 pub mod project;
 pub mod risk;
 pub mod syntax;

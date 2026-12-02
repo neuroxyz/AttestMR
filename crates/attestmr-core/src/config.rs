@@ -541,6 +541,32 @@ pub struct MemoryConfig {
     pub embeddings: Option<EmbeddingsConfig>,
 }
 
+/// Database migrations: static rules always; with `database` set, new SQL
+/// migrations are also run up and down on a real database in the sandbox.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct MigrationPolicy {
+    /// `postgres` to prove migrations on Postgres. Unset: static rules only,
+    /// since SQL for other databases would fail on Postgres for the wrong reason.
+    #[serde(default)]
+    pub database: Option<String>,
+    #[serde(default = "default_migration_image")]
+    pub image: String,
+}
+
+fn default_migration_image() -> String {
+    "postgres:16-alpine".to_owned()
+}
+
+impl Default for MigrationPolicy {
+    fn default() -> Self {
+        Self {
+            database: None,
+            image: default_migration_image(),
+        }
+    }
+}
+
 /// For organisations that cannot send code outside their network.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -930,6 +956,8 @@ pub struct GithubAppConfig {
 pub struct PolicyConfig {
     #[serde(default)]
     pub budgets: BudgetConfig,
+    #[serde(default)]
+    pub migrations: MigrationPolicy,
     /// Run everything but block nothing: no inline comments, a passing
     /// commit status that says what would have blocked, and the merge
     /// request left as a draft. For trying AttestMR out before trusting it.
@@ -1148,6 +1176,7 @@ impl Default for PolicyConfig {
         Self {
             budgets: BudgetConfig::default(),
             shadow: false,
+            migrations: MigrationPolicy::default(),
             routing: default_routing(),
             spec_approvers: Vec::new(),
             required_approvers: Vec::new(),
@@ -1395,6 +1424,13 @@ impl Config {
                 return Err(CoreError::Config(format!(
                     "privacy.air_gapped is on, but these would leave the private network: {}. Point them at internal hosts, or list internal hosts in privacy.allowed_hosts.",
                     list.join("; ")
+                )));
+            }
+        }
+        if let Some(db) = &self.policy.migrations.database {
+            if db != "postgres" {
+                return Err(CoreError::Config(format!(
+                    "policy.migrations.database = {db:?}: only \"postgres\" can be proven so far; leave it unset for static checks"
                 )));
             }
         }

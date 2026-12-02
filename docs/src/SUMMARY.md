@@ -8,6 +8,7 @@
   - [Pipeline steps](steps.md)
   - [Proofs](proofs.md)
   - [Cheating patterns](cheating.md)
+  - [Database migrations](migrations.md)
   - [Risk and routing](risk.md)
   - [Learning from verdicts](learning.md)
 - [Setup](setup.md)

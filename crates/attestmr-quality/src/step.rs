@@ -125,7 +125,18 @@ impl StepHandler for TestStep {
         } else {
             None
         };
+        let migrations = crate::migration_proof::check_change(
+            &repo,
+            &ctx.run.base_ref,
+            &branch,
+            &s.config.policy.migrations,
+            s.sandbox.as_ref(),
+            &s.config.sandbox,
+        )
+        .await
+        .map_err(failed)?;
         let summary = serde_json::json!({
+            "migrations": migrations,
             "equivalence": equivalence,
             "branch": branch,
             "passed": visible.passed(),

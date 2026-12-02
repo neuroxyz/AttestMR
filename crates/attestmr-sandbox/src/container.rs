@@ -231,7 +231,10 @@ impl ContainerSandbox {
             network: Network::Off,
             ..spec.clone()
         };
-        let user = runtime::container_user(&spec.workdir)?;
+        let user = match &svc.user {
+            Some(u) => u.clone(),
+            None => runtime::container_user(&spec.workdir)?,
+        };
         let mut args = runtime::run_args(
             &self.runtime,
             &service,

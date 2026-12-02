@@ -406,7 +406,11 @@ pub fn exists_in(root: &Path, file: &str) -> bool {
 }
 
 /// Writes the tree of `rev` into `dir` (any commit, branch or tag).
-async fn export_rev(repo: &Path, rev: &str, dir: &Path) -> Result<(), crate::QualityError> {
+pub(crate) async fn export_rev(
+    repo: &Path,
+    rev: &str,
+    dir: &Path,
+) -> Result<(), crate::QualityError> {
     std::fs::create_dir_all(dir)?;
     let archive = tokio::process::Command::new("git")
         .arg("-C")

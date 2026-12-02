@@ -353,3 +353,84 @@ async fn refactors_that_keep_behaviour_pass_and_ones_that_change_it_are_caught()
         "{bad:?}"
     );
 }
+
+#[tokio::test]
+async fn migrations_are_run_on_a_real_database() {
+    use attestmr_quality::migration_proof::{prove, Migration, MigrationVerdict};
+    if std::env::var("ATTESTMR_LANG_E2E").as_deref() != Ok("1") {
+        eprintln!("skipping: set ATTESTMR_LANG_E2E=1");
+        return;
+    }
+    let config = SandboxConfig {
+        runtime: ContainerRuntime::Auto,
+        timeout_secs: 300,
+        ..SandboxConfig::default()
+    };
+    let sandbox = ContainerSandbox::from_config(&config, Redactor::new())
+        .await
+        .unwrap();
+    let earlier = vec![Migration {
+        name: "001_users.up.sql".into(),
+        up: "CREATE TABLE users (id int PRIMARY KEY, name text NOT NULL, email text);".into(),
+        down: Some("DROP TABLE users;".into()),
+    }];
+    let m = |up: &str, down: Option<&str>| Migration {
+        name: "002.up.sql".into(),
+        up: up.into(),
+        down: down.map(String::from),
+    };
+    let image = "postgres:16-alpine";
+
+    let ok = prove(
+        &sandbox,
+        &config,
+        image,
+        &earlier,
+        &m(
+            "ALTER TABLE users ADD COLUMN nickname text;",
+            Some("ALTER TABLE users DROP COLUMN nickname;"),
+        ),
+    )
+    .await
+    .unwrap();
+    eprintln!("add nullable column: {ok:?}");
+    assert_eq!(ok, MigrationVerdict::RoundTrips);
+
+    let lossy = prove(
+        &sandbox,
+        &config,
+        image,
+        &earlier,
+        &m(
+            "ALTER TABLE users DROP COLUMN email;",
+            Some("ALTER TABLE users ADD COLUMN email text;"),
+        ),
+    )
+    .await
+    .unwrap();
+    eprintln!("drop column: {lossy:?}");
+    assert_eq!(
+        lossy,
+        MigrationVerdict::DataLost {
+            tables: vec!["users".into()]
+        }
+    );
+
+    let fails = prove(
+        &sandbox,
+        &config,
+        image,
+        &earlier,
+        &m(
+            "ALTER TABLE users ADD COLUMN region text NOT NULL;",
+            Some("ALTER TABLE users DROP COLUMN region;"),
+        ),
+    )
+    .await
+    .unwrap();
+    eprintln!("not null without default: {fails:?}");
+    assert!(
+        matches!(fails, MigrationVerdict::UpFails { ref error } if error.contains("null")),
+        "{fails:?}"
+    );
+}

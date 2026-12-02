@@ -465,3 +465,51 @@ fn a_refactor_that_changes_behaviour_blocks_with_the_input() {
         report.markdown
     );
 }
+
+#[test]
+fn a_migration_that_loses_data_on_rollback_blocks() {
+    let spec = common::spec("run-9");
+    let steps = BTreeMap::from([
+        (
+            StepKind::Code,
+            json!({"branch": "b", "hidden_tests": "passing", "not_delivered": []}),
+        ),
+        (
+            StepKind::Test,
+            json!({"passed": true, "migrations": {
+                "findings": [{"kind": "DATA_LOSS", "file": "db/migrations/002_drop.up.sql", "line": 1, "evidence": "drops a column and its data", "severity": "high"}],
+                "proofs": [{"file": "db/migrations/002_drop.up.sql", "outcome": "data_lost", "tables": ["users"]}]
+            }}),
+        ),
+        (StepKind::Review, json!({"findings": [], "blocking": false})),
+    ]);
+    let report = render(&ReportInput {
+        run_id: "run-9".into(),
+        spec: &spec,
+        steps,
+        summary: None,
+        usage: vec![],
+        events_url: None,
+        dismissals: vec![],
+        replays: vec![],
+        air_gapped: false,
+        policy: None,
+    });
+    assert!(!report.ready());
+    assert!(
+        report
+            .blocking
+            .iter()
+            .any(|b| b.contains("1 migration(s) failed on a real database")),
+        "{:?}",
+        report.blocking
+    );
+    assert!(
+        report
+            .markdown
+            .contains("up then down loses data** in `users`"),
+        "{}",
+        report.markdown
+    );
+    assert!(report.markdown.contains("DATA_LOSS"));
+}

@@ -1354,6 +1354,17 @@ pub fn check(
         )?;
         writeln!(out, "         {}", f.evidence.lines().next().unwrap_or(""))?;
     }
+    let migrations = attestmr_analysis::migrations::check(&files);
+    if !migrations.is_empty() {
+        writeln!(out, "{} migration finding(s)", migrations.len())?;
+        for m in &migrations {
+            let kind = serde_json::to_value(m.kind)?
+                .as_str()
+                .unwrap_or_default()
+                .to_owned();
+            writeln!(out, "  {kind:<26} {}:{}  {}", m.file, m.line, m.evidence)?;
+        }
+    }
     writeln!(out)?;
     let gates = attestmr_analysis::risk::GateCounts {
         cheating_findings: findings.len(),

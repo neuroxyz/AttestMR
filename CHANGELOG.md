@@ -18,6 +18,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   test and serve commands, sensitive paths and migration folders. It notes
   what the Linux sandbox cannot run (iOS apps, Android instrumented tests).
   `--no-detect` writes the plain template.
+- Database migration safety: static rules for SQL, Django, Alembic, Rails,
+  Laravel, EF Core, Knex and TypeORM migrations (data loss, renames, type
+  changes, NOT NULL without default, locking indexes, unbounded writes,
+  irreversible), and with `policy.migrations.database = "postgres"` each
+  new SQL migration runs up and down on a real Postgres with synthetic
+  rows; failures and data lost on rollback block.
 - Refactor equivalence: when the spec promises unchanged behaviour, changed
   Python, JavaScript and TypeScript functions are called with generated
   inputs on the old and new code; the first differing input blocks the

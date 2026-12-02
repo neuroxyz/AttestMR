@@ -4,6 +4,7 @@ pub mod builtin_mutation;
 pub mod cheat_step;
 pub mod coverage;
 pub mod equivalence;
+pub mod migration_proof;
 pub mod mutation;
 pub mod mutation_step;
 pub mod risk_step;

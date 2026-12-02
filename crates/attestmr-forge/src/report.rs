@@ -309,6 +309,23 @@ pub fn render(input: &ReportInput) -> Report {
             "{n} {what} finding(s) could not be read; see the event log"
         ));
     }
+    let failed_migrations: Vec<&Value> = test["migrations"]["proofs"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|p| {
+            matches!(
+                p["outcome"].as_str(),
+                Some("up_fails" | "down_fails" | "data_lost" | "schema_not_restored")
+            )
+        })
+        .collect();
+    if !failed_migrations.is_empty() {
+        blocking.push(format!(
+            "{} migration(s) failed on a real database",
+            failed_migrations.len()
+        ));
+    }
     let changed_behaviour: Vec<&Value> = test["equivalence"]
         .as_array()
         .into_iter()
@@ -487,6 +504,48 @@ pub fn render(input: &ReportInput) -> Report {
                 esc(&d.title),
                 d.reason,
                 join(&d.criteria)
+            );
+        }
+        md.push('\n');
+    }
+
+    let mig_findings = test["migrations"]["findings"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
+    let mig_proofs = test["migrations"]["proofs"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
+    if !mig_findings.is_empty() || !mig_proofs.is_empty() {
+        md.push_str("### Database migrations\n\n");
+        for p in &mig_proofs {
+            let file = code(p["file"].as_str().unwrap_or(""));
+            let line = match p["outcome"].as_str() {
+                Some("round_trips") => format!("- {file}: ran up and down on Postgres with rows in every table; schema and data came back"),
+                Some("up_only") => format!("- {file}: ran on Postgres with rows in every table; no down script to test"),
+                Some("up_fails") => format!("- **{file}: fails on a database with rows:** {}", code(p["error"].as_str().unwrap_or(""))),
+                Some("down_fails") => format!("- **{file}: its down script fails:** {}", code(p["error"].as_str().unwrap_or(""))),
+                Some("data_lost") => format!(
+                    "- **{file}: up then down loses data** in {}",
+                    p["tables"].as_array().into_iter().flatten().filter_map(Value::as_str).map(code).collect::<Vec<_>>().join(", ")
+                ),
+                Some("schema_not_restored") => format!("- **{file}: the down script does not restore the schema**"),
+                _ => format!("- {file}: not run ({})", esc(p["reason"].as_str().unwrap_or(""))),
+            };
+            let _ = writeln!(md, "{line}");
+        }
+        for f in &mig_findings {
+            let _ = writeln!(
+                md,
+                "- {} {}: {}",
+                code(&format!(
+                    "{}:{}",
+                    f["file"].as_str().unwrap_or(""),
+                    f["line"]
+                )),
+                f["kind"].as_str().unwrap_or(""),
+                esc(f["evidence"].as_str().unwrap_or(""))
             );
         }
         md.push('\n');

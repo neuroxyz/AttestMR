@@ -237,6 +237,7 @@ async fn a_service_is_reachable_by_its_alias_and_nothing_else_is() {
             .to_vec(),
         env: BTreeMap::new(),
         alias: "app".into(),
+        user: None,
     });
     let out = sb.run(&s).await.unwrap();
     assert!(out.stdout.contains("hello from the app"), "{out:?}");

@@ -629,6 +629,25 @@
       },
       "type": "object"
     },
+    "MigrationPolicy": {
+      "additionalProperties": false,
+      "description": "Database migrations: static rules always; with `database` set, new SQL\nmigrations are also run up and down on a real database in the sandbox.",
+      "properties": {
+        "database": {
+          "default": null,
+          "description": "`postgres` to prove migrations on Postgres. Unset: static rules only,\nsince SQL for other databases would fail on Postgres for the wrong reason.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "image": {
+          "default": "postgres:16-alpine",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
     "ModelPricing": {
       "additionalProperties": false,
       "description": "USD per million tokens.",
@@ -801,6 +820,13 @@
             "min_verdicts": 10,
             "mute_upper_bound": 0.5,
             "prefer_precise_reviewer": true
+          }
+        },
+        "migrations": {
+          "$ref": "#/$defs/MigrationPolicy",
+          "default": {
+            "database": null,
+            "image": "postgres:16-alpine"
           }
         },
         "mutation": {
@@ -1674,6 +1700,10 @@
           "min_verdicts": 10,
           "mute_upper_bound": 0.5,
           "prefer_precise_reviewer": true
+        },
+        "migrations": {
+          "database": null,
+          "image": "postgres:16-alpine"
         },
         "mutation": {
           "enabled": false,

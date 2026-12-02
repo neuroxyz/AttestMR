@@ -258,6 +258,7 @@ async fn black_box_plan(
             command: vec!["sh".into(), "-c".into(), serve.clone()],
             env,
             alias: "app".into(),
+            user: None,
         }),
     }))
 }
