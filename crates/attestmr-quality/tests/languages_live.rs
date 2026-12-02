@@ -161,6 +161,38 @@ async fn detected_commands_install_build_and_test_each_language() {
             .commands
             .iter()
             .any(|c| c.kind == attestmr_quality::visible::CommandKind::Test);
+        for c in run
+            .commands
+            .iter()
+            .filter(|c| c.kind == attestmr_quality::visible::CommandKind::Test)
+        {
+            // The lines where each runner reports how many tests ran.
+            let counts: Vec<&str> = c
+                .tail
+                .lines()
+                .filter(|l| {
+                    let l = l.to_ascii_lowercase();
+                    [
+                        "tests run",
+                        "passed",
+                        "examples,",
+                        "tests,",
+                        "test result",
+                        "all tests",
+                        "ok  ",
+                        "executed",
+                    ]
+                    .iter()
+                    .any(|k| l.contains(k))
+                })
+                .collect();
+            if counts.is_empty() {
+                let last: Vec<&str> = c.tail.lines().rev().take(4).collect();
+                eprintln!("  last lines: {}", last.join(" | "));
+            } else {
+                eprintln!("  counts: {}", counts.join(" | "));
+            }
+        }
         if !run.passed() || !tests_ran {
             let tail = run
                 .commands

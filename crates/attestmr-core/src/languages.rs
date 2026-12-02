@@ -194,6 +194,8 @@ pub const PROFILES: &[LanguageProfile] = &[
             "plugins.gradle.org",
             "services.gradle.org",
             "downloads.gradle.org",
+            // plugins.gradle.org redirects artifact downloads here.
+            "plugins-artifacts.gradle.org",
         ],
         test_dirs: &["test", "androidTest", "integrationTest"],
         test_suffixes: &["Test.java", "Tests.java", "IT.java", "TestCase.java"],
@@ -227,6 +229,8 @@ pub const PROFILES: &[LanguageProfile] = &[
             "plugins.gradle.org",
             "services.gradle.org",
             "downloads.gradle.org",
+            // plugins.gradle.org redirects artifact downloads here.
+            "plugins-artifacts.gradle.org",
             "dl.google.com",
             "maven.google.com",
         ],
@@ -326,7 +330,10 @@ pub const PROFILES: &[LanguageProfile] = &[
         test_markers: &["func test", "@Test"],
         skip_markers: &["XCTSkip", ".disabled(", "throw XCTSkip("],
         assertions: &["XCTAssert", "#expect(", "#require(", "expect("],
-        env: &[],
+        env: &[
+            // /tmp is noexec in the sandbox; SwiftPM runs its compiled manifest from TMPDIR.
+            ("TMPDIR", "/work"),
+        ],
     },
     LanguageProfile {
         language: Language::Dart,

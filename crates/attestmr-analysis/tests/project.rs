@@ -160,7 +160,10 @@ fn go_dotnet_ruby_rust() {
         (p.languages.clone(), names(&p)),
         (vec![Language::Csharp], vec!["ASP.NET Core"])
     );
-    assert_eq!(p.test_commands, vec!["dotnet test --no-restore"]);
+    assert_eq!(
+        p.test_commands,
+        vec!["dotnet test --no-restore Api/Api.csproj"]
+    );
     assert_eq!(p.migrations, vec!["Api/Migrations"]);
 
     let (_d, p) = repo(&[

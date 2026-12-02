@@ -51,6 +51,29 @@ The sandbox runs Linux containers. That rules out:
 `init` writes these limits into the configuration as comments when it finds
 such a project.
 
+## Checked end to end
+
+`crates/attestmr-quality/tests/languages_live.rs` builds a small project in
+each of Go, Java (Maven), Kotlin (Gradle), PHP, C#, Ruby, Dart, Swift and
+C/C++, detects it, and runs the detected install, build and test commands in
+the real sandbox: install through the egress proxy, everything else offline.
+All nine pass (`ATTESTMR_LANG_E2E=1 cargo test -p attestmr-quality --test
+languages_live`).
+
+Things the sandbox does for this, so you don't have to:
+
+- `/tmp` is not executable in the sandbox, so Go and SwiftPM build in
+  `/work` instead (`GOTMPDIR`, `TMPDIR`).
+- Maven and Gradle ignore `HTTPS_PROXY`. Network steps also set
+  `JAVA_TOOL_OPTIONS` with the proxy, and the Maven install step writes a
+  `settings.xml` with it.
+- Maven's `dependency:go-offline` and Gradle's `dependencies` do not fetch
+  everything an offline test run needs. The Maven install step also lets
+  Surefire resolve its test provider by selecting no test method, and the
+  Gradle one downloads every resolvable configuration. No project test runs
+  while the network is on.
+- `dotnet` gets the solution or project path when none is at the root.
+
 ## Images and package caches
 
 Every language has a default image (`golang:1.24`,

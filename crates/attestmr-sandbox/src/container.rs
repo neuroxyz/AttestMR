@@ -246,6 +246,16 @@ impl Sandbox for ContainerSandbox {
                 for var in ["HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy"] {
                     env.insert(var.into(), url.clone());
                 }
+                // JVM tools (Maven, Gradle) ignore the proxy variables above.
+                let host = format!("pg-proxy-{id}");
+                let jvm = format!(
+                    "-Dhttp.proxyHost={host} -Dhttp.proxyPort={PROXY_PORT} -Dhttps.proxyHost={host} -Dhttps.proxyPort={PROXY_PORT}"
+                );
+                let opts = match env.get("JAVA_TOOL_OPTIONS") {
+                    Some(existing) => format!("{existing} {jvm}"),
+                    None => jvm,
+                };
+                env.insert("JAVA_TOOL_OPTIONS".into(), opts);
                 format!("pg-net-{id}")
             }
         };

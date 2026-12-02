@@ -532,7 +532,13 @@ fn commands_for(language: Language, repo: &Repo, fws: &[Framework], c: &mut Comm
             if repo.has("pom.xml") && !gradle {
                 c.tools.push("maven");
                 let mvn = if repo.has("mvnw") { "sh mvnw" } else { "mvn" };
-                c.install.push(format!("{mvn} -B -q dependency:go-offline"));
+                // go-offline misses the provider Surefire resolves when tests
+                // run. Selecting the test classes but no method makes Surefire
+                // resolve it and run nothing: discovery loads classes without
+                // initialising them, so no project code runs on the network.
+                c.install.push(format!(
+                    "{MAVEN_PROXY_SETTINGS} {mvn} -B -q -s /work/.pg-cache/m2-settings.xml dependency:go-offline test -Dtest='*#attestmrResolveOnly' -Dsurefire.failIfNoSpecifiedTests=false"
+                ));
                 c.test.push(format!("{mvn} -B -o test"));
                 if has_framework(fws, "Spring Boot") {
                     c.serve = Some((format!("{mvn} -B -o spring-boot:run -Dspring-boot.run.arguments=--server.port=8080"), 8080));
@@ -544,7 +550,7 @@ fn commands_for(language: Language, repo: &Repo, fws: &[Framework], c: &mut Comm
                 } else {
                     "gradle"
                 };
-                c.install.push(format!("{gw} --no-daemon -q dependencies"));
+                c.install.push(format!("{GRADLE_RESOLVE_SCRIPT} {gw} --no-daemon -q -I /work/.pg-cache/attestmr-resolve.gradle attestmrResolve testClasses"));
                 if has_framework(fws, "Android") || has_framework(fws, "Android library") {
                     c.test
                         .push(format!("{gw} --no-daemon --offline testDebugUnitTest"));
@@ -577,9 +583,18 @@ fn commands_for(language: Language, repo: &Repo, fws: &[Framework], c: &mut Comm
         }
         Language::Csharp => {
             c.tools.push("dotnet");
-            c.install.push("dotnet restore".into());
-            c.build.push("dotnet build --no-restore".into());
-            c.test.push("dotnet test --no-restore".into());
+            // dotnet needs a solution or project when none is at the root.
+            let mut slns = repo.ending(".sln");
+            slns.sort_by_key(|p| p.matches('/').count());
+            let projects = repo.ending(".csproj");
+            let target = match (slns.first(), projects.as_slice()) {
+                (Some(sln), _) if sln.contains('/') => format!(" {sln}"),
+                (None, [only]) if only.contains('/') => format!(" {only}"),
+                _ => String::new(),
+            };
+            c.install.push(format!("dotnet restore{target}"));
+            c.build.push(format!("dotnet build --no-restore{target}"));
+            c.test.push(format!("dotnet test --no-restore{target}"));
             if has_framework(fws, "ASP.NET Core") {
                 c.serve = Some((
                     "dotnet run --no-restore --urls http://0.0.0.0:8080".into(),
@@ -646,6 +661,16 @@ fn commands_for(language: Language, repo: &Repo, fws: &[Framework], c: &mut Comm
         }
     }
 }
+
+/// Maven's resolver ignores HTTPS_PROXY and the JVM proxy properties and
+/// reads proxies only from settings.xml, so the install step writes one from
+/// the sandbox's proxy address (or an empty one without a proxy).
+const MAVEN_PROXY_SETTINGS: &str = r#"mkdir -p /work/.pg-cache && p=${HTTPS_PROXY#*://} && p=${p%%/*} && if [ -n "$p" ]; then printf '<settings><proxies><proxy><id>attestmr</id><active>true</active><protocol>https</protocol><host>%s</host><port>%s</port></proxy><proxy><id>attestmr-http</id><active>true</active><protocol>http</protocol><host>%s</host><port>%s</port></proxy></proxies></settings>' "${p%:*}" "${p##*:}" "${p%:*}" "${p##*:}"; else printf '<settings/>'; fi > /work/.pg-cache/m2-settings.xml &&"#;
+
+/// Gradle's `dependencies` task resolves metadata, not files. This init
+/// script downloads every resolvable configuration so the offline build and
+/// test steps find them; no project code runs.
+const GRADLE_RESOLVE_SCRIPT: &str = r#"mkdir -p /work/.pg-cache && printf '%s\n' 'allprojects { tasks.register("attestmrResolve") { doLast { configurations.findAll { it.canBeResolved }.each { c -> try { c.resolve() } catch (Exception e) { } } } } }' > /work/.pg-cache/attestmr-resolve.gradle &&"#;
 
 const SENSITIVE_WORDS: &[&str] = &[
     "auth",
