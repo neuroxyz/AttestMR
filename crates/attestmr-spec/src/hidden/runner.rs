@@ -339,6 +339,60 @@ async fn black_box_plan(
             )));
         }
     }
+    // The other services of the system run next to the one under test,
+    // known by their component names, each built in its own image.
+    let mut companions = Vec::new();
+    for (name, c) in &project.companions {
+        let (Some(serve), Some(lang)) = (c.serve_command.clone(), c.languages.first().copied())
+        else {
+            continue;
+        };
+        let image = config.images.get(&lang).cloned().ok_or_else(|| {
+            HiddenError::Config(format!("no sandbox image for {lang:?} ({name})"))
+        })?;
+        let mut env = sandbox_env(&c.languages);
+        env.extend(c.env.clone());
+        let prepare = c
+            .install_commands
+            .iter()
+            .map(|cmd| (cmd, Network::Registries(config.registries.clone())))
+            .chain(c.build_commands.iter().map(|cmd| (cmd, Network::Off)));
+        for (cmd, network) in prepare {
+            let out = sandbox
+                .run(&SandboxSpec {
+                    image: image.clone(),
+                    env: env.clone(),
+                    ..step(cmd, network)
+                })
+                .await?;
+            if !out.success() {
+                return Err(HiddenError::Config(format!(
+                    "preparing {name} failed at `{cmd}`: {}",
+                    out.stderr
+                        .lines()
+                        .rev()
+                        .take(15)
+                        .collect::<Vec<_>>()
+                        .into_iter()
+                        .rev()
+                        .collect::<Vec<_>>()
+                        .join("\n")
+                )));
+            }
+        }
+        let port = c.serve_port;
+        companions.push(ServiceSpec {
+            image,
+            command: vec!["sh".into(), "-c".into(), serve],
+            env,
+            alias: name.clone(),
+            user: None,
+            kind: Default::default(),
+            ready: Some(format!(
+                "(command -v bash >/dev/null && bash -c 'echo > /dev/tcp/127.0.0.1/{port}') 2>/dev/null || nc -z 127.0.0.1 {port}"
+            )),
+        });
+    }
     let serve = project.serve_command.clone().filter(|_| http);
     let command = match (cli, project.cli_command.as_deref()) {
         (true, Some(c)) => {
@@ -354,7 +408,10 @@ async fn black_box_plan(
         cli_command: None,
         cli_bridge: cli,
         dependencies: attestmr_sandbox::services::resolve(project, None)
-            .map_err(HiddenError::Config)?,
+            .map_err(HiddenError::Config)?
+            .into_iter()
+            .chain(companions)
+            .collect(),
         env: project.env.clone(),
         service: Some(ServiceSpec {
             image,

@@ -496,3 +496,176 @@ async fn hidden_tests_reach_a_service_that_needs_its_database() {
         .unwrap();
     assert!(!without.all_passed(), "{:?}", without.results);
 }
+
+const GATEWAY: &str = r#"package main
+
+import (
+	"io"
+	"net/http"
+)
+
+func main() {
+	http.HandleFunc("/quote", func(w http.ResponseWriter, r *http.Request) {
+		resp, err := http.Get("http://pricing:8081/price")
+		if err != nil {
+			http.Error(w, err.Error(), 502)
+			return
+		}
+		defer resp.Body.Close()
+		io.Copy(w, resp.Body)
+	})
+	http.ListenAndServe(":8080", nil)
+}
+"#;
+
+const PRICING: &str = r#"package main
+
+import "net/http"
+
+func main() {
+	http.HandleFunc("/price", func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`{"price": PRICE}`))
+	})
+	http.ListenAndServe(":8081", nil)
+}
+"#;
+
+/// A gateway that calls a second service: the hidden test reaches only the
+/// gateway, and the pricing service runs next to it under its component
+/// name. A bug in the second service fails the test.
+#[tokio::test]
+async fn hidden_tests_reach_a_gateway_with_the_services_behind_it() {
+    if std::env::var("ATTESTMR_LANG_E2E").as_deref() != Ok("1") {
+        eprintln!("skipping: set ATTESTMR_LANG_E2E=1");
+        return;
+    }
+    let repo = tempfile::tempdir().unwrap();
+    let r = repo.path();
+    for (dir, module, code) in [
+        ("gateway", "gw", GATEWAY.to_owned()),
+        ("pricing", "pricing", PRICING.replace("PRICE", "42")),
+    ] {
+        std::fs::create_dir_all(r.join(dir)).unwrap();
+        std::fs::write(
+            r.join(dir).join("go.mod"),
+            format!("module example.com/{module}\n\ngo 1.22\n"),
+        )
+        .unwrap();
+        std::fs::write(r.join(dir).join("main.go"), code).unwrap();
+    }
+    let commit = |msg: &str| {
+        git(r, &["add", "-A"]);
+        git(
+            r,
+            &[
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@example.com",
+                "commit",
+                "-qm",
+                msg,
+            ],
+        );
+    };
+    git(r, &["init", "-q", "-b", "main"]);
+    commit("good");
+    git(r, &["checkout", "-qb", "buggy"]);
+    std::fs::write(r.join("pricing/main.go"), PRICING.replace("PRICE", "99")).unwrap();
+    commit("bug");
+
+    let mut spec = common::spec();
+    spec.contract = serde_json::from_value(serde_json::json!({"items": [
+        {"kind": "http_endpoint", "method": "GET", "path": "/quote", "responses": [{"status": 200, "description": "the price"}],
+         "description": "Current price", "requirements": ["REQ-001"]}
+    ]}))
+    .unwrap();
+    spec.requirements[0].acceptance_criteria.truncate(1);
+    let suite = HiddenSuite {
+        run_id: "r".into(),
+        spec_hash: spec.hash(),
+        language: TestLanguage::Python,
+        native_language: None,
+        author_model: "m".into(),
+        tests: vec![HiddenTest {
+            key: "test_req_001_c1_quote".into(),
+            requirement: "REQ-001".into(),
+            criterion: 1,
+            code: "import json, os, urllib.request\n\ndef test_req_001_c1_quote():\n    with urllib.request.urlopen(os.environ[\"ATTESTMR_BASE_URL\"] + \"/quote\") as r:\n        assert json.load(r)[\"price\"] == 42\n".into(),
+            path: None,
+        }],
+        unverified: vec![],
+        dropped: vec![],
+    };
+    let config = attestmr_core::config::Config::from_toml(
+        r#"
+        [project]
+        entry_component = "gateway"
+        [[project.components]]
+        name = "pricing"
+        path = "pricing"
+        languages = ["go"]
+        build_commands = ["go build -o /work/.pg-cache/pricing ."]
+        serve_command = "/work/.pg-cache/pricing"
+        serve_port = 8081
+        [[project.components]]
+        name = "gateway"
+        path = "gateway"
+        languages = ["go"]
+        build_commands = ["go build -o /work/.pg-cache/gateway ."]
+        serve_command = "/work/.pg-cache/gateway"
+        serve_port = 8080
+        "#,
+    )
+    .unwrap();
+    let project = config.project.service_view();
+    assert_eq!(
+        project.companions.len(),
+        1,
+        "pricing runs next to the gateway"
+    );
+    let sandbox_config = SandboxConfig {
+        runtime: ContainerRuntime::Auto,
+        timeout_secs: 600,
+        ..SandboxConfig::default()
+    };
+    let proxy = std::env::var("ATTESTMR_PROXY_IMAGE").unwrap_or_else(|_| "attestmr:dev".into());
+    let sandbox = ContainerSandbox::from_config(&sandbox_config, Redactor::new())
+        .await
+        .unwrap()
+        .with_proxy(ProxySetup::from_image(proxy));
+    let good = run_against_branch(
+        &suite,
+        &spec,
+        r,
+        "main",
+        &project,
+        &sandbox,
+        &sandbox_config,
+    )
+    .await
+    .unwrap();
+    assert!(
+        good.all_passed(),
+        "{:?} {:?}",
+        good.infrastructure_error,
+        good.results
+    );
+    let bad = run_against_branch(
+        &suite,
+        &spec,
+        r,
+        "buggy",
+        &project,
+        &sandbox,
+        &sandbox_config,
+    )
+    .await
+    .unwrap();
+    assert!(
+        bad.infrastructure_error.is_none() && !bad.all_passed(),
+        "{:?} {:?}",
+        bad.infrastructure_error,
+        bad.results
+    );
+}

@@ -213,6 +213,7 @@ For organisations that cannot send code outside their network.
 | `coverage_command` | string |  | Runs the tests with coverage. Defaults per language: coverage.py, c8, cargo-llvm-cov. |
 | `coverage_format` | one of `"coverage_py"`, `"istanbul"`, `"llvm_cov"` |  |  |
 | `coverage_report` | string |  | Report written by `coverage_command`, relative to the repository root. |
+| `entry_component` | string |  | The component black-box hidden tests call (e.g. the API gateway). Every other component with a `serve_command` runs next to it, reachable by its component name. Default: the first component that serves. |
 | `env` | table of string |  | Environment for test, serve and proof commands, e.g. pointing the application at a service: `SPRING_DATASOURCE_URL = "jdbc:postgresql://db:5432/app"`. |
 | `install_commands` | list of string | `[]` | Dependency installation, run with network access to `[sandbox] registries` only. |
 | `languages` | list of one of `"python"`, `"typescript"`, `"javascript"`, `"rust"`, `"go"`, `"java"`, `"kotlin"`, `"php"`, `"csharp"`, `"swift"`, `"dart"`, `"ruby"`, `"cpp"` | `[]` |  |

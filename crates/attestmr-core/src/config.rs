@@ -141,6 +141,14 @@ pub struct ProjectConfig {
     /// top-level commands apply when there are none.
     #[serde(default)]
     pub components: Vec<ComponentConfig>,
+    /// The component black-box hidden tests call (e.g. the API gateway).
+    /// Every other component with a `serve_command` runs next to it, reachable
+    /// by its component name. Default: the first component that serves.
+    #[serde(default)]
+    pub entry_component: Option<String>,
+    /// Set by `service_view`: the other serving components, by name.
+    #[serde(skip)]
+    pub companions: Vec<(String, ProjectConfig)>,
 }
 
 /// One part of a monorepo: a service, a library or a frontend.
@@ -227,6 +235,8 @@ impl ProjectConfig {
             env,
             container_images: self.container_images.clone(),
             components: Vec::new(),
+            entry_component: None,
+            companions: Vec::new(),
         }
     }
 
@@ -260,12 +270,27 @@ impl ProjectConfig {
         {
             return self.clone();
         }
-        self.components
+        let entry = self
+            .entry_component
+            .as_deref()
+            .and_then(|n| self.components.iter().find(|c| c.name == n))
+            .or_else(|| {
+                self.components
+                    .iter()
+                    .find(|c| c.serve_command.is_some() || c.cli_command.is_some())
+            })
+            .or_else(|| self.components.first());
+        let Some(entry) = entry else {
+            return self.clone();
+        };
+        let mut view = self.component_view(entry);
+        view.companions = self
+            .components
             .iter()
-            .find(|c| c.serve_command.is_some() || c.cli_command.is_some())
-            .or_else(|| self.components.first())
-            .map(|c| self.component_view(c))
-            .unwrap_or_else(|| self.clone())
+            .filter(|c| c.name != entry.name && c.serve_command.is_some())
+            .map(|c| (c.name.clone(), self.component_view(c)))
+            .collect();
+        view
     }
 
     /// The component holding `file`, as a project (the deepest folder wins).
@@ -333,6 +358,8 @@ impl Default for ProjectConfig {
             env: BTreeMap::new(),
             container_images: Vec::new(),
             components: Vec::new(),
+            entry_component: None,
+            companions: Vec::new(),
         }
     }
 }

@@ -413,3 +413,37 @@ fn testcontainers_images_and_spring_compose_are_detected() {
         Some("false")
     );
 }
+
+#[test]
+fn spring_boot_modules_of_a_maven_build_are_components() {
+    let app = |pkg: &str| format!("package {pkg};\n@SpringBootApplication\nclass App {{}}\n");
+    let (_d, p) = repo(&[
+        ("pom.xml", "<project><modules><module>api-gateway</module><module>pricing-service</module><module>shared</module></modules></project>"),
+        ("mvnw", "#!/bin/sh"),
+        ("api-gateway/pom.xml", "<project><artifactId>spring-boot-starter-gateway</artifactId></project>"),
+        ("api-gateway/src/main/java/gw/App.java", &app("gw")),
+        ("pricing-service/pom.xml", "<project><artifactId>spring-boot-starter-web</artifactId></project>"),
+        ("pricing-service/src/main/java/pricing/App.java", &app("pricing")),
+        ("pricing-service/src/main/resources/application.yml", "server:\n  port: 8081\n"),
+        ("shared/pom.xml", "<project><artifactId>spring-boot</artifactId></project>"),
+        ("shared/src/main/java/shared/Util.java", &"class Util {}\n".repeat(30)),
+    ]);
+    let names: Vec<&str> = p.components.iter().map(|c| c.name.as_str()).collect();
+    assert_eq!(
+        names,
+        ["api-gateway", "pricing-service"],
+        "libraries are not services"
+    );
+    let pricing = &p.components[1].profile;
+    assert_eq!(pricing.serve_port, Some(8081));
+    assert!(
+        pricing.build_commands[0].starts_with("cd .. && ")
+            && pricing.build_commands[0].contains("-pl 'pricing-service' -am"),
+        "{:?}",
+        pricing.build_commands
+    );
+    assert!(
+        p.serve_command.is_none(),
+        "the aggregator itself serves nothing"
+    );
+}

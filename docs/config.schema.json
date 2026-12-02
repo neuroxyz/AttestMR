@@ -1251,6 +1251,14 @@
             "null"
           ]
         },
+        "entry_component": {
+          "default": null,
+          "description": "The component black-box hidden tests call (e.g. the API gateway).\nEvery other component with a `serve_command` runs next to it, reachable\nby its component name. Default: the first component that serves.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "env": {
           "additionalProperties": {
             "type": "string"
@@ -2142,6 +2150,7 @@
         "coverage_command": null,
         "coverage_format": null,
         "coverage_report": null,
+        "entry_component": null,
         "env": {},
         "install_commands": [],
         "languages": [],

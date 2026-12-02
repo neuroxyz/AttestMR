@@ -1174,6 +1174,21 @@ fn detect_one(root: &Path, with_components: bool) -> ProjectProfile {
             break;
         }
     }
+    let components = if with_components {
+        let found = find_components(&repo);
+        if found.is_empty() {
+            let modules = maven_app_modules(&repo, &c.install, &c.test);
+            // An aggregator POM has no application of its own to start.
+            if !modules.is_empty() {
+                c.serve = None;
+            }
+            modules
+        } else {
+            found
+        }
+    } else {
+        Vec::new()
+    };
     ProjectProfile {
         languages,
         build_tools: c.tools,
@@ -1190,11 +1205,7 @@ fn detect_one(root: &Path, with_components: bool) -> ProjectProfile {
         api_specs: api_specs(&repo),
         codeowners,
         notes,
-        components: if with_components {
-            find_components(&repo)
-        } else {
-            Vec::new()
-        },
+        components,
         java_version: java_version(&repo),
         services: if with_components {
             compose_services(&repo)
@@ -1204,6 +1215,82 @@ fn detect_one(root: &Path, with_components: bool) -> ProjectProfile {
         container_images: testcontainer_images(&repo),
         env: test_env(&repo),
     }
+}
+
+/// The Spring Boot applications among the modules of a root Maven build
+/// (the usual Spring Cloud layout), as components built and started from
+/// the root: each is packaged with the modules it needs and run from its jar.
+fn maven_app_modules(
+    repo: &Repo,
+    root_install: &[String],
+    root_test: &[String],
+) -> Vec<DetectedComponent> {
+    static MODULE: LazyLock<Option<Regex>> =
+        LazyLock::new(|| Regex::new(r"<module>\s*([^<\s]+)\s*</module>").ok());
+    static PORT: LazyLock<Option<Regex>> = LazyLock::new(|| {
+        Regex::new(r"(?m)server\.port\s*[:=]\s*(\d+)|^server:\s*\n\s+port:\s*(\d+)").ok()
+    });
+    let (Some(module_re), Some(port_re)) = (MODULE.as_ref(), PORT.as_ref()) else {
+        return Vec::new();
+    };
+    // `sh mvnw -B -o test` gives the Maven invocation the root already uses.
+    let Some(mvn) = root_test.iter().find_map(|t| t.strip_suffix(" test")) else {
+        return Vec::new();
+    };
+    let root_pom = repo.read("pom.xml");
+    let mut out = Vec::new();
+    for m in module_re.captures_iter(&root_pom) {
+        let path = m[1].trim_matches('/').to_owned();
+        if path.contains("..")
+            || !repo
+                .read(&format!("{path}/pom.xml"))
+                .contains("spring-boot")
+        {
+            continue;
+        }
+        let is_app = repo.files.iter().any(|f| {
+            f.starts_with(&format!("{path}/src/main/"))
+                && (f.ends_with(".java") || f.ends_with(".kt"))
+                && repo.read(f).contains("@SpringBootApplication")
+        });
+        if !is_app {
+            continue;
+        }
+        let port = [
+            "application.yml",
+            "application.yaml",
+            "application.properties",
+        ]
+        .iter()
+        .map(|n| repo.read(&format!("{path}/src/main/resources/{n}")))
+        .find_map(|t| {
+            port_re
+                .captures(&t)
+                .and_then(|c| c.get(1).or_else(|| c.get(2)))
+                .and_then(|p| p.as_str().parse::<u16>().ok())
+        })
+        .unwrap_or(8080);
+        let up = "../".repeat(path.split('/').count());
+        let up = up.trim_end_matches('/');
+        let name = path.rsplit('/').next().unwrap_or(&path).to_owned();
+        let profile = ProjectProfile {
+            languages: vec![Language::Java],
+            install_commands: root_install.iter().map(|c| format!("cd {up} && {c}")).collect(),
+            build_commands: vec![format!("cd {up} && {mvn} -q package -DskipTests -pl '{path}' -am")],
+            test_commands: vec![format!("cd {up} && {mvn} test -pl '{path}' -am")],
+            serve_command: Some(format!(
+                "java -jar \"$(ls target/*.jar | grep -v '\\.original$' | head -n 1)\" --server.port={port}"
+            )),
+            serve_port: Some(port),
+            ..ProjectProfile::default()
+        };
+        out.push(DetectedComponent {
+            name,
+            path,
+            profile: Box::new(profile),
+        });
+    }
+    out
 }
 
 /// Images started from test code with Testcontainers, in the forms the

@@ -33,6 +33,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `init` finds the Spring Boot application modules of a root Maven build
+  and makes each a component built, tested and started from the root.
+- Black-box hidden tests of a system of services: the tests call
+  `[project] entry_component` (detected for gateways), and every other
+  serving component runs next to it under its own name.
 - Hidden acceptance tests in the project's own language and framework for
   Java, Kotlin, Go, Rust, C#, PHP, Ruby, Dart and Swift. Each test must fail
   on the base branch before it is sealed, and runs as its own file against

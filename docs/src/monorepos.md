@@ -49,3 +49,36 @@ Known limits: a multi-module Maven or Gradle build inside one component is
 built as a whole for tests and proofs, but the refactor and performance
 proofs compile only the module's own folder; modules that depend on sibling
 modules are listed as not compared.
+
+## Services inside one Maven build
+
+In a root Maven build whose modules are Spring Boot applications (the usual
+Spring Cloud layout), `init` makes each application module a component.
+Library modules are left out. For each component:
+
+- It installs from the root.
+- It builds with `package -DskipTests -pl <module> -am`, offline.
+- It tests with `test -pl <module> -am`.
+- It starts from its own jar, on the `server.port` in its configuration
+  (8080 otherwise).
+
+The aggregator itself gets no `serve_command`.
+
+## Black-box tests across services
+
+Black-box hidden tests call one component, `entry_component` (`init` picks
+a component named like a gateway; otherwise the first that serves). Every
+other component with a `serve_command` is built in its own image and started
+next to it, reachable by its component name. A gateway configured with
+`http://pricing:8081` therefore reaches the `pricing` component, and a bug
+behind the gateway fails the test.
+
+```toml
+[project]
+entry_component = "api-gateway"
+```
+
+Service discovery and configuration servers (Eureka, Spring Cloud Config)
+are components too. Point the services at them by name in each
+component's `env`, or turn discovery off for the tests.
+

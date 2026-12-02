@@ -181,6 +181,19 @@ fn config_for(p: &attestmr_analysis::project::ProjectProfile) -> String {
             toml_list(&images)
         ));
     }
+    // Black-box tests go through the gateway when there is one; the other
+    // services run behind it.
+    if let Some(gw) = p.components.iter().find(|c| {
+        c.profile.serve_command.is_some() && {
+            let n = c.name.to_ascii_lowercase();
+            n.contains("gateway") || n.contains("edge") || n == "api"
+        }
+    }) {
+        project.push_str(&format!(
+            "# Black-box hidden tests call this component; the others run next to it.\nentry_component = {}\n",
+            toml_str(&gw.name)
+        ));
+    }
     if !env.is_empty() {
         let pairs: Vec<String> = env
             .iter()
