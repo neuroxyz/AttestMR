@@ -186,6 +186,10 @@ pub async fn measure(
     out.extend(crate::php_harness::time(&changed, tmp.path(), sandbox, config, &hot).await?);
     out.extend(crate::java_harness::time(&changed, tmp.path(), sandbox, config, &hot).await?);
     out.extend(crate::rust_harness::time(&changed, tmp.path(), sandbox, config, &hot).await?);
+    out.extend(crate::csharp_harness::time(&changed, tmp.path(), sandbox, config, &hot).await?);
+    out.extend(crate::dart_harness::time(&changed, tmp.path(), sandbox, config, &hot).await?);
+    out.extend(crate::ruby_harness::time(&changed, tmp.path(), sandbox, config, &hot).await?);
+    out.extend(crate::swift_harness::time(&changed, tmp.path(), sandbox, config, &hot).await?);
     for (file, lines) in &changed.touched() {
         let Some(lang) = attestmr_analysis::syntax::language_for_path(Path::new(file)) else {
             continue;

@@ -4,6 +4,8 @@ pub mod api_proof;
 pub mod builtin_mutation;
 pub mod cheat_step;
 pub mod coverage;
+pub mod csharp_harness;
+pub mod dart_harness;
 pub mod equivalence;
 pub mod flaky;
 pub mod go_harness;
@@ -14,8 +16,10 @@ pub mod mutation_step;
 pub mod perf;
 pub mod php_harness;
 pub mod risk_step;
+pub mod ruby_harness;
 pub mod rust_harness;
 pub mod step;
+pub mod swift_harness;
 pub mod visible;
 
 #[derive(Debug, thiserror::Error)]

@@ -521,6 +521,12 @@ pub async fn check(
     results.extend(crate::php_harness::check(&changed, tmp.path(), sandbox, config, count).await?);
     results.extend(crate::java_harness::check(&changed, tmp.path(), sandbox, config, count).await?);
     results.extend(crate::rust_harness::check(&changed, tmp.path(), sandbox, config, count).await?);
+    results
+        .extend(crate::csharp_harness::check(&changed, tmp.path(), sandbox, config, count).await?);
+    results.extend(crate::dart_harness::check(&changed, tmp.path(), sandbox, config, count).await?);
+    results.extend(crate::ruby_harness::check(&changed, tmp.path(), sandbox, config, count).await?);
+    results
+        .extend(crate::swift_harness::check(&changed, tmp.path(), sandbox, config, count).await?);
     if targets.is_empty() {
         return Ok(results);
     }

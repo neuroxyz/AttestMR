@@ -67,13 +67,18 @@ seed per function so a result can be reproduced:
 | PHP | functions and public static methods | `int`, `float`, `string`, `bool`, `?T`, and `array` refined by `@param` docblocks (`int[]`, `list<T>`, `array<string, T>`) |
 | Java | static methods that are not private or overloaded, compiled with Maven, Gradle or plain `javac` | primitives, boxed types, `String`, arrays, `List<T>`, `Map<String, T>` |
 | Rust | public free functions of a library crate reachable through `pub mod`, results compared by `Debug` output | `i32`, `i64`, `f64`, `bool`, `String`, `&str`, `&[T]`, `Vec<T>`, `Option<T>`, `HashMap<String, T>` |
+| Kotlin | top-level functions, called as the static methods they compile to (`<File>Kt`), built with Gradle | `Int`, `Long`, `Double`, `Boolean`, `String`, `T?`, `List<T>`, `Map<String, T>`, `IntArray` |
+| C# | public static methods, through a console project that references the method's `.csproj` | `int`, `long`, `double`, `decimal`, `bool`, `string`, `T?`, `T[]`, `List<T>` and its interfaces, `Dictionary<string, T>` |
+| Dart | public top-level functions under `lib/` of a pure-Dart package (not Flutter, which needs the Flutter SDK) | `int`, `double`, `num`, `bool`, `String`, `T?`, `List<T>`, `Map<String, T>` |
+| Ruby | module and class methods (`def self.x`) and top-level methods, with types from YARD `@param` comments or Sorbet `sig`s | `Integer`, `Float`, `String`, `Boolean`, `Array<T>`, `Hash{String => T}`, `T, nil`, `T.nilable(...)` |
+| Swift | public functions and public static functions of a library product, through a package that depends on it by path | `Int`, `Double`, `Bool`, `String`, `T?`, `[T]`, `[String: T]` |
 
 A function whose parameters cannot be generated (custom classes, interfaces,
-closures, unsigned integers, generic functions, Java instance methods) is
-listed as not compared, never as equivalent. So are Kotlin, C#, Ruby,
-Swift, Dart and C++ functions: Ruby has no parameter types to generate
-from, and the others need a harness project of their own, which is not
-built yet. A function that returns different results for the same input on
+closures, unsigned integers, generic, throwing or async functions, instance
+methods outside Go, untyped Ruby) is listed as not compared, never as
+equivalent. C and C++ are not compared: there is no common build layout to
+link a generated caller against. A Swift function that crashes the process
+(a trap) ends that run, and the function is listed as not compared. A function that returns different results for the same input on
 the old code (time, randomness) is listed as nondeterministic. A function
 whose body only lost lines counts as changed.
 

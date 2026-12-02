@@ -22,6 +22,8 @@ static METHOD: LazyLock<Option<Regex>> = LazyLock::new(|| {
 });
 static PACKAGE: LazyLock<Option<Regex>> =
     LazyLock::new(|| Regex::new(r"(?m)^\s*package\s+([\w.]+)\s*;").ok());
+static PACKAGE_KT: LazyLock<Option<Regex>> =
+    LazyLock::new(|| Regex::new(r"(?m)^\s*package\s+([\w.]+)\s*;?\s*$").ok());
 static CLASS: LazyLock<Option<Regex>> = LazyLock::new(|| {
     Regex::new(r"(?m)^\s*(?:(?:public|final|abstract)\s+)*(?:class|enum|record)\s+([A-Z]\w*)").ok()
 });
@@ -304,6 +306,194 @@ pub fn methods(src: &str) -> Vec<JavaFn> {
     out
 }
 
+static KT_FUN: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    // Top level only: no indentation, so no class members.
+    Regex::new(r"(?m)^((?:(?:public|internal|private|inline|suspend|tailrec)\s+)*)fun\s+(<[^>]*>\s*)?([a-z_]\w*)\s*\(").ok()
+});
+static JVM_NAME: LazyLock<Option<Regex>> =
+    LazyLock::new(|| Regex::new(r#"@file:JvmName\("(\w+)"\)"#).ok());
+
+/// The Java type a Kotlin parameter type compiles to.
+pub fn kotlin_to_java(ty: &str) -> Option<String> {
+    let t = ty.trim();
+    if let Some(inner) = t.strip_suffix('?') {
+        // Nullable values are boxed.
+        return Some(match inner.trim() {
+            "Int" => "Integer".into(),
+            "Long" => "Long".into(),
+            "Double" => "Double".into(),
+            "Boolean" => "Boolean".into(),
+            other => kotlin_to_java(other)?,
+        });
+    }
+    let boxed = |k: &str| -> Option<String> {
+        Some(match k.trim() {
+            "Int" => "Integer".into(),
+            "Long" => "Long".into(),
+            "Double" => "Double".into(),
+            "Boolean" => "Boolean".into(),
+            "String" => "String".into(),
+            other => {
+                let inner = other
+                    .strip_prefix("List<")
+                    .and_then(|r| r.strip_suffix('>'))?;
+                format!("List<{}>", boxed_kotlin(inner)?)
+            }
+        })
+    };
+    if let Some(inner) = t.strip_prefix("List<").and_then(|r| r.strip_suffix('>')) {
+        return Some(format!("List<{}>", boxed(inner)?));
+    }
+    if let Some(inner) = t.strip_prefix("Map<").and_then(|r| r.strip_suffix('>')) {
+        let (k, v) = inner.split_once(',')?;
+        return (k.trim() == "String")
+            .then(|| boxed(v).map(|v| format!("Map<String, {v}>")))
+            .flatten();
+    }
+    Some(
+        match t {
+            "Int" => "int",
+            "Long" => "long",
+            "Double" => "double",
+            "Boolean" => "boolean",
+            "String" => "String",
+            "IntArray" => "int[]",
+            "LongArray" => "long[]",
+            "DoubleArray" => "double[]",
+            _ => return None,
+        }
+        .into(),
+    )
+}
+
+fn boxed_kotlin(t: &str) -> Option<String> {
+    kotlin_to_java(&format!("{}?", t.trim()))
+}
+
+/// Kotlin top-level functions, as the static methods they compile to on
+/// `<File>Kt` (or the `@file:JvmName` class).
+pub fn kotlin_functions(src: &str, file: &str) -> Vec<JavaFn> {
+    let Some(re) = KT_FUN.as_ref() else {
+        return Vec::new();
+    };
+    let package = PACKAGE_KT
+        .as_ref()
+        .and_then(|r| r.captures(src))
+        .map(|c| c[1].to_owned())
+        .unwrap_or_default();
+    let stem = Path::new(file)
+        .file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let class = JVM_NAME
+        .as_ref()
+        .and_then(|r| r.captures(src))
+        .map(|c| c[1].to_owned())
+        .unwrap_or_else(|| {
+            let mut c = stem.chars();
+            c.next()
+                .map(|f| f.to_uppercase().collect::<String>() + c.as_str())
+                .unwrap_or_default()
+                + "Kt"
+        });
+    let line_of = |pos: usize| src[..pos].matches('\n').count() as u32 + 1;
+    let mut out = Vec::new();
+    for c in re.captures_iter(src) {
+        let (Some(all), Some(name)) = (c.get(0), c.get(3)) else {
+            continue;
+        };
+        let mods = &c[1];
+        let mut depth = 0i32;
+        let mut close = None;
+        for (i, ch) in src[all.end() - 1..].char_indices() {
+            match ch {
+                '(' => depth += 1,
+                ')' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        close = Some(all.end() - 1 + i);
+                        break;
+                    }
+                }
+                _ => {}
+            }
+        }
+        let Some(close) = close else { continue };
+        let rest = &src[close + 1..];
+        // `: Type` before the body or `=`.
+        let body_at = rest.find(['{', '=']).unwrap_or(rest.len());
+        let ret = rest[..body_at]
+            .trim()
+            .trim_start_matches(':')
+            .trim()
+            .to_owned();
+        let start = line_of(all.start());
+        let end = if rest[body_at..].starts_with('{') {
+            let open = close + 1 + body_at;
+            let mut d = 0i32;
+            let mut e = start;
+            for (i, ch) in src[open..].char_indices() {
+                match ch {
+                    '{' => d += 1,
+                    '}' => {
+                        d -= 1;
+                        if d == 0 {
+                            e = line_of(open + i);
+                            break;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            e
+        } else {
+            // Expression body: up to the next blank line or declaration.
+            let from = close + 1 + body_at;
+            let stop = src[from..]
+                .find("\n\n")
+                .map(|i| from + i)
+                .unwrap_or(src.len());
+            line_of(stop)
+        };
+        let callable = c.get(2).is_none()
+            && !mods.contains("private")
+            && !mods.contains("suspend")
+            && !mods.contains("inline");
+        let params = callable
+            .then(|| {
+                split_top(&src[all.end()..close])
+                    .into_iter()
+                    .filter(|p| !p.is_empty())
+                    .map(|p| {
+                        let decl = p.split('=').next().unwrap_or("").trim();
+                        let (_, ty) = decl.split_once(':')?;
+                        let java = kotlin_to_java(ty)?;
+                        gen_for(java.trim_end_matches('?')).map(|g| {
+                            let g = if ty.trim().ends_with('?') {
+                                Gen::Optional(Box::new(g))
+                            } else {
+                                g
+                            };
+                            (java, g)
+                        })
+                    })
+                    .collect::<Option<Vec<_>>>()
+            })
+            .flatten();
+        out.push(JavaFn {
+            package: package.clone(),
+            class: class.clone(),
+            name: name.as_str().to_owned(),
+            start,
+            end: end.max(start),
+            params,
+            // A block body without a declared type returns Unit; `= expr` infers one.
+            returns_void: ret == "Unit" || (ret.is_empty() && rest[body_at..].starts_with('{')),
+        });
+    }
+    out
+}
+
 /// The harness class: `equiv` writes JSON results (each input twice),
 /// `perf` appends milliseconds per pass.
 pub fn harness(f: &JavaFn, params: &[(String, Gen)], ins: &[Value]) -> String {
@@ -392,7 +582,8 @@ pub struct JavaTarget {
 pub fn targets(changed: &attestmr_analysis::diff::ChangedLines, root: &Path) -> Vec<JavaTarget> {
     let mut out = Vec::new();
     for (file, lines) in &changed.touched() {
-        if !file.ends_with(".java") || crate::step::is_test_path(file) {
+        let kotlin = file.ends_with(".kt");
+        if !(file.ends_with(".java") || kotlin) || crate::step::is_test_path(file) {
             continue;
         }
         let (Ok(a), Ok(b)) = (
@@ -401,8 +592,15 @@ pub fn targets(changed: &attestmr_analysis::diff::ChangedLines, root: &Path) -> 
         ) else {
             continue;
         };
-        let old: BTreeSet<String> = methods(&b).into_iter().map(|m| m.name).collect();
-        for f in methods(&a) {
+        let parse = |src: &str| {
+            if kotlin {
+                kotlin_functions(src, file)
+            } else {
+                methods(src)
+            }
+        };
+        let old: BTreeSet<String> = parse(&b).into_iter().map(|m| m.name).collect();
+        for f in parse(&a) {
             if old.contains(&f.name) && lines.iter().any(|l| (f.start..=f.end).contains(l)) {
                 out.push(JavaTarget {
                     file: file.clone(),
@@ -440,15 +638,22 @@ fn spec(
     config: &attestmr_core::config::SandboxConfig,
 ) -> attestmr_sandbox::SandboxSpec {
     use attestmr_core::config::Language;
+    // Maven's image has no Gradle; a Gradle build (Java or Kotlin) uses the
+    // Gradle image configured for Kotlin.
+    let gradle = ["after", "before"].iter().any(|side| {
+        root.join(side).join("build.gradle").is_file()
+            || root.join(side).join("build.gradle.kts").is_file()
+    });
+    let language = if gradle {
+        Language::Kotlin
+    } else {
+        Language::Java
+    };
     attestmr_sandbox::SandboxSpec {
-        image: config
-            .images
-            .get(&Language::Java)
-            .cloned()
-            .unwrap_or_default(),
+        image: config.images.get(&language).cloned().unwrap_or_default(),
         command: vec!["sh".into(), "-c".into(), cmd],
         workdir: root.to_path_buf(),
-        env: attestmr_core::languages::sandbox_env(&[Language::Java]),
+        env: attestmr_core::languages::sandbox_env(&[language]),
         network,
         limits: attestmr_sandbox::Limits::from_config(config),
         output_limit: config.output_limit_bytes,
@@ -726,5 +931,30 @@ public final class Pricing {
         );
         assert!(h.starts_with("package com.acme.cart;"));
         assert!(h.contains("return Pricing.total(new java.util.ArrayList<Integer>(java.util.Arrays.asList(1, 2)), null);"), "{h}");
+    }
+
+    #[test]
+    fn kotlin_top_level_functions_as_static_methods() {
+        let src = "package com.acme.cart\n\nfun total(items: List<Int>, fee: Int?): Long {\n    return items.sum().toLong() + (fee ?: 0)\n}\n\nfun label(name: String) = name.uppercase()\n\nprivate fun hidden(x: Int) = x\n\nclass Cart {\n    fun add(x: Int) {}\n}\n";
+        let f = kotlin_functions(src, "src/main/kotlin/com/acme/cart/pricing.kt");
+        let names: Vec<&str> = f.iter().map(|x| x.name.as_str()).collect();
+        assert_eq!(names, ["total", "label", "hidden"], "members are left out");
+        assert_eq!(f[0].class, "PricingKt");
+        assert_eq!(f[0].package, "com.acme.cart");
+        assert_eq!((f[0].start, f[0].end), (3, 5));
+        assert_eq!(
+            f[0].params
+                .as_ref()
+                .map(|p| p.iter().map(|x| x.0.as_str()).collect::<Vec<_>>()),
+            Some(vec!["List<Integer>", "Integer"])
+        );
+        assert!(matches!(
+            f[0].params.as_ref().unwrap()[1].1,
+            Gen::Optional(_)
+        ));
+        assert!(!f[1].returns_void && f[1].params.is_some());
+        assert!(f[2].params.is_none(), "private");
+        let h = harness(&f[0], f[0].params.as_ref().unwrap(), &[json!([[1], null])]);
+        assert!(h.contains("return PricingKt.total(new java.util.ArrayList<Integer>(java.util.Arrays.asList(1)), null);"), "{h}");
     }
 }

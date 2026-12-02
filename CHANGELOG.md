@@ -18,6 +18,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   test and serve commands, sensitive paths and migration folders. It notes
   what the Linux sandbox cannot run (iOS apps, Android instrumented tests).
   `--no-detect` writes the plain template.
+- Kotlin, C#, Dart, Ruby (YARD or Sorbet types) and Swift in the refactor
+  check and performance timing.
 - PHP, Java and Rust in the refactor check and performance timing; Go
   structs, pointers, named types and methods; a function whose body only
   lost lines counts as changed.

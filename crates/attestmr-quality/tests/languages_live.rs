@@ -1104,3 +1104,413 @@ async fn rust_refactors_and_slowdowns_are_checked() {
     eprintln!("slow: {slow:?}");
     assert!(slow[0].regression, "{slow:?}");
 }
+
+#[tokio::test]
+async fn kotlin_refactors_are_checked() {
+    use attestmr_quality::equivalence::{check, Verdict};
+    if std::env::var("ATTESTMR_LANG_E2E").as_deref() != Ok("1") {
+        eprintln!("skipping: set ATTESTMR_LANG_E2E=1");
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let r = dir.path();
+    let commit = |body: &str, branch: Option<&str>| {
+        if let Some(b) = branch {
+            git(r, &["checkout", "-q", "-B", b, "main"]);
+        }
+        std::fs::create_dir_all(r.join("src/main/kotlin/com/acme")).unwrap();
+        std::fs::write(
+            r.join("settings.gradle.kts"),
+            "rootProject.name = \"cart\"\n",
+        )
+        .unwrap();
+        std::fs::write(r.join("build.gradle.kts"), "plugins { kotlin(\"jvm\") version \"2.0.21\" }\nrepositories { mavenCentral() }\nkotlin { jvmToolchain(21) }\n").unwrap();
+        std::fs::write(
+            r.join("src/main/kotlin/com/acme/pricing.kt"),
+            format!(
+                "package com.acme\n\nfun total(items: List<Int>, fee: Int?): Long {{\n{body}}}\n"
+            ),
+        )
+        .unwrap();
+        git(r, &["add", "-A"]);
+        git(
+            r,
+            &[
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@example.com",
+                "commit",
+                "-qm",
+                "c",
+            ],
+        );
+    };
+    git(r, &["init", "-q", "-b", "main"]);
+    commit("    return items.sum().toLong() + (fee ?: 0)\n", None);
+    commit(
+        "    var t = (fee ?: 0).toLong()\n    for (i in items) t += i\n    return t\n",
+        Some("same"),
+    );
+    commit(
+        "    if (items.isEmpty()) return 0\n    return items.sum().toLong() + (fee ?: 0)\n",
+        Some("changed"),
+    );
+    let config = SandboxConfig {
+        runtime: ContainerRuntime::Auto,
+        timeout_secs: 1200,
+        ..SandboxConfig::default()
+    };
+    let proxy = std::env::var("ATTESTMR_PROXY_IMAGE").unwrap_or_else(|_| "attestmr:dev".into());
+    let sandbox = ContainerSandbox::from_config(&config, Redactor::new())
+        .await
+        .unwrap()
+        .with_proxy(ProxySetup::from_image(proxy));
+    let project = ProjectConfig {
+        languages: vec![Language::Kotlin],
+        ..ProjectConfig::default()
+    };
+    let same = check(r, "main", "same", &project, &sandbox, &config, 60)
+        .await
+        .unwrap();
+    eprintln!("same: {same:?}");
+    assert_eq!(same[0].function, "PricingKt.total");
+    assert!(matches!(same[0].verdict, Verdict::Same { .. }), "{same:?}");
+    let changed = check(r, "main", "changed", &project, &sandbox, &config, 60)
+        .await
+        .unwrap();
+    eprintln!("changed: {changed:?}");
+    assert!(
+        matches!(changed[0].verdict, Verdict::Changed { .. }),
+        "{changed:?}"
+    );
+}
+
+#[tokio::test]
+async fn csharp_refactors_and_slowdowns_are_checked() {
+    use attestmr_quality::equivalence::{check, Verdict};
+    if std::env::var("ATTESTMR_LANG_E2E").as_deref() != Ok("1") {
+        eprintln!("skipping: set ATTESTMR_LANG_E2E=1");
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let r = dir.path();
+    let commit = |body: &str, branch: Option<&str>| {
+        if let Some(b) = branch {
+            git(r, &["checkout", "-q", "-B", b, "main"]);
+        }
+        std::fs::create_dir_all(r.join("Shop")).unwrap();
+        std::fs::write(r.join("Shop/Shop.csproj"), "<Project Sdk=\"Microsoft.NET.Sdk\">\n  <PropertyGroup>\n    <TargetFramework>net9.0</TargetFramework>\n    <ImplicitUsings>enable</ImplicitUsings>\n  </PropertyGroup>\n</Project>\n").unwrap();
+        std::fs::write(
+            r.join("Shop/Pricing.cs"),
+            format!("namespace Shop;\n\npublic static class Pricing\n{{\n    public static long Total(List<int> items, int? fee)\n    {{\n{body}    }}\n}}\n"),
+        )
+        .unwrap();
+        git(r, &["add", "-A"]);
+        git(
+            r,
+            &[
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@example.com",
+                "commit",
+                "-qm",
+                "c",
+            ],
+        );
+    };
+    git(r, &["init", "-q", "-b", "main"]);
+    commit(
+        "        return items.Sum(i => (long)i) + (fee ?? 0);\n",
+        None,
+    );
+    commit(
+        "        long t = fee ?? 0;\n        foreach (var i in items) t += i;\n        return t;\n",
+        Some("same"),
+    );
+    commit("        if (items.Count == 0) return 0;\n        return items.Sum(i => (long)i) + (fee ?? 0);\n", Some("changed"));
+    commit("        long t = 0;\n        for (var k = 0; k < 2000; k++) t = items.Sum(i => (long)i);\n        return t + (fee ?? 0);\n", Some("slow"));
+    let config = SandboxConfig {
+        runtime: ContainerRuntime::Auto,
+        timeout_secs: 900,
+        ..SandboxConfig::default()
+    };
+    let proxy = std::env::var("ATTESTMR_PROXY_IMAGE").unwrap_or_else(|_| "attestmr:dev".into());
+    let sandbox = ContainerSandbox::from_config(&config, Redactor::new())
+        .await
+        .unwrap()
+        .with_proxy(ProxySetup::from_image(proxy));
+    let project = ProjectConfig {
+        languages: vec![Language::Csharp],
+        ..ProjectConfig::default()
+    };
+    let same = check(r, "main", "same", &project, &sandbox, &config, 60)
+        .await
+        .unwrap();
+    eprintln!("same: {same:?}");
+    assert_eq!(same[0].function, "Pricing.Total");
+    assert!(matches!(same[0].verdict, Verdict::Same { .. }), "{same:?}");
+    let changed = check(r, "main", "changed", &project, &sandbox, &config, 60)
+        .await
+        .unwrap();
+    eprintln!("changed: {changed:?}");
+    assert!(
+        matches!(changed[0].verdict, Verdict::Changed { .. }),
+        "{changed:?}"
+    );
+    let slow = attestmr_quality::perf::measure(r, "main", "slow", &sandbox, &config, &[])
+        .await
+        .unwrap();
+    eprintln!("slow: {slow:?}");
+    assert!(slow[0].regression, "{slow:?}");
+}
+
+#[tokio::test]
+async fn dart_refactors_and_slowdowns_are_checked() {
+    use attestmr_quality::equivalence::{check, Verdict};
+    if std::env::var("ATTESTMR_LANG_E2E").as_deref() != Ok("1") {
+        eprintln!("skipping: set ATTESTMR_LANG_E2E=1");
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let r = dir.path();
+    let commit = |body: &str, branch: Option<&str>| {
+        if let Some(b) = branch {
+            git(r, &["checkout", "-q", "-B", b, "main"]);
+        }
+        std::fs::create_dir_all(r.join("lib")).unwrap();
+        std::fs::write(
+            r.join("pubspec.yaml"),
+            "name: shop\nenvironment:\n  sdk: ^3.0.0\n",
+        )
+        .unwrap();
+        std::fs::write(
+            r.join("lib/cart.dart"),
+            format!("int total(List<int> items, int? fee) {{\n{body}}}\n"),
+        )
+        .unwrap();
+        git(r, &["add", "-A"]);
+        git(
+            r,
+            &[
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@example.com",
+                "commit",
+                "-qm",
+                "c",
+            ],
+        );
+    };
+    git(r, &["init", "-q", "-b", "main"]);
+    commit(
+        "  return items.fold(0, (a, b) => a + b) + (fee ?? 0);\n",
+        None,
+    );
+    commit(
+        "  var t = fee ?? 0;\n  for (final i in items) {\n    t += i;\n  }\n  return t;\n",
+        Some("same"),
+    );
+    commit(
+        "  if (items.isEmpty) return 0;\n  return items.fold(0, (a, b) => a + b) + (fee ?? 0);\n",
+        Some("changed"),
+    );
+    commit("  var t = 0;\n  for (var k = 0; k < 2000; k++) {\n    t = items.fold(0, (a, b) => a + b);\n  }\n  return t + (fee ?? 0);\n", Some("slow"));
+    let config = SandboxConfig {
+        runtime: ContainerRuntime::Auto,
+        timeout_secs: 900,
+        ..SandboxConfig::default()
+    };
+    let proxy = std::env::var("ATTESTMR_PROXY_IMAGE").unwrap_or_else(|_| "attestmr:dev".into());
+    let sandbox = ContainerSandbox::from_config(&config, Redactor::new())
+        .await
+        .unwrap()
+        .with_proxy(ProxySetup::from_image(proxy));
+    let project = ProjectConfig {
+        languages: vec![Language::Dart],
+        ..ProjectConfig::default()
+    };
+    let same = check(r, "main", "same", &project, &sandbox, &config, 60)
+        .await
+        .unwrap();
+    eprintln!("same: {same:?}");
+    assert!(matches!(same[0].verdict, Verdict::Same { .. }), "{same:?}");
+    let changed = check(r, "main", "changed", &project, &sandbox, &config, 60)
+        .await
+        .unwrap();
+    eprintln!("changed: {changed:?}");
+    assert!(
+        matches!(changed[0].verdict, Verdict::Changed { .. }),
+        "{changed:?}"
+    );
+    let slow = attestmr_quality::perf::measure(r, "main", "slow", &sandbox, &config, &[])
+        .await
+        .unwrap();
+    eprintln!("slow: {slow:?}");
+    assert!(slow[0].regression, "{slow:?}");
+}
+
+#[tokio::test]
+async fn ruby_refactors_and_slowdowns_are_checked() {
+    use attestmr_quality::equivalence::{check, Verdict};
+    if std::env::var("ATTESTMR_LANG_E2E").as_deref() != Ok("1") {
+        eprintln!("skipping: set ATTESTMR_LANG_E2E=1");
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let r = dir.path();
+    let commit = |body: &str, branch: Option<&str>| {
+        if let Some(b) = branch {
+            git(r, &["checkout", "-q", "-B", b, "main"]);
+        }
+        std::fs::create_dir_all(r.join("lib/shop")).unwrap();
+        std::fs::write(
+            r.join("lib/shop/pricing.rb"),
+            format!("module Shop\n  module Pricing\n    # @param items [Array<Integer>]\n    # @param fee [Integer, nil]\n    def self.total(items, fee)\n{body}    end\n  end\nend\n"),
+        )
+        .unwrap();
+        git(r, &["add", "-A"]);
+        git(
+            r,
+            &[
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@example.com",
+                "commit",
+                "-qm",
+                "c",
+            ],
+        );
+    };
+    git(r, &["init", "-q", "-b", "main"]);
+    commit("      items.sum + (fee || 0)\n", None);
+    commit(
+        "      t = fee || 0\n      items.each { |i| t += i }\n      t\n",
+        Some("same"),
+    );
+    commit(
+        "      return 0 if items.empty?\n      items.sum + (fee || 0)\n",
+        Some("changed"),
+    );
+    commit(
+        "      t = 0\n      300.times { t = items.sum }\n      t + (fee || 0)\n",
+        Some("slow"),
+    );
+    let config = SandboxConfig {
+        runtime: ContainerRuntime::Auto,
+        timeout_secs: 600,
+        ..SandboxConfig::default()
+    };
+    let sandbox = ContainerSandbox::from_config(&config, Redactor::new())
+        .await
+        .unwrap();
+    let project = ProjectConfig {
+        languages: vec![Language::Ruby],
+        ..ProjectConfig::default()
+    };
+    let same = check(r, "main", "same", &project, &sandbox, &config, 60)
+        .await
+        .unwrap();
+    eprintln!("same: {same:?}");
+    assert_eq!(same[0].function, "Shop::Pricing.total");
+    assert!(matches!(same[0].verdict, Verdict::Same { .. }), "{same:?}");
+    let changed = check(r, "main", "changed", &project, &sandbox, &config, 60)
+        .await
+        .unwrap();
+    eprintln!("changed: {changed:?}");
+    assert!(
+        matches!(changed[0].verdict, Verdict::Changed { .. }),
+        "{changed:?}"
+    );
+    let slow = attestmr_quality::perf::measure(r, "main", "slow", &sandbox, &config, &[])
+        .await
+        .unwrap();
+    eprintln!("slow: {slow:?}");
+    assert!(slow[0].regression, "{slow:?}");
+}
+
+#[tokio::test]
+async fn swift_refactors_and_slowdowns_are_checked() {
+    use attestmr_quality::equivalence::{check, Verdict};
+    if std::env::var("ATTESTMR_LANG_E2E").as_deref() != Ok("1") {
+        eprintln!("skipping: set ATTESTMR_LANG_E2E=1");
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let r = dir.path();
+    let commit = |body: &str, branch: Option<&str>| {
+        if let Some(b) = branch {
+            git(r, &["checkout", "-q", "-B", b, "main"]);
+        }
+        std::fs::create_dir_all(r.join("Sources/Shop")).unwrap();
+        std::fs::write(
+            r.join("Package.swift"),
+            "// swift-tools-version:5.9\nimport PackageDescription\nlet package = Package(\n    name: \"Shop\",\n    products: [.library(name: \"Shop\", targets: [\"Shop\"])],\n    targets: [.target(name: \"Shop\")]\n)\n",
+        )
+        .unwrap();
+        std::fs::write(
+            r.join("Sources/Shop/Pricing.swift"),
+            format!("public func total(_ items: [Int], fee: Int?) -> Int {{\n{body}}}\n"),
+        )
+        .unwrap();
+        git(r, &["add", "-A"]);
+        git(
+            r,
+            &[
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@example.com",
+                "commit",
+                "-qm",
+                "c",
+            ],
+        );
+    };
+    git(r, &["init", "-q", "-b", "main"]);
+    commit("    items.reduce(0, +) + (fee ?? 0)\n", None);
+    commit(
+        "    var t = fee ?? 0\n    for i in items { t += i }\n    return t\n",
+        Some("same"),
+    );
+    commit(
+        "    if items.isEmpty { return 0 }\n    return items.reduce(0, +) + (fee ?? 0)\n",
+        Some("changed"),
+    );
+    commit("    var t = 0\n    for k in 0..<3000 { t = items.reduce(0, +) &+ k &- k }\n    return t + (fee ?? 0)\n", Some("slow"));
+    let config = SandboxConfig {
+        runtime: ContainerRuntime::Auto,
+        timeout_secs: 1200,
+        ..SandboxConfig::default()
+    };
+    let proxy = std::env::var("ATTESTMR_PROXY_IMAGE").unwrap_or_else(|_| "attestmr:dev".into());
+    let sandbox = ContainerSandbox::from_config(&config, Redactor::new())
+        .await
+        .unwrap()
+        .with_proxy(ProxySetup::from_image(proxy));
+    let project = ProjectConfig {
+        languages: vec![Language::Swift],
+        ..ProjectConfig::default()
+    };
+    let same = check(r, "main", "same", &project, &sandbox, &config, 60)
+        .await
+        .unwrap();
+    eprintln!("same: {same:?}");
+    assert!(matches!(same[0].verdict, Verdict::Same { .. }), "{same:?}");
+    let changed = check(r, "main", "changed", &project, &sandbox, &config, 60)
+        .await
+        .unwrap();
+    eprintln!("changed: {changed:?}");
+    assert!(
+        matches!(changed[0].verdict, Verdict::Changed { .. }),
+        "{changed:?}"
+    );
+    let slow = attestmr_quality::perf::measure(r, "main", "slow", &sandbox, &config, &[])
+        .await
+        .unwrap();
+    eprintln!("slow: {slow:?}");
+    assert!(slow[0].regression, "{slow:?}");
+}
