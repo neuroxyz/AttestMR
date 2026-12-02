@@ -66,3 +66,27 @@ A function that returns different results for the same input on the old code
 
 `attestmr equivalence --base main --head my-branch` runs the same check on
 any two revisions.
+
+## Proving other reviewers' comments
+
+Teams that already use another review tool (CodeRabbit, Copilot) or human
+reviewers can have their comments checked:
+
+```sh
+attestmr prove-comments <run>                    # every other reviewer
+attestmr prove-comments <run> --authors coderabbitai,dana
+```
+
+For each comment, the reviewer model writes one test that passes if the
+code is correct and fails if the comment's claim is right. The test runs on
+the change in the sandbox:
+
+- **proven**: it fails on the change, so the problem is real (and, when it
+  also fails on the base branch, it was there before);
+- **disproven**: it passes, so the behaviour the comment doubts is fine;
+- **not provable**: the comment is not a testable claim (style, a question),
+  or the test did not run.
+
+One summary comment goes back on the merge request; the comments themselves
+are untouched. Comment text reaches the model as untrusted data, never as
+instructions.

@@ -1780,3 +1780,104 @@ pub async fn evidence(
     }
     Ok(())
 }
+
+/// Proves or disproves the claims other reviewers made on a run's merge
+/// request, and posts one summary comment.
+pub async fn prove_comments(
+    ctx: &Context,
+    id: &str,
+    authors: &[String],
+    out: &mut impl Write,
+) -> Result<()> {
+    use attestmr_review::claims::{prove_claim, summary};
+    let id = parse_id(id)?;
+    let run = ctx.store.load_run(id).await?;
+    let services = ctx.services().await?;
+    let open_mr = services.open_mr.as_ref().context("no [forge] configured")?;
+    let mr: attestmr_forge::MrRef = ctx
+        .store
+        .events_of_kind(id, attestmr_forge::step::MR_EVENT)
+        .await?
+        .last()
+        .and_then(|e| serde_json::from_value(e.payload["mr"].clone()).ok())
+        .context("the run has no merge request")?;
+    let branch = run
+        .step(attestmr_core::StepKind::Code)
+        .and_then(|s| s.output.as_ref())
+        .and_then(|o| o["branch"].as_str().map(String::from))
+        .context("the run has no work branch")?;
+    let bot = ctx
+        .config
+        .forge
+        .as_ref()
+        .and_then(|f| f.bot_username.clone())
+        .unwrap_or_default();
+    let comments: Vec<attestmr_forge::ForgeComment> = open_mr
+        .forge
+        .comments(&mr)
+        .await?
+        .into_iter()
+        .filter(|c| {
+            c.author != bot
+                && !c.body.trim_start().starts_with("/attestmr")
+                && !c.body.contains("AttestMR checked")
+        })
+        .filter(|c| {
+            authors.is_empty()
+                || authors
+                    .iter()
+                    .any(|a| a.trim_start_matches('@').eq_ignore_ascii_case(&c.author))
+        })
+        .collect();
+    if comments.is_empty() {
+        writeln!(out, "no comments from other reviewers")?;
+        return Ok(());
+    }
+    let repo = Path::new(&run.repo);
+    let tmp = tempfile::tempdir()?;
+    let (base, head, _) =
+        attestmr_security::scanners::checkouts(repo, &run.base_ref, &branch, tmp.path()).await?;
+    let language = attestmr_spec::hidden::conventions::detect(&head, &ctx.config.project.languages)
+        .map(|c| c.language)
+        .unwrap_or(attestmr_spec::hidden::TestLanguage::Python);
+    let runner = attestmr_review::verify::SandboxRunner {
+        sandbox: services.code.sandbox.as_ref(),
+        config: &ctx.config.sandbox,
+        language,
+        head,
+        base,
+    };
+    let model = services
+        .hidden
+        .providers
+        .for_role(attestmr_core::Role::ReviewerA)?;
+    let diff = attestmr_analysis::diff::raw_diff(repo, &run.base_ref, &branch)?;
+    let lang = format!("{language:?}").to_lowercase();
+    let mut results = Vec::new();
+    for c in &comments {
+        let r = prove_claim(
+            model.as_ref(),
+            &runner,
+            &lang,
+            &diff,
+            c.id,
+            &c.author,
+            &c.body,
+        )
+        .await?;
+        writeln!(
+            out,
+            "{:?}: {} ({})",
+            r.verdict,
+            c.body.lines().next().unwrap_or(""),
+            r.author
+        )?;
+        results.push(r);
+    }
+    let body = ctx.redactor.redact_str(&summary(&results));
+    open_mr.forge.comment(&mr, &body).await?;
+    ctx.store
+        .append_event(id, None, "claims.checked", &serde_json::to_value(&results)?)
+        .await?;
+    Ok(())
+}

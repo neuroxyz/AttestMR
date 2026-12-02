@@ -120,6 +120,14 @@ enum Command {
         #[command(subcommand)]
         command: ProofCommand,
     },
+    /// Prove or disprove the comments other reviewers (CodeRabbit, Copilot,
+    /// people) left on a run's merge request, and post a summary.
+    ProveComments {
+        run: String,
+        /// Only comments by these users; every other reviewer by default.
+        #[arg(long, value_delimiter = ',')]
+        authors: Vec<String>,
+    },
     /// Audit evidence for a run (ISO 27001, SOC 2 change management):
     /// approvals, checks, team policy outcomes and the signed attestation.
     Evidence {
@@ -638,6 +646,12 @@ async fn main() -> Result<()> {
                 context::Context::load(&cli.config, cli.data_dir.as_deref(), cli.allow_same_model)
                     .await?;
             commands::proof_run(&ctx, &run, &finding, &mut out).await
+        }
+        Command::ProveComments { run, authors } => {
+            let ctx =
+                context::Context::load(&cli.config, cli.data_dir.as_deref(), cli.allow_same_model)
+                    .await?;
+            commands::prove_comments(&ctx, &run, &authors, &mut out).await
         }
         Command::Evidence {
             run,
