@@ -18,6 +18,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   test and serve commands, sensitive paths and migration folders. It notes
   what the Linux sandbox cannot run (iOS apps, Android instrumented tests).
   `--no-detect` writes the plain template.
+- `attestmr spec update` lists the code and tests each changed requirement
+  touches, through the interface contract, as the follow-up plan.
 - Incremental re-checks: scanner findings are cached per file content, so
   a push re-scans only the files it changed.
 - Performance regressions: changed Python functions are timed on both

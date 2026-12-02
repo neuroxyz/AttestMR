@@ -122,6 +122,171 @@ pub fn render(d: &SpecDiff, old: &Spec, new: &Spec, parent_run: &str) -> String 
     md
 }
 
+/// Code and tests a changed requirement touches, found through the
+/// interface contract: its functions and HTTP routes, and the tests that
+/// mention them or the requirement id.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Affected {
+    pub requirement: String,
+    /// "file:line  what" for each place the contract's names appear.
+    pub code: Vec<String>,
+    pub tests: Vec<String>,
+}
+
+fn needles(spec: &Spec, req: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    for item in &spec.contract.items {
+        match item {
+            crate::ContractItem::Function {
+                name, requirements, ..
+            } if requirements.iter().any(|r| r == req) => {
+                out.push(name.rsplit('.').next().unwrap_or(name).to_owned());
+            }
+            crate::ContractItem::HttpEndpoint {
+                path, requirements, ..
+            } if requirements.iter().any(|r| r == req) => {
+                // The route's fixed part, which appears in route tables.
+                let fixed: String = path
+                    .split('{')
+                    .next()
+                    .unwrap_or(path)
+                    .split(':')
+                    .next()
+                    .unwrap_or(path)
+                    .trim_end_matches('/')
+                    .to_owned();
+                if fixed.len() > 1 {
+                    out.push(fixed);
+                }
+            }
+            crate::ContractItem::CliCommand {
+                command,
+                requirements,
+                ..
+            } if requirements.iter().any(|r| r == req) => {
+                if let Some(word) = command.split_whitespace().nth(1) {
+                    out.push(word.to_owned());
+                }
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+fn is_test(path: &str) -> bool {
+    let p = path.to_ascii_lowercase();
+    p.contains("/test")
+        || p.starts_with("test")
+        || p.contains("spec/")
+        || p.contains("_test.")
+        || p.contains(".test.")
+        || p.contains(".spec.")
+        || p.contains("tests/")
+}
+
+/// For every changed or removed requirement, the code and tests in `repo`
+/// that the old spec's contract ties to it.
+pub fn affected(d: &SpecDiff, old: &Spec, repo: &std::path::Path) -> Vec<Affected> {
+    let ids: Vec<String> = d
+        .changed
+        .iter()
+        .map(|(id, _)| id.clone())
+        .chain(d.removed.iter().cloned())
+        .collect();
+    if ids.is_empty() {
+        return Vec::new();
+    }
+    let mut files: Vec<(String, String)> = Vec::new();
+    for e in ignore::WalkBuilder::new(repo)
+        .hidden(true)
+        .build()
+        .flatten()
+    {
+        if !e.file_type().is_some_and(|t| t.is_file()) || files.len() > 20_000 {
+            continue;
+        }
+        let Ok(rel) = e.path().strip_prefix(repo) else {
+            continue;
+        };
+        let rel = rel.to_string_lossy().replace('\\', "/");
+        if let Ok(text) = std::fs::read_to_string(e.path()) {
+            if text.len() < 1_000_000 {
+                files.push((rel, text));
+            }
+        }
+    }
+    ids.into_iter()
+        .map(|req| {
+            let names = needles(old, &req);
+            let mut code = Vec::new();
+            let mut tests = std::collections::BTreeSet::new();
+            for (path, text) in &files {
+                let test = is_test(path);
+                for (n, line) in text.lines().enumerate() {
+                    let hit = names.iter().find(|w| line.contains(w.as_str()));
+                    if test && (hit.is_some() || line.contains(&req)) {
+                        tests.insert(path.clone());
+                    } else if let Some(w) = hit {
+                        // Definitions and routes, not every call.
+                        let t = line.trim_start();
+                        let defines = [
+                            "def ",
+                            "fn ",
+                            "func ",
+                            "function ",
+                            "export ",
+                            "public ",
+                            "@app.",
+                            "@router.",
+                            "router.",
+                            "app.",
+                            "Route::",
+                            "@GetMapping",
+                            "@PostMapping",
+                            "@RequestMapping",
+                            "path(",
+                        ]
+                        .iter()
+                        .any(|k| t.starts_with(k) || t.contains(k));
+                        if defines && code.len() < 30 {
+                            code.push(format!("{path}:{}  `{w}`", n + 1));
+                        }
+                    }
+                }
+            }
+            Affected {
+                requirement: req,
+                code,
+                tests: tests.into_iter().collect(),
+            }
+        })
+        .collect()
+}
+
+/// The "Affected code and tests" section of SPEC_DIFF.md.
+pub fn render_affected(items: &[Affected]) -> String {
+    if items.is_empty() {
+        return String::new();
+    }
+    let mut md = String::from("\n## Affected code and tests\n\nFound through the old spec's interface contract. The follow-up run works from this list.\n\n");
+    for a in items {
+        md.push_str(&format!("### {}\n\n", a.requirement));
+        if a.code.is_empty() && a.tests.is_empty() {
+            md.push_str("Nothing in the contract points at code for this requirement.\n\n");
+            continue;
+        }
+        for c in &a.code {
+            md.push_str(&format!("- code: {c}\n"));
+        }
+        for t in &a.tests {
+            md.push_str(&format!("- tests: {t}\n"));
+        }
+        md.push('\n');
+    }
+    md
+}
+
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used)]
@@ -161,5 +326,38 @@ mod tests {
         assert!(
             md.contains("REQ-002 Email (acceptance criteria)") && md.contains("Unchanged: REQ-001")
         );
+    }
+
+    #[test]
+    fn changed_requirements_point_at_their_code_and_tests() {
+        let mut old = spec(&[("REQ-001", "Export", "csv"), ("REQ-002", "Email", "sent")]);
+        old.contract = serde_json::from_value(serde_json::json!({"items": [
+            {"kind": "function", "module": "shop.export", "name": "export_orders", "signature": "def export_orders()", "params": [], "returns": "str", "description": "d", "requirements": ["REQ-001"]},
+            {"kind": "http_endpoint", "method": "POST", "path": "/emails/{id}", "responses": [], "description": "d", "requirements": ["REQ-002"]}
+        ]})).unwrap();
+        let new = spec(&[
+            ("REQ-001", "Export", "csv with header"),
+            ("REQ-002", "Email", "sent"),
+        ]);
+        let repo = tempfile::tempdir().unwrap();
+        let w = |p: &str, t: &str| {
+            let path = repo.path().join(p);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, t).unwrap();
+        };
+        w("shop/export.py", "def export_orders():\n    return ''\n");
+        w(
+            "shop/api.py",
+            "@app.post('/emails/<id>')\ndef send(id):\n    pass\n",
+        );
+        w(
+            "tests/test_export.py",
+            "from shop.export import export_orders\n",
+        );
+        let a = affected(&diff(&old, &new), &old, repo.path());
+        assert_eq!(a.len(), 1, "only REQ-001 changed");
+        assert_eq!(a[0].code, vec!["shop/export.py:1  `export_orders`"]);
+        assert_eq!(a[0].tests, vec!["tests/test_export.py"]);
+        assert!(render_affected(&a).contains("### REQ-001"));
     }
 }

@@ -64,7 +64,11 @@ attestmr spec update <run> docs/requirements/export-v2.md
 ```
 
 It writes `SPEC_DIFF.md` (added, changed and removed requirements) next to
-the new spec. After approval, requirements that did not change keep their
+the new spec, with the code and tests each changed or removed requirement
+touches: its functions and HTTP routes from the old spec's interface
+contract, located in the repository, and the tests that mention them or the
+requirement id. That list is the follow-up plan; the new run carries it
+out once the spec is approved. After approval, requirements that did not change keep their
 sealed hidden tests; only the added and changed ones get new tests. A parent
 run still waiting for approval is cancelled.
 

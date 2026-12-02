@@ -1099,10 +1099,25 @@ pub async fn spec_update(
     dir.set_parent(&parent.to_string())?;
     let new_spec = dir.read()?;
     let d = attestmr_spec::diff::diff(&old_spec, &new_spec);
+    // Which code and tests the changed requirements touch: the follow-up plan.
+    let affected = attestmr_spec::diff::affected(&d, &old_spec, Path::new(&old_run.repo));
     std::fs::write(
         dir.diff_path(),
-        attestmr_spec::diff::render(&d, &old_spec, &new_spec, &parent.to_string()),
+        format!(
+            "{}{}",
+            attestmr_spec::diff::render(&d, &old_spec, &new_spec, &parent.to_string()),
+            attestmr_spec::diff::render_affected(&affected)
+        ),
     )?;
+    for a in &affected {
+        writeln!(
+            out,
+            "{} touches {} code location(s) and {} test file(s)",
+            a.requirement,
+            a.code.len(),
+            a.tests.len()
+        )?;
+    }
     ctx.store
         .append_event(
             child,
