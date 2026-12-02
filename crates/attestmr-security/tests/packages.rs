@@ -154,3 +154,33 @@ async fn invalid_names_never_reach_the_registry() {
         .is_none());
     assert!(server.received_requests().await.unwrap().is_empty());
 }
+
+#[tokio::test]
+async fn an_unreachable_registry_leaves_a_note_instead_of_failing() {
+    let s = MockServer::start().await;
+    Mock::given(method("GET"))
+        .respond_with(ResponseTemplate::new(500))
+        .mount(&s)
+        .await;
+    let urls = RegistryUrls::from_config(&BTreeMap::from([
+        ("pypi".into(), s.uri()),
+        ("pypistats".into(), s.uri()),
+    ]));
+    let registry = Registry::new(urls, None).unwrap();
+    let deps = changed(None, "requests==2.32.0\n", "requirements.txt");
+    let cfg = PackageCheckConfig {
+        min_age_days: 30,
+        license_allow: &[],
+        data_dir: None,
+        now: OffsetDateTime::now_utc(),
+    };
+    let out = check_all(&deps, &registry, &cfg).await.unwrap();
+    assert_eq!(out.len(), 1);
+    assert!(
+        matches!(out[0].check, PackageCheck::Unchecked { .. }),
+        "{:?}",
+        out[0]
+    );
+    assert!(!out[0].blocking);
+    assert!(out[0].message.contains("could not be checked"));
+}

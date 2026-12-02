@@ -31,6 +31,10 @@ pub enum PackageCheck {
     },
     InstallScripts,
     SdistOnly,
+    /// The registry could not be asked (outage, or air-gapped without a mirror).
+    Unchecked {
+        reason: String,
+    },
     License {
         license: Option<String>,
     },
@@ -213,8 +217,20 @@ pub async fn check_all(
         let popular = lists
             .entry(dep.ecosystem)
             .or_insert_with(|| Popular::load(dep.ecosystem, cfg.data_dir));
-        let info = registry.lookup(dep.ecosystem, &dep.name).await?;
-        out.extend(evaluate(dep, info.as_ref(), popular, cfg));
+        // One registry that cannot be reached must not stop the other checks.
+        match registry.lookup(dep.ecosystem, &dep.name).await {
+            Ok(info) => out.extend(evaluate(dep, info.as_ref(), popular, cfg)),
+            Err(e) => {
+                let reason: String = e.to_string().chars().take(200).collect();
+                out.push(PackageFinding {
+                    dependency: dep.clone(),
+                    message: format!("`{}` could not be checked: {reason}", dep.name),
+                    check: PackageCheck::Unchecked { reason },
+                    severity: Severity::Low,
+                    blocking: false,
+                });
+            }
+        }
     }
     Ok(out)
 }
