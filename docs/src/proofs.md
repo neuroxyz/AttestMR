@@ -46,7 +46,7 @@ blocking. Run it in CI on every push to the work branch; see
 
 When a requirement says the change keeps behaviour ("refactor", "no
 behaviour change", "no functional change", ...), the test step checks the
-promise. Every changed Python, JavaScript or TypeScript function that exists
+promise. Every changed Python, JavaScript, TypeScript or Go function that exists
 in both versions is called with 200 generated inputs on the old code and on
 the new, each in its own sandbox with the network off. The first input
 where the results differ, or where one raises and the other does not, is the
@@ -58,9 +58,11 @@ src/cart.py::total  CHANGED: input [[],2] gave {"ok":"-2"} before, {"ok":"0"} af
 
 Inputs come from the parameters' type annotations (`int`, `str`,
 `list[int]`, `dict[str, float]`, `Optional[...]`, `number[]`,
-`Record<string, T>`, ...), edge values first, with a fixed seed per function
+`Record<string, T>`, ...) and Go parameter types (`int`, `float64`,
+`string`, `bool`, `[]T`, `map[string]T`), edge values first, with a fixed seed per function
 so a result can be reproduced. A function whose parameters cannot be
-generated (custom classes) is listed as not compared, never as equivalent.
+generated (custom classes; Go structs, pointers, interfaces, methods and
+generic functions) is listed as not compared, never as equivalent.
 A function that returns different results for the same input on the old code
 (time, randomness) is listed as nondeterministic.
 
@@ -100,8 +102,10 @@ paths = ["src/pricing/**", "src/search/**"]   # hot paths; all changed files whe
 # block = true                                 # make a measured slowdown block
 ```
 
-Changed Python functions that exist in both versions are timed with the
-same generated inputs. The old and new code sit side by side in one
+Changed Python, JavaScript, TypeScript and Go functions that exist in both
+versions are timed with the same generated inputs (Go through a test file
+generated into the function's package, with the arguments decoded before
+the clock starts). The old and new code sit side by side in one
 sandbox and are timed in alternating runs (seven each), so both see the
 same machine. A function counts as slower only when the new code's times
 rank higher with p < 0.01 (exact one-sided Mann-Whitney U test) and its

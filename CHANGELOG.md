@@ -18,6 +18,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   test and serve commands, sensitive paths and migration folders. It notes
   what the Linux sandbox cannot run (iOS apps, Android instrumented tests).
   `--no-detect` writes the plain template.
+- Go in the refactor check and performance timing, through a test file
+  generated into the function's package; JavaScript and TypeScript in
+  performance timing.
 - Breaking OpenAPI changes are shown on the running service: an old
   client's call, built from the old document, works on the old code and
   fails on the new.

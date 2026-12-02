@@ -6,6 +6,7 @@ pub mod cheat_step;
 pub mod coverage;
 pub mod equivalence;
 pub mod flaky;
+pub mod go_harness;
 pub mod migration_proof;
 pub mod mutation;
 pub mod mutation_step;

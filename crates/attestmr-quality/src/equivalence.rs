@@ -508,6 +508,7 @@ pub async fn check(
             }
         }
     }
+    results.extend(crate::go_harness::check(&changed, tmp.path(), sandbox, config, count).await?);
     if targets.is_empty() {
         return Ok(results);
     }

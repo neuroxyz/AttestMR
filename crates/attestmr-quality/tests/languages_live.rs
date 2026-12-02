@@ -633,3 +633,143 @@ async fn breaking_api_changes_are_shown_with_an_old_clients_call() {
     assert_eq!(proofs.len(), 2);
     assert!(proofs.iter().all(|p| p.proven), "{proofs:?}");
 }
+
+#[tokio::test]
+async fn go_refactors_and_slowdowns_are_checked() {
+    use attestmr_quality::equivalence::{check, Verdict};
+    if std::env::var("ATTESTMR_LANG_E2E").as_deref() != Ok("1") {
+        eprintln!("skipping: set ATTESTMR_LANG_E2E=1");
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let r = dir.path();
+    let commit = |body: &str, branch: Option<&str>| {
+        if let Some(b) = branch {
+            git(r, &["checkout", "-q", "-B", b, "main"]);
+        }
+        std::fs::create_dir_all(r.join("cart")).unwrap();
+        std::fs::write(r.join("go.mod"), "module example.com/shop\n\ngo 1.22\n").unwrap();
+        std::fs::write(
+            r.join("cart/cart.go"),
+            format!("package cart\n\nfunc total(xs []int, fee int) int {{\n{body}}}\n"),
+        )
+        .unwrap();
+        git(r, &["add", "-A"]);
+        git(
+            r,
+            &[
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@example.com",
+                "commit",
+                "-qm",
+                "c",
+            ],
+        );
+    };
+    git(r, &["init", "-q", "-b", "main"]);
+    commit(
+        "\tt := fee\n\tfor _, x := range xs {\n\t\tt += x\n\t}\n\treturn t\n",
+        None,
+    );
+    commit(
+        "\tt := 0\n\tfor i := range xs {\n\t\tt += xs[i]\n\t}\n\treturn t + fee\n",
+        Some("same"),
+    );
+    commit("\tt := 0\n\tfor _, x := range xs {\n\t\tt += x\n\t}\n\tif len(xs) == 0 {\n\t\treturn 0\n\t}\n\treturn t + fee\n", Some("changed"));
+    commit("\tt := 0\n\tfor k := 0; k < 2000; k++ {\n\t\tt = fee\n\t\tfor _, x := range xs {\n\t\t\tt += x\n\t\t}\n\t}\n\treturn t\n", Some("slow"));
+    let config = SandboxConfig {
+        runtime: ContainerRuntime::Auto,
+        timeout_secs: 600,
+        ..SandboxConfig::default()
+    };
+    let proxy = std::env::var("ATTESTMR_PROXY_IMAGE").unwrap_or_else(|_| "attestmr:dev".into());
+    let sandbox = ContainerSandbox::from_config(&config, Redactor::new())
+        .await
+        .unwrap()
+        .with_proxy(ProxySetup::from_image(proxy));
+    let project = ProjectConfig {
+        languages: vec![Language::Go],
+        ..ProjectConfig::default()
+    };
+    let same = check(r, "main", "same", &project, &sandbox, &config, 60)
+        .await
+        .unwrap();
+    eprintln!("same: {same:?}");
+    assert!(matches!(same[0].verdict, Verdict::Same { .. }), "{same:?}");
+    let changed = check(r, "main", "changed", &project, &sandbox, &config, 60)
+        .await
+        .unwrap();
+    eprintln!("changed: {changed:?}");
+    assert!(
+        matches!(changed[0].verdict, Verdict::Changed { .. }),
+        "{changed:?}"
+    );
+    let slow = attestmr_quality::perf::measure(r, "main", "slow", &sandbox, &config, &[])
+        .await
+        .unwrap();
+    let quick = attestmr_quality::perf::measure(r, "main", "same", &sandbox, &config, &[])
+        .await
+        .unwrap();
+    eprintln!("slow: {slow:?}\nquick: {quick:?}");
+    assert!(slow[0].regression, "{slow:?}");
+    assert!(!quick[0].regression, "{quick:?}");
+}
+
+#[tokio::test]
+async fn typescript_slowdowns_are_measured() {
+    if std::env::var("ATTESTMR_LANG_E2E").as_deref() != Ok("1") {
+        eprintln!("skipping: set ATTESTMR_LANG_E2E=1");
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let r = dir.path();
+    let commit = |body: &str, branch: Option<&str>| {
+        if let Some(b) = branch {
+            git(r, &["checkout", "-q", "-B", b, "main"]);
+        }
+        std::fs::write(
+            r.join("score.ts"),
+            format!("export function score(xs: number[]): number {{\n{body}}}\n"),
+        )
+        .unwrap();
+        git(r, &["add", "-A"]);
+        git(
+            r,
+            &[
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@example.com",
+                "commit",
+                "-qm",
+                "c",
+            ],
+        );
+    };
+    git(r, &["init", "-q", "-b", "main"]);
+    commit("  return xs.reduce((a, b) => a + b, 0);\n", None);
+    commit(
+        "  let t = 0;\n  for (const x of xs) t += x;\n  return t;\n",
+        Some("same"),
+    );
+    commit("  let t = 0;\n  for (let k = 0; k < 500; k++) { t = 0; for (const x of xs) t += x; }\n  return t;\n", Some("slow"));
+    let config = SandboxConfig {
+        runtime: ContainerRuntime::Auto,
+        timeout_secs: 600,
+        ..SandboxConfig::default()
+    };
+    let sandbox = ContainerSandbox::from_config(&config, Redactor::new())
+        .await
+        .unwrap();
+    let slow = attestmr_quality::perf::measure(r, "main", "slow", &sandbox, &config, &[])
+        .await
+        .unwrap();
+    let same = attestmr_quality::perf::measure(r, "main", "same", &sandbox, &config, &[])
+        .await
+        .unwrap();
+    eprintln!("slow: {slow:?}\nsame: {same:?}");
+    assert!(slow[0].regression, "{slow:?}");
+    assert!(!same[0].regression, "{same:?}");
+}

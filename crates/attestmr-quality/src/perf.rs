@@ -115,22 +115,49 @@ while time.perf_counter() - start < 0.2:
 print((time.perf_counter() - start) * 1000 / n)
 "#;
 
-fn script(file_import: &str, function: &str) -> String {
+/// The same for JavaScript and TypeScript, under Node.
+const JS_TIMER: &str = r#"const fs = require("node:fs");
+(async () => {
+  const fn = (await import(process.argv[2]))[process.argv[3]];
+  const args = JSON.parse(fs.readFileSync(process.argv[4], "utf8"));
+  const once = () => { for (const a of args) { try { fn(...a); } catch {} } };
+  once();
+  let n = 0;
+  const start = performance.now();
+  while (performance.now() - start < 200) { once(); n++; }
+  console.log((performance.now() - start) / n);
+})();
+"#;
+
+fn script(lang: SourceLanguage, file: &str, function: &str) -> String {
     let q = |s: &str| format!("'{}'", s.replace('\'', "'\\''"));
     let mut s = String::from("set -e\n");
     for _ in 0..ROUNDS {
         for side in ["before", "after"] {
+            let cmd = if lang == SourceLanguage::Python {
+                format!(
+                    "python /work/.pg-timer.py {} {} /work/.pg-perf-in.json /dev/null /work/{side}",
+                    q(&python_import(file)),
+                    q(function)
+                )
+            } else {
+                // Node 22 runs TypeScript with erasable syntax when types are stripped.
+                format!(
+                    "node --experimental-strip-types --no-warnings /work/.pg-timer.cjs {} {} /work/.pg-perf-in.json",
+                    q(&format!("/work/{side}/{file}")),
+                    q(function)
+                )
+            };
             s.push_str(&format!(
-                "(cd /work/{side} && python /work/.pg-timer.py {} {} /work/.pg-perf-in.json /dev/null /work/{side}) >> /work/{side}.times\n",
-                q(file_import),
-                q(function)
+                "(cd /work/{side} && {cmd}) >> /work/{side}.times\n"
             ));
         }
     }
     s
 }
 
-/// Times the changed Python functions that exist in both revisions.
+/// Times the changed functions (Python, JavaScript, TypeScript, Go) that
+/// exist in both revisions.
 pub async fn measure(
     repo: &Path,
     base: &str,
@@ -146,6 +173,7 @@ pub async fn measure(
     crate::equivalence::export_rev(repo, base, &tmp.path().join("before")).await?;
     crate::equivalence::export_rev(repo, head, &tmp.path().join("after")).await?;
     std::fs::write(tmp.path().join(".pg-timer.py"), PY_TIMER)?;
+    std::fs::write(tmp.path().join(".pg-timer.cjs"), JS_TIMER)?;
     let hot = |f: &str| {
         paths.is_empty()
             || paths.iter().any(|g| {
@@ -154,9 +182,12 @@ pub async fn measure(
                     .unwrap_or(false)
             })
     };
-    let mut out = Vec::new();
+    let mut out = crate::go_harness::time(&changed, tmp.path(), sandbox, config, &hot).await?;
     for (file, lines) in &changed.files {
-        if !file.ends_with(".py") || crate::step::is_test_path(file) || !hot(file) {
+        let Some(lang) = attestmr_analysis::syntax::language_for_path(Path::new(file)) else {
+            continue;
+        };
+        if lang == SourceLanguage::Rust || crate::step::is_test_path(file) || !hot(file) {
             continue;
         }
         let (Ok(after), Ok(before)) = (
@@ -166,11 +197,11 @@ pub async fn measure(
             continue;
         };
         let before_names: BTreeSet<String> =
-            attestmr_analysis::interface::definitions(SourceLanguage::Python, &before)
+            attestmr_analysis::interface::definitions(lang, &before)
                 .into_iter()
                 .map(|(n, _, _)| n)
                 .collect();
-        for (function, params) in changed_functions(SourceLanguage::Python, file, &after, lines) {
+        for (function, params) in changed_functions(lang, file, &after, lines) {
             let Some(params): Option<Vec<Gen>> = params else {
                 continue;
             };
@@ -187,14 +218,14 @@ pub async fn measure(
             let spec = SandboxSpec {
                 image: config
                     .images
-                    .get(&attestmr_core::config::Language::Python)
+                    .get(&if lang == SourceLanguage::Python {
+                        attestmr_core::config::Language::Python
+                    } else {
+                        attestmr_core::config::Language::Typescript
+                    })
                     .cloned()
                     .unwrap_or_default(),
-                command: vec![
-                    "sh".into(),
-                    "-c".into(),
-                    script(&python_import(file), &function),
-                ],
+                command: vec!["sh".into(), "-c".into(), script(lang, file, &function)],
                 workdir: tmp.path().to_path_buf(),
                 env: Default::default(),
                 network: Network::Off,
