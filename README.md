@@ -16,6 +16,17 @@ request on GitHub or GitLab. **It never merges; people do.**
 
 <!-- Demo GIF: record a 60-second run (upload a document, approve the spec, watch the MR appear) and save it as docs/assets/demo.gif. -->
 
+## See it without an API key
+
+[`examples/demo-invoices`](examples/demo-invoices) has two branches that both
+pass their tests. One of them got there by skipping a test and loosening an
+assertion:
+
+![attestmr check on an honest and a cheating branch](docs/assets/demo-check.gif)
+
+`attestmr check` runs the model-free checks on any branch. The full
+pipeline adds hidden acceptance tests and reviews with executable proofs.
+
 ## Quickstart
 
 1. **Install** the `attestmr` binary from the
