@@ -541,6 +541,18 @@ pub struct MemoryConfig {
     pub embeddings: Option<EmbeddingsConfig>,
 }
 
+/// Calls to the running service that show a breaking API change.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ApiPolicy {
+    /// Headers every old-client call sends, for endpoints behind
+    /// authentication. Values name environment variables holding test
+    /// credentials (`env:NAME`), so no secret lives in this file; the values
+    /// reach only the sandbox and are redacted from all output.
+    #[serde(default)]
+    pub headers: BTreeMap<String, String>,
+}
+
 /// Timing changed functions on the old and new code.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -994,6 +1006,8 @@ pub struct PolicyConfig {
     pub migrations: MigrationPolicy,
     #[serde(default)]
     pub performance: PerformancePolicy,
+    #[serde(default)]
+    pub api: ApiPolicy,
     /// The team's own rules, enforced on every run and exported as evidence.
     #[serde(default)]
     pub rules: Vec<PolicyRule>,
@@ -1228,6 +1242,7 @@ impl Default for PolicyConfig {
             shadow: false,
             migrations: MigrationPolicy::default(),
             performance: PerformancePolicy::default(),
+            api: ApiPolicy::default(),
             rules: Vec::new(),
             routing: default_routing(),
             spec_approvers: Vec::new(),

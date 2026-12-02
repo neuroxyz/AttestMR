@@ -220,9 +220,17 @@ fn hex(v: &Value) -> String {
 }
 
 /// The old client's call as a test that passes when the call works.
-pub fn test_code(i: usize, c: &OldCall, language: TestLanguage) -> HiddenTest {
+pub fn test_code(
+    i: usize,
+    c: &OldCall,
+    language: TestLanguage,
+    headers: &std::collections::BTreeMap<String, String>,
+) -> HiddenTest {
     let key = format!("test_api_break_{i}");
     let body = c.body.as_ref().map(hex);
+    // Header values are test credentials: hex keeps them out of the
+    // runner's failure messages, which quote source lines.
+    let headers = hex(&serde_json::to_value(headers).unwrap_or_default());
     let code = match language {
         TestLanguage::Python => {
             let mut s = String::from("import json\n\n\n");
@@ -233,7 +241,10 @@ pub fn test_code(i: usize, c: &OldCall, language: TestLanguage) -> HiddenTest {
                     .unwrap_or_else(|| "None".into())
             ));
             s.push_str(&format!(
-                "    status, data = api.request({:?}, {:?}, json_body=body)\n",
+                "    headers = json.loads(bytes.fromhex(\"{headers}\").decode())\n"
+            ));
+            s.push_str(&format!(
+                "    status, data = api.request({:?}, {:?}, json_body=body, headers=headers)\n",
                 c.method, c.path
             ));
             s.push_str("    assert status < 400, f\"status {status}: {data}\"\n");
@@ -260,7 +271,10 @@ pub fn test_code(i: usize, c: &OldCall, language: TestLanguage) -> HiddenTest {
                     .unwrap_or_else(|| "undefined".into())
             ));
             s.push_str(&format!(
-                "  const r = await api({:?}, {:?}, body);\n",
+                "  const headers = JSON.parse(Buffer.from(\"{headers}\", \"hex\").toString());\n"
+            ));
+            s.push_str(&format!(
+                "  const r = await api({:?}, {:?}, body, headers);\n",
                 c.method, c.path
             ));
             s.push_str("  expect(r.status).toBeLessThan(400);\n");
@@ -296,6 +310,7 @@ pub async fn prove(
     base: &str,
     head: &str,
     project: &attestmr_core::config::ProjectConfig,
+    headers: &std::collections::BTreeMap<String, String>,
     sandbox: &dyn attestmr_sandbox::Sandbox,
     config: &attestmr_core::config::SandboxConfig,
 ) -> Result<Vec<ApiProof>, crate::QualityError> {
@@ -313,7 +328,7 @@ pub async fn prove(
         tests: calls
             .iter()
             .enumerate()
-            .map(|(i, c)| test_code(i, c, language))
+            .map(|(i, c)| test_code(i, c, language, headers))
             .collect(),
         unverified: vec![],
         dropped: vec![],
@@ -451,14 +466,20 @@ components:
             Some(json!({"item": "x"})),
             "only what the old document required"
         );
-        let py = test_code(0, get, TestLanguage::Python).code;
+        let auth =
+            std::collections::BTreeMap::from([("Authorization".to_owned(), "Bearer t".to_owned())]);
+        let py = test_code(0, get, TestLanguage::Python, &auth).code;
+        assert!(
+            !py.contains("Bearer"),
+            "credentials are not in the source as text"
+        );
         assert!(
             py.contains("api.request(\"GET\", \"/orders/1\"") && py.contains("\"total\" in data"),
             "{py}"
         );
-        let ts = test_code(1, post, TestLanguage::TypeScript).code;
+        let ts = test_code(1, post, TestLanguage::TypeScript, &auth).code;
         assert!(
-            ts.contains("await api(\"POST\", \"/orders\", body)"),
+            ts.contains("await api(\"POST\", \"/orders\", body, headers)"),
             "{ts}"
         );
     }

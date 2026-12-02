@@ -524,6 +524,8 @@ class H(http.server.BaseHTTPRequestHandler):
         b = json.dumps(body).encode()
         self.send_response(code); self.send_header("Content-Type", "application/json"); self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
     def do_GET(self):
+        if self.headers.get("Authorization") != "Bearer test-token-41":
+            return self.send(401, {"error": "unauthorized"})
         if self.path.startswith("/orders/"):
             return self.send(200, ORDER)
         self.send(404, {})
@@ -624,9 +626,35 @@ async fn breaking_api_changes_are_shown_with_an_old_clients_call() {
         .await
         .unwrap()
         .with_proxy(ProxySetup::from_image(proxy));
-    let proofs = prove(&calls, &spec, r, "main", "v2", &project, &sandbox, &config)
-        .await
-        .unwrap();
+    // Without the token the GET fails on the old code too and shows nothing.
+    let anonymous = prove(
+        &calls,
+        &spec,
+        r,
+        "main",
+        "v2",
+        &project,
+        &Default::default(),
+        &sandbox,
+        &config,
+    )
+    .await
+    .unwrap();
+    assert!(
+        anonymous
+            .iter()
+            .any(|p| !p.proven && p.note.contains("fails on the old code too")),
+        "{anonymous:?}"
+    );
+    let auth = std::collections::BTreeMap::from([(
+        "Authorization".to_owned(),
+        "Bearer test-token-41".to_owned(),
+    )]);
+    let proofs = prove(
+        &calls, &spec, r, "main", "v2", &project, &auth, &sandbox, &config,
+    )
+    .await
+    .unwrap();
     for p in &proofs {
         eprintln!("{p:?}");
     }
@@ -772,4 +800,307 @@ async fn typescript_slowdowns_are_measured() {
     eprintln!("slow: {slow:?}\nsame: {same:?}");
     assert!(slow[0].regression, "{slow:?}");
     assert!(!same[0].regression, "{same:?}");
+}
+
+#[tokio::test]
+async fn go_methods_on_structs_are_compared() {
+    use attestmr_quality::equivalence::{check, Verdict};
+    if std::env::var("ATTESTMR_LANG_E2E").as_deref() != Ok("1") {
+        eprintln!("skipping: set ATTESTMR_LANG_E2E=1");
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let r = dir.path();
+    const TYPES: &str = "package cart\n\ntype Cents int\n\ntype Item struct {\n\tName  string `json:\"name\"`\n\tPrice Cents  `json:\"price\"`\n\tQty   int    `json:\"qty\"`\n}\n\ntype Cart struct {\n\tItems []Item `json:\"items\"`\n\tSeen  int\n}\n";
+    let commit = |body: &str, branch: Option<&str>| {
+        if let Some(b) = branch {
+            git(r, &["checkout", "-q", "-B", b, "main"]);
+        }
+        std::fs::create_dir_all(r.join("cart")).unwrap();
+        std::fs::write(r.join("go.mod"), "module example.com/shop\n\ngo 1.22\n").unwrap();
+        std::fs::write(r.join("cart/types.go"), TYPES).unwrap();
+        std::fs::write(
+            r.join("cart/cart.go"),
+            format!("package cart\n\nfunc (c *Cart) Total(fee *int) Cents {{\n{body}}}\n"),
+        )
+        .unwrap();
+        git(r, &["add", "-A"]);
+        git(
+            r,
+            &[
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@example.com",
+                "commit",
+                "-qm",
+                "c",
+            ],
+        );
+    };
+    git(r, &["init", "-q", "-b", "main"]);
+    commit("\tc.Seen++\n\tvar t Cents\n\tfor _, it := range c.Items {\n\t\tt += it.Price * Cents(it.Qty)\n\t}\n\tif fee != nil {\n\t\tt += Cents(*fee)\n\t}\n\treturn t\n", None);
+    commit("\tc.Seen += 1\n\tt := Cents(0)\n\tfor i := range c.Items {\n\t\tt += Cents(c.Items[i].Qty) * c.Items[i].Price\n\t}\n\tif fee == nil {\n\t\treturn t\n\t}\n\treturn t + Cents(*fee)\n", Some("same"));
+    // Forgets to count the call: the result is the same, the receiver is not.
+    commit("\tvar t Cents\n\tfor _, it := range c.Items {\n\t\tt += it.Price * Cents(it.Qty)\n\t}\n\tif fee != nil {\n\t\tt += Cents(*fee)\n\t}\n\treturn t\n", Some("changed"));
+    let config = SandboxConfig {
+        runtime: ContainerRuntime::Auto,
+        timeout_secs: 600,
+        ..SandboxConfig::default()
+    };
+    let proxy = std::env::var("ATTESTMR_PROXY_IMAGE").unwrap_or_else(|_| "attestmr:dev".into());
+    let sandbox = ContainerSandbox::from_config(&config, Redactor::new())
+        .await
+        .unwrap()
+        .with_proxy(ProxySetup::from_image(proxy));
+    let project = ProjectConfig {
+        languages: vec![Language::Go],
+        ..ProjectConfig::default()
+    };
+    let same = check(r, "main", "same", &project, &sandbox, &config, 60)
+        .await
+        .unwrap();
+    eprintln!("same: {same:?}");
+    assert_eq!(same.len(), 1);
+    assert_eq!(same[0].function, "Cart.Total");
+    assert!(matches!(same[0].verdict, Verdict::Same { .. }), "{same:?}");
+    let changed = check(r, "main", "changed", &project, &sandbox, &config, 60)
+        .await
+        .unwrap();
+    eprintln!("changed: {changed:?}");
+    assert!(
+        matches!(changed[0].verdict, Verdict::Changed { .. }),
+        "{changed:?}"
+    );
+}
+
+#[tokio::test]
+async fn php_refactors_and_slowdowns_are_checked() {
+    use attestmr_quality::equivalence::{check, Verdict};
+    if std::env::var("ATTESTMR_LANG_E2E").as_deref() != Ok("1") {
+        eprintln!("skipping: set ATTESTMR_LANG_E2E=1");
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let r = dir.path();
+    let commit = |body: &str, branch: Option<&str>| {
+        if let Some(b) = branch {
+            git(r, &["checkout", "-q", "-B", b, "main"]);
+        }
+        std::fs::create_dir_all(r.join("src")).unwrap();
+        std::fs::write(
+            r.join("src/Cart.php"),
+            format!("<?php\ndeclare(strict_types=1);\n\nnamespace App;\n\nfinal class Cart\n{{\n    /** @param int[] $items */\n    public static function total(array $items, ?int $fee): int\n    {{\n{body}    }}\n}}\n"),
+        )
+        .unwrap();
+        git(r, &["add", "-A"]);
+        git(
+            r,
+            &[
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@example.com",
+                "commit",
+                "-qm",
+                "c",
+            ],
+        );
+    };
+    git(r, &["init", "-q", "-b", "main"]);
+    commit("        return array_sum($items) + ($fee ?? 0);\n", None);
+    commit("        $t = $fee ?? 0;\n        foreach ($items as $i) { $t += $i; }\n        return $t;\n", Some("same"));
+    commit("        if ($items === []) { return 0; }\n        return array_sum($items) + ($fee ?? 0);\n", Some("changed"));
+    commit("        $t = 0;\n        for ($k = 0; $k < 300; $k++) { $t = array_sum($items); }\n        return $t + ($fee ?? 0);\n", Some("slow"));
+    let config = SandboxConfig {
+        runtime: ContainerRuntime::Auto,
+        timeout_secs: 600,
+        ..SandboxConfig::default()
+    };
+    let sandbox = ContainerSandbox::from_config(&config, Redactor::new())
+        .await
+        .unwrap();
+    let project = ProjectConfig {
+        languages: vec![Language::Php],
+        ..ProjectConfig::default()
+    };
+    let same = check(r, "main", "same", &project, &sandbox, &config, 60)
+        .await
+        .unwrap();
+    eprintln!("same: {same:?}");
+    assert_eq!(same[0].function, "Cart::total");
+    assert!(matches!(same[0].verdict, Verdict::Same { .. }), "{same:?}");
+    let changed = check(r, "main", "changed", &project, &sandbox, &config, 60)
+        .await
+        .unwrap();
+    eprintln!("changed: {changed:?}");
+    assert!(
+        matches!(changed[0].verdict, Verdict::Changed { .. }),
+        "{changed:?}"
+    );
+    let slow = attestmr_quality::perf::measure(r, "main", "slow", &sandbox, &config, &[])
+        .await
+        .unwrap();
+    eprintln!("slow: {slow:?}");
+    assert!(slow[0].regression, "{slow:?}");
+}
+
+#[tokio::test]
+async fn java_refactors_and_slowdowns_are_checked() {
+    use attestmr_quality::equivalence::{check, Verdict};
+    if std::env::var("ATTESTMR_LANG_E2E").as_deref() != Ok("1") {
+        eprintln!("skipping: set ATTESTMR_LANG_E2E=1");
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let r = dir.path();
+    const POM: &str = r#"<project xmlns="http://maven.apache.org/POM/4.0.0"><modelVersion>4.0.0</modelVersion><groupId>com.acme</groupId><artifactId>cart</artifactId><version>1</version>
+<properties><maven.compiler.release>21</maven.compiler.release><project.build.sourceEncoding>UTF-8</project.build.sourceEncoding></properties></project>"#;
+    let commit = |body: &str, branch: Option<&str>| {
+        if let Some(b) = branch {
+            git(r, &["checkout", "-q", "-B", b, "main"]);
+        }
+        std::fs::create_dir_all(r.join("src/main/java/com/acme")).unwrap();
+        std::fs::write(r.join("pom.xml"), POM).unwrap();
+        std::fs::write(
+            r.join("src/main/java/com/acme/Pricing.java"),
+            format!("package com.acme;\n\nimport java.util.List;\n\npublic final class Pricing {{\n    static long total(List<Integer> items, int fee) {{\n{body}    }}\n}}\n"),
+        )
+        .unwrap();
+        git(r, &["add", "-A"]);
+        git(
+            r,
+            &[
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@example.com",
+                "commit",
+                "-qm",
+                "c",
+            ],
+        );
+    };
+    git(r, &["init", "-q", "-b", "main"]);
+    commit("        long t = fee;\n        for (int i : items) {\n            t += i;\n        }\n        return t;\n", None);
+    commit(
+        "        return fee + items.stream().mapToLong(Integer::longValue).sum();\n",
+        Some("same"),
+    );
+    commit("        if (items.isEmpty()) {\n            return 0;\n        }\n        return fee + items.stream().mapToLong(Integer::longValue).sum();\n", Some("changed"));
+    commit("        long t = 0;\n        for (int k = 0; k < 2000; k++) {\n            t = fee;\n            for (int i : items) {\n                t += i * (k % 2 == 0 ? 1 : 1);\n            }\n        }\n        return t;\n", Some("slow"));
+    let config = SandboxConfig {
+        runtime: ContainerRuntime::Auto,
+        timeout_secs: 900,
+        ..SandboxConfig::default()
+    };
+    let proxy = std::env::var("ATTESTMR_PROXY_IMAGE").unwrap_or_else(|_| "attestmr:dev".into());
+    let sandbox = ContainerSandbox::from_config(&config, Redactor::new())
+        .await
+        .unwrap()
+        .with_proxy(ProxySetup::from_image(proxy));
+    let project = ProjectConfig {
+        languages: vec![Language::Java],
+        ..ProjectConfig::default()
+    };
+    let same = check(r, "main", "same", &project, &sandbox, &config, 60)
+        .await
+        .unwrap();
+    eprintln!("same: {same:?}");
+    assert_eq!(same[0].function, "Pricing.total");
+    assert!(matches!(same[0].verdict, Verdict::Same { .. }), "{same:?}");
+    let changed = check(r, "main", "changed", &project, &sandbox, &config, 60)
+        .await
+        .unwrap();
+    eprintln!("changed: {changed:?}");
+    assert!(
+        matches!(changed[0].verdict, Verdict::Changed { .. }),
+        "{changed:?}"
+    );
+    let slow = attestmr_quality::perf::measure(r, "main", "slow", &sandbox, &config, &[])
+        .await
+        .unwrap();
+    eprintln!("slow: {slow:?}");
+    assert!(slow[0].regression, "{slow:?}");
+}
+
+#[tokio::test]
+async fn rust_refactors_and_slowdowns_are_checked() {
+    use attestmr_quality::equivalence::{check, Verdict};
+    if std::env::var("ATTESTMR_LANG_E2E").as_deref() != Ok("1") {
+        eprintln!("skipping: set ATTESTMR_LANG_E2E=1");
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let r = dir.path();
+    let commit = |body: &str, branch: Option<&str>| {
+        if let Some(b) = branch {
+            git(r, &["checkout", "-q", "-B", b, "main"]);
+        }
+        std::fs::create_dir_all(r.join("src")).unwrap();
+        std::fs::write(
+            r.join("Cargo.toml"),
+            "[package]\nname = \"shop-core\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+        )
+        .unwrap();
+        std::fs::write(r.join("src/lib.rs"), "pub mod cart;\n").unwrap();
+        std::fs::write(
+            r.join("src/cart.rs"),
+            format!("pub fn total(items: &[i64], fee: Option<i64>) -> i64 {{\n{body}}}\n"),
+        )
+        .unwrap();
+        git(r, &["add", "-A"]);
+        git(
+            r,
+            &[
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@example.com",
+                "commit",
+                "-qm",
+                "c",
+            ],
+        );
+    };
+    git(r, &["init", "-q", "-b", "main"]);
+    commit("    items.iter().sum::<i64>() + fee.unwrap_or(0)\n", None);
+    commit(
+        "    let mut t = fee.unwrap_or(0);\n    for i in items {\n        t += i;\n    }\n    t\n",
+        Some("same"),
+    );
+    commit("    if items.is_empty() {\n        return 0;\n    }\n    items.iter().sum::<i64>() + fee.unwrap_or(0)\n", Some("changed"));
+    commit("    let mut t = 0;\n    for k in 0..3000 {\n        t = std::hint::black_box(items.iter().sum::<i64>() + k - k);\n    }\n    t + fee.unwrap_or(0)\n", Some("slow"));
+    let config = SandboxConfig {
+        runtime: ContainerRuntime::Auto,
+        timeout_secs: 900,
+        ..SandboxConfig::default()
+    };
+    let proxy = std::env::var("ATTESTMR_PROXY_IMAGE").unwrap_or_else(|_| "attestmr:dev".into());
+    let sandbox = ContainerSandbox::from_config(&config, Redactor::new())
+        .await
+        .unwrap()
+        .with_proxy(ProxySetup::from_image(proxy));
+    let project = ProjectConfig {
+        languages: vec![Language::Rust],
+        ..ProjectConfig::default()
+    };
+    let same = check(r, "main", "same", &project, &sandbox, &config, 60)
+        .await
+        .unwrap();
+    eprintln!("same: {same:?}");
+    assert!(matches!(same[0].verdict, Verdict::Same { .. }), "{same:?}");
+    let changed = check(r, "main", "changed", &project, &sandbox, &config, 60)
+        .await
+        .unwrap();
+    eprintln!("changed: {changed:?}");
+    assert!(
+        matches!(changed[0].verdict, Verdict::Changed { .. }),
+        "{changed:?}"
+    );
+    let slow = attestmr_quality::perf::measure(r, "main", "slow", &sandbox, &config, &[])
+        .await
+        .unwrap();
+    eprintln!("slow: {slow:?}");
+    assert!(slow[0].regression, "{slow:?}");
 }

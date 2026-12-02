@@ -115,6 +115,18 @@ status, or a response missing the field or with another type). It says "Not
 shown" when the call already failed on the old code, for example because it
 needs authentication, or when it still works on the new code.
 
+For endpoints behind authentication, give the calls test credentials:
+
+```toml
+[policy.api.headers]
+Authorization = "env:ATTESTMR_TEST_API_TOKEN"   # read from the environment
+```
+
+Values that start with `env:` are read from that environment variable, so
+the configuration file holds no secret. The values are registered with the
+redactor before any call, reach only the sandbox, and are written into the
+generated calls hex-encoded, so test failure messages cannot quote them.
+
 ## Hidden tests for command-line programs
 
 For languages without Python or TypeScript conventions, hidden tests of

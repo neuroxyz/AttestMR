@@ -152,6 +152,23 @@ impl StepHandler for TestStep {
             let files = attestmr_analysis::diff::file_versions(&repo, &ctx.run.base_ref, &branch)
                 .unwrap_or_default();
             let calls = crate::api_proof::old_calls(&api_breaks, &files);
+            // Test credentials come from the environment and are registered
+            // with the redactor before anything can print them.
+            let headers: std::collections::BTreeMap<String, String> = s
+                .config
+                .policy
+                .api
+                .headers
+                .iter()
+                .filter_map(|(k, v)| {
+                    let value = match v.strip_prefix("env:") {
+                        Some(var) => std::env::var(var).ok()?,
+                        None => v.clone(),
+                    };
+                    s.redactor.register(value.clone());
+                    Some((k.clone(), value))
+                })
+                .collect();
             crate::api_proof::prove(
                 &calls,
                 &spec,
@@ -159,11 +176,18 @@ impl StepHandler for TestStep {
                 &ctx.run.base_ref,
                 &branch,
                 &s.config.project,
+                &headers,
                 s.sandbox.as_ref(),
                 &s.config.sandbox,
             )
             .await
             .map_err(failed)?
+            .into_iter()
+            .map(|mut p| {
+                p.note = s.redactor.redact_str(&p.note);
+                p
+            })
+            .collect()
         };
         let perf_policy = &s.config.policy.performance;
         let performance = if perf_policy.enabled {

@@ -96,11 +96,11 @@ def run_cli():
 const TS_HARNESS: &str = r#"// AttestMR test harness. Tests use these helpers instead of the network or child_process directly.
 import { spawnSync } from "node:child_process";
 
-export async function api(method: string, path: string, body?: unknown): Promise<{ status: number; body: unknown }> {
+export async function api(method: string, path: string, body?: unknown, headers?: Record<string, string>): Promise<{ status: number; body: unknown }> {
   const base = process.env.ATTESTMR_BASE_URL ?? "http://127.0.0.1:8000";
   const r = await fetch(base + path, {
     method,
-    headers: { "content-type": "application/json" },
+    headers: { "content-type": "application/json", ...(headers ?? {}) },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const text = await r.text();

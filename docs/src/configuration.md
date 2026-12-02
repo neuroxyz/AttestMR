@@ -66,6 +66,14 @@ Incident memory: past incidents and bug fixes shown to reviewers.
 | `shadow` | boolean | `false` | Run everything but block nothing: no inline comments, a passing commit status that says what would have blocked, and the merge request left as a draft. For trying AttestMR out before trusting it. |
 | `spec_approvers` | list of string | `[]` | Users or groups allowed to approve specs. |
 
+## `[policy.api]`
+
+Calls to the running service that show a breaking API change.
+
+| Key | Type | Default | Description |
+|---|---|---|---|
+| `headers` | table of string |  | Headers every old-client call sends, for endpoints behind authentication. Values name environment variables holding test credentials (`env:NAME`), so no secret lives in this file; the values reach only the sandbox and are redacted from all output. |
+
 ## `[policy.budgets]`
 
 | Key | Type | Default | Description |

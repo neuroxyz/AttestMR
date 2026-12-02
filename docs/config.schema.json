@@ -148,6 +148,21 @@
       },
       "type": "object"
     },
+    "ApiPolicy": {
+      "additionalProperties": false,
+      "description": "Calls to the running service that show a breaking API change.",
+      "properties": {
+        "headers": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {},
+          "description": "Headers every old-client call sends, for endpoints behind\nauthentication. Values name environment variables holding test\ncredentials (`env:NAME`), so no secret lives in this file; the values\nreach only the sandbox and are redacted from all output.",
+          "type": "object"
+        }
+      },
+      "type": "object"
+    },
     "BudgetConfig": {
       "additionalProperties": false,
       "properties": {
@@ -814,6 +829,12 @@
     "PolicyConfig": {
       "additionalProperties": false,
       "properties": {
+        "api": {
+          "$ref": "#/$defs/ApiPolicy",
+          "default": {
+            "headers": {}
+          }
+        },
         "budgets": {
           "$ref": "#/$defs/BudgetConfig",
           "default": {
@@ -1793,6 +1814,9 @@
     "policy": {
       "$ref": "#/$defs/PolicyConfig",
       "default": {
+        "api": {
+          "headers": {}
+        },
         "budgets": {
           "max_usd_per_run": null,
           "max_usd_per_step": {}
