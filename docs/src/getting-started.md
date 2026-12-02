@@ -50,6 +50,13 @@ attestmr run resume <run>                      # hidden tests, coding, checks, r
 attestmr report <run>                          # the merge request report
 ```
 
+`attestmr estimate <run>` shows what the remaining steps should cost in
+model calls: from what past runs here spent per requirement once there are
+three of them, from assumed token counts and your `[pricing]` table before
+that. With `policy.budgets.max_usd_per_run` set, `run resume` asks before it
+starts a run whose upper estimate passes the budget (`--yes` skips the
+question; without a terminal it refuses).
+
 When the documents change later, start a follow-up run instead of a new one:
 
 ```sh

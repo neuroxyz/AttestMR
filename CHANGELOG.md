@@ -17,6 +17,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A judge gate on hidden tests: before sealing, the judge model checks that
   each test checks its criterion; unfaithful tests are rewritten once, then
   dropped (`policy.hidden_tests.judge_tests`).
+- `attestmr estimate <run>`: expected and upper model cost of the remaining
+  steps, from past runs or assumed token counts. `run resume` asks before
+  starting when the upper estimate passes the run budget.
 - `attestmr-bench run --only/--limit` to pick merge requests.
 
 ### Fixed

@@ -48,7 +48,8 @@ fn may_run(ctx: &Context, author: &str) -> bool {
 
 async fn resume(ctx: Arc<Context>, run: RunId) -> Result<()> {
     let mut out = Vec::new();
-    match commands::resume(&ctx, &run.to_string(), &mut out).await {
+    // Nobody can answer a prompt here; the ledger still stops the run at the budget.
+    match commands::resume(&ctx, &run.to_string(), true, &mut out).await {
         Ok(()) => Ok(()),
         // A finished run has nothing to resume; that is not an error for a trigger.
         Err(e)

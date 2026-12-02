@@ -97,6 +97,12 @@ enum Command {
         #[command(subcommand)]
         command: AcceptanceCommand,
     },
+    /// Estimate the model cost of a run's remaining steps.
+    Estimate {
+        run: String,
+        #[arg(long)]
+        json: bool,
+    },
     /// Re-run proven findings' proofs on the current branch head; fails while
     /// any defect is still there.
     Verify {
@@ -288,7 +294,12 @@ enum RunCommand {
         json: bool,
     },
     /// Continue a run after a crash, a failure or a budget increase.
-    Resume { id: String },
+    Resume {
+        id: String,
+        /// Start even if the cost estimate may pass policy.budgets.max_usd_per_run.
+        #[arg(long)]
+        yes: bool,
+    },
     /// List recent runs.
     List {
         #[arg(long, default_value_t = 20)]
@@ -364,7 +375,7 @@ async fn main() -> Result<()> {
                 RunCommand::Status { id, json } => {
                     commands::status(&ctx, &id, json, &mut out).await
                 }
-                RunCommand::Resume { id } => commands::resume(&ctx, &id, &mut out).await,
+                RunCommand::Resume { id, yes } => commands::resume(&ctx, &id, yes, &mut out).await,
                 RunCommand::List { limit, json } => {
                     commands::list(&ctx, limit, json, &mut out).await
                 }
@@ -476,6 +487,12 @@ async fn main() -> Result<()> {
                 context::Context::load(&cli.config, cli.data_dir.as_deref(), cli.allow_same_model)
                     .await?;
             commands::acceptance_publish(&ctx, &run, &mut out).await
+        }
+        Command::Estimate { run, json } => {
+            let ctx =
+                context::Context::load(&cli.config, cli.data_dir.as_deref(), cli.allow_same_model)
+                    .await?;
+            commands::estimate_cmd(&ctx, &run, json, &mut out).await
         }
         Command::Verify { run } => {
             let ctx =

@@ -119,3 +119,62 @@ fn invalid_config_is_reported() {
     assert!(!out.status.success());
     assert!(stderr(&out).contains("network"), "{}", stderr(&out));
 }
+
+#[tokio::test]
+async fn estimate_prices_remaining_steps_and_resume_asks_before_passing_the_budget() {
+    let dir = tempfile::tempdir().unwrap();
+    let id = seeded_run(dir.path()).await;
+    std::fs::write(
+        dir.path().join("attestmr.toml"),
+        r#"
+        [providers.r]
+        kind = "anthropic"
+        model = "rev-model"
+        roles = ["reviewer_a", "reviewer_b", "judge", "test_author"]
+        [pricing.rev-model]
+        input_per_mtok = 10.0
+        output_per_mtok = 50.0
+        [policy.budgets]
+        max_usd_per_run = 0.01
+        "#,
+    )
+    .unwrap();
+    let reqs: Vec<serde_json::Value> = (1..=4)
+        .map(|i| serde_json::json!({"id": format!("REQ-00{i}"), "title_en": "t", "title_bn": null, "statement": "s",
+            "acceptance_criteria": [{"given": "g", "when": "w", "then": "t"}], "priority": "must", "source_refs": [], "source_language": "en", "open_questions": []}))
+        .collect();
+    let spec: attestmr_spec::Spec = serde_json::from_value(serde_json::json!({"schema_version": attestmr_spec::spec::SCHEMA_VERSION, "run_id": id.to_string(), "bilingual": false, "sources": [],
+        "requirements": reqs, "contract": attestmr_spec::InterfaceContract::default(), "non_goals": [], "contradictions": [], "flags": [], "quarantined": [], "notes": []}))
+    .unwrap();
+    attestmr_spec::SpecDir::new(&dir.path().join("data"), &id.to_string())
+        .write(&spec)
+        .unwrap();
+
+    let out = attestmr(dir.path(), &["estimate", &id.to_string(), "--json"]);
+    assert!(out.status.success(), "{}", stderr(&out));
+    let e: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(e["requirements"], 4);
+    let review = e["steps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["step"] == "review")
+        .unwrap();
+    assert_eq!(review["basis"], "assumed");
+    // 4 x (2 x (12k in, 2k out) + (3k in, 500 out)) at $10 / $50 per Mtok.
+    assert_eq!(
+        review["expected"],
+        serde_json::json!(4.0 * (2.0 * (0.12 + 0.1) + (0.03 + 0.025)))
+    );
+
+    let resume = attestmr(dir.path(), &["run", "resume", &id.to_string()]);
+    assert!(!resume.status.success());
+    assert!(stderr(&resume).contains("--yes"), "{}", stderr(&resume));
+    let status = stdout(&attestmr(dir.path(), &["run", "status", &id.to_string()]));
+    assert!(
+        status
+            .lines()
+            .any(|l| l.starts_with("ingest") && l.contains("pending")),
+        "nothing ran: {status}"
+    );
+}

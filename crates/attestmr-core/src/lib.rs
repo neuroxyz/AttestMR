@@ -3,6 +3,7 @@
 pub mod config;
 pub mod config_doc;
 pub mod error;
+pub mod estimate;
 pub mod ledger;
 pub mod money;
 pub mod paths;

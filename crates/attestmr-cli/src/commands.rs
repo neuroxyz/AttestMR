@@ -80,7 +80,8 @@ fn print_run(run: &Run, out: &mut impl Write) -> Result<()> {
     Ok(())
 }
 
-pub async fn resume(ctx: &Context, id: &str, out: &mut impl Write) -> Result<()> {
+pub async fn resume(ctx: &Context, id: &str, yes: bool, out: &mut impl Write) -> Result<()> {
+    check_budget(ctx, parse_id(id)?, yes, out).await?;
     let services = ctx.services().await?;
     let pipeline = ctx.pipeline(&services);
     match pipeline.resume(parse_id(id)?).await {
@@ -1005,5 +1006,143 @@ pub async fn spec_update(
         "review {} and approve with `attestmr spec approve {child}`",
         dir.diff_path().display()
     )?;
+    Ok(())
+}
+
+/// Tokens (input, output) per requirement each role spends in a step, used
+/// until there are enough past runs to go by. Rough by design: the estimate
+/// shows them doubled as its upper bound.
+fn assumed_tokens(step: attestmr_core::StepKind) -> &'static [(attestmr_core::Role, u64, u64)] {
+    use attestmr_core::{Role::*, StepKind::*};
+    match step {
+        HiddenTests => &[(TestAuthor, 6_000, 3_000), (Judge, 4_000, 600)],
+        Security => &[(Triage, 1_500, 300)],
+        Review => &[
+            (ReviewerA, 12_000, 2_000),
+            (ReviewerB, 12_000, 2_000),
+            (Judge, 3_000, 500),
+        ],
+        OpenMr => &[(Summary, 2_000, 400)],
+        _ => &[],
+    }
+}
+
+pub async fn cost_estimate(
+    ctx: &Context,
+    id: attestmr_core::RunId,
+) -> Result<attestmr_core::estimate::Estimate> {
+    use attestmr_core::estimate::{estimate, Sample};
+    let run = ctx.store.load_run(id).await?;
+    let requirements = attestmr_spec::SpecDir::new(&ctx.data_dir, &id.to_string())
+        .read()
+        .map(|s| s.requirements.len())
+        .unwrap_or(0);
+    let remaining: Vec<attestmr_core::StepKind> = run
+        .steps
+        .iter()
+        .filter(|s| !s.status.is_done())
+        .map(|s| s.kind)
+        .collect();
+    let mut history = Vec::new();
+    for (past, status, _) in ctx.store.list_runs(200).await? {
+        if past == id || status != attestmr_core::RunStatus::Completed {
+            continue;
+        }
+        let Ok(spec) = attestmr_spec::SpecDir::new(&ctx.data_dir, &past.to_string()).read() else {
+            continue;
+        };
+        history.push(Sample {
+            requirements: spec.requirements.len(),
+            by_step: ctx.store.cost(past).await?.by_step,
+        });
+    }
+    let config = &ctx.config;
+    Ok(estimate(&remaining, requirements, &history, |step, n| {
+        let mut total = attestmr_core::Usd::ZERO;
+        for &(role, input, output) in assumed_tokens(step) {
+            let Some((_, provider)) = config.provider_for(role) else {
+                continue;
+            };
+            let price = config.pricing.get(&provider.model)?;
+            let usage = attestmr_llm::Usage {
+                input_tokens: input * n as u64,
+                output_tokens: output * n as u64,
+                ..Default::default()
+            };
+            total += attestmr_llm::cost::cost_of(price, &usage);
+        }
+        Some(total)
+    }))
+}
+
+fn print_estimate(e: &attestmr_core::estimate::Estimate, out: &mut impl Write) -> Result<()> {
+    use attestmr_core::estimate::Basis;
+    writeln!(
+        out,
+        "estimated model cost for {} requirement(s): {} (up to {})",
+        e.requirements, e.expected, e.high
+    )?;
+    for s in &e.steps {
+        let basis = match s.basis {
+            Basis::History { runs } => format!("from {runs} past runs"),
+            Basis::Assumed => "assumed token counts".into(),
+            Basis::Unknown => "no price for its model".into(),
+        };
+        writeln!(
+            out,
+            "  {:<12} {} (up to {}), {basis}",
+            s.step.as_str(),
+            s.expected,
+            s.high
+        )?;
+    }
+    if e.incomplete {
+        writeln!(
+            out,
+            "  some models have no [pricing] entry; their cost is not included"
+        )?;
+    }
+    writeln!(out, "  coding agents bill on their own account; cap them with workers.agents.<name>.max_budget_usd")?;
+    Ok(())
+}
+
+pub async fn estimate_cmd(ctx: &Context, id: &str, json: bool, out: &mut impl Write) -> Result<()> {
+    let e = cost_estimate(ctx, parse_id(id)?).await?;
+    if json {
+        writeln!(out, "{}", serde_json::to_string_pretty(&e)?)?;
+        return Ok(());
+    }
+    print_estimate(&e, out)
+}
+
+/// Before spending: when the upper estimate would pass the run budget, ask
+/// on a terminal and refuse elsewhere, unless `yes`.
+pub async fn check_budget(
+    ctx: &Context,
+    id: attestmr_core::RunId,
+    yes: bool,
+    out: &mut impl Write,
+) -> Result<()> {
+    let Some(limit) = ctx.config.policy.budgets.max_usd_per_run else {
+        return Ok(());
+    };
+    let e = cost_estimate(ctx, id).await?;
+    let spent = ctx.store.cost(id).await?.total;
+    if spent + e.high <= limit || yes {
+        return Ok(());
+    }
+    print_estimate(&e, out)?;
+    writeln!(out, "spent so far {spent}; policy.budgets.max_usd_per_run is {limit}. The run stops at the limit if the high estimate is right.")?;
+    use std::io::IsTerminal;
+    if !std::io::stdin().is_terminal() {
+        bail!("the estimate may pass the budget; rerun with --yes to start anyway");
+    }
+    write!(out, "continue? [y/N] ")?;
+    out.flush()?;
+    let mut answer = String::new();
+    std::io::stdin().read_line(&mut answer)?;
+    if !matches!(answer.trim(), "y" | "Y" | "yes") {
+        bail!("not started");
+    }
     Ok(())
 }
