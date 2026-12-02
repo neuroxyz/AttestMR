@@ -50,6 +50,8 @@ pub struct Stats {
     pub ignored: u32,
     /// Canary bugs planted in copies of changes, per defect: (planted, caught).
     pub canaries: std::collections::BTreeMap<String, (u32, u32)>,
+    /// Merged changes later linked to a production incident: (linked, flagged).
+    pub incidents: (u32, u32),
 }
 
 impl Stats {
@@ -134,12 +136,26 @@ pub async fn collect(store: &Store, repo: &str, min_verdicts: u32) -> Result<Sta
     let verdicts = repo_verdicts(store, repo).await?;
     let mut runs = Vec::new();
     let mut canaries = std::collections::BTreeMap::new();
+    let mut incidents = (0u32, 0u32);
     for (id, _, _) in store.list_runs(u32::MAX).await? {
         let run = store.load_run(id).await?;
         if run.repo != repo {
             continue;
         }
         let events = store.events(id).await?;
+        let linked: Vec<_> = events
+            .iter()
+            .filter(|e| e.kind == crate::incidents::INCIDENT_EVENT)
+            .collect();
+        if !linked.is_empty() {
+            incidents.0 += 1;
+            if linked
+                .iter()
+                .any(|e| e.payload["flagged"] == serde_json::Value::Bool(true))
+            {
+                incidents.1 += 1;
+            }
+        }
         for e in events.iter().filter(|e| e.kind == "canary.result") {
             let defect = e.payload["defect"].as_str().unwrap_or("unknown").to_owned();
             let entry = canaries.entry(defect).or_insert((0u32, 0u32));
@@ -182,6 +198,7 @@ pub async fn collect(store: &Store, repo: &str, min_verdicts: u32) -> Result<Sta
         ignored: count(Verdict::Ignored),
         runs,
         canaries,
+        incidents,
     })
 }
 
@@ -262,6 +279,15 @@ const CELL_HEADER: [&str; 8] = [
 pub fn render_text(s: &Stats) -> String {
     let mut out = String::new();
     let _ = writeln!(out, "Repository {}\n", s.repo);
+    if s.incidents.0 > 0 {
+        let _ = writeln!(
+            out,
+            "Incidents: {} of the {} merge requests later linked to a production incident had been flagged by AttestMR; {} were missed.\n",
+            s.incidents.1,
+            s.incidents.0,
+            s.incidents.0 - s.incidents.1
+        );
+    }
     if let Some((rate, caught, planted)) = s.canary_catch_rate() {
         let per: Vec<String> = s
             .canaries

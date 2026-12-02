@@ -61,3 +61,29 @@ per kind of bug:
 ```
 Canary bugs: the reviewers caught 17 of 20 planted bugs (85%): missing_null_check 4/4, off_by_one 5/6, ...
 ```
+
+## After merge: incidents
+
+Verdicts on posted findings say how precise the reviews are; they cannot
+say what was missed. Incidents can:
+
+```sh
+# From Sentry: unresolved issues of the last two weeks.
+SENTRY_TOKEN=... attestmr incidents sentry --org acme --project billing
+
+# From anything else (an alert, a log search, a postmortem):
+attestmr incidents add --id INC-142 --title "Double charge" --at src/billing/charge.py:88
+```
+
+Each failing frame's line is blamed to the commit that last changed it, and
+that commit to the AttestMR run whose branch contained it. If that run had a
+review, cheating or security finding within three lines, the incident counts
+as flagged; otherwise as a miss. `attestmr stats` then reports, for example:
+
+```
+Incidents: 1 of the 3 merge requests later linked to a production incident had been flagged by AttestMR; 2 were missed.
+```
+
+Sentry paths are matched to repository files by suffix, and only
+application frames are used. Prometheus and log tools have no stack frames;
+call `incidents add` from an alert that knows the file and line.

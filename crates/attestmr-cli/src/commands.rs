@@ -1550,3 +1550,122 @@ pub async fn equivalence(
     }
     Ok(())
 }
+
+fn print_links(links: &[attestmr_learn::incidents::Linked], out: &mut impl Write) -> Result<()> {
+    if links.is_empty() {
+        writeln!(out, "no AttestMR run introduced the failing lines")?;
+    }
+    for l in links {
+        writeln!(
+            out,
+            "{} {}:{} came from run {} (commit {}): {}",
+            l.incident,
+            l.file,
+            l.line,
+            l.run,
+            &l.commit[..10.min(l.commit.len())],
+            if l.flagged {
+                "AttestMR flagged it"
+            } else {
+                "MISSED"
+            }
+        )?;
+    }
+    Ok(())
+}
+
+/// Records an incident at file:line and links it to the run that introduced it.
+pub async fn incident_add(
+    ctx: &Context,
+    repo: &Path,
+    id: &str,
+    title: &str,
+    url: Option<String>,
+    frames: Vec<(String, u32)>,
+    out: &mut impl Write,
+) -> Result<()> {
+    let incident = attestmr_learn::incidents::Incident {
+        source: "manual".into(),
+        id: id.into(),
+        title: title.into(),
+        url,
+        frames,
+    };
+    let links = attestmr_learn::incidents::link(&ctx.store, repo, &incident).await?;
+    print_links(&links, out)
+}
+
+/// Imports recent unresolved Sentry issues and links each to the run that
+/// introduced its failing lines.
+/// Where to read Sentry issues from.
+pub struct SentrySource {
+    pub base_url: String,
+    pub org: String,
+    pub project: String,
+    pub token_env: String,
+    pub period: String,
+}
+
+pub async fn incidents_sentry(
+    ctx: &Context,
+    repo: &Path,
+    src: &SentrySource,
+    out: &mut impl Write,
+) -> Result<()> {
+    let SentrySource {
+        base_url,
+        org,
+        project,
+        token_env,
+        period,
+    } = src;
+    let token = std::env::var(token_env).with_context(|| format!("{token_env} is not set"))?;
+    ctx.redactor.register(token.clone());
+    let client = attestmr_core::privacy::guard_client(reqwest::Client::builder())
+        .user_agent(concat!("attestmr/", env!("CARGO_PKG_VERSION")))
+        .timeout(std::time::Duration::from_secs(30))
+        .build()?;
+    let base = base_url.trim_end_matches('/');
+    let get = |url: String| {
+        let req = client.get(url).bearer_auth(&token);
+        async move {
+            let resp = req
+                .send()
+                .await
+                .map_err(|e| anyhow::anyhow!("sentry request failed: {}", e.without_url()))?;
+            if !resp.status().is_success() {
+                bail!("sentry answered HTTP {}", resp.status().as_u16());
+            }
+            Ok::<serde_json::Value, anyhow::Error>(resp.json().await?)
+        }
+    };
+    let issues = get(format!(
+        "{base}/api/0/projects/{org}/{project}/issues/?query=is:unresolved&statsPeriod={period}"
+    ))
+    .await?;
+    let files: Vec<String> = attestmr_analysis::diff::code_files_at(repo, "HEAD", 64 << 20)
+        .unwrap_or_default()
+        .into_iter()
+        .map(|(p, _)| p)
+        .collect();
+    let mut all = Vec::new();
+    for issue in issues.as_array().into_iter().flatten().take(100) {
+        let Some(id) = issue["id"].as_str() else {
+            continue;
+        };
+        let event = get(format!("{base}/api/0/issues/{id}/events/latest/")).await?;
+        let frames = attestmr_learn::incidents::sentry_frames(&event, &files);
+        if frames.is_empty() {
+            continue;
+        }
+        let incident = attestmr_learn::incidents::Incident {
+            source: "sentry".into(),
+            id: issue["shortId"].as_str().unwrap_or(id).to_owned(),
+            title: issue["title"].as_str().unwrap_or("").to_owned(),
+            url: issue["permalink"].as_str().map(String::from),
+            frames,
+        };
+        all.extend(attestmr_learn::incidents::link(&ctx.store, repo, &incident).await?);
+    }
+    print_links(&all, out)
+}

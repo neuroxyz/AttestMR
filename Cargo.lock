@@ -298,6 +298,7 @@ dependencies = [
  "attestmr-workers",
  "axum",
  "clap",
+ "reqwest",
  "serde_json",
  "tempfile",
  "time",

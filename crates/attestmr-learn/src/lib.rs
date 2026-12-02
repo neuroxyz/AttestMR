@@ -7,6 +7,7 @@
 
 pub mod capture;
 pub mod conventions;
+pub mod incidents;
 pub mod policy;
 pub mod precision;
 pub mod stats;

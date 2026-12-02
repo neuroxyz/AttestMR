@@ -120,6 +120,12 @@ enum Command {
         #[command(subcommand)]
         command: ProofCommand,
     },
+    /// Production incidents linked to the merge requests that introduced
+    /// them: flagged by AttestMR, or missed.
+    Incidents {
+        #[command(subcommand)]
+        command: IncidentsCommand,
+    },
     /// Call the functions changed between two revisions with generated
     /// inputs on both; fails when any result differs. For refactors.
     Equivalence {
@@ -282,6 +288,39 @@ enum SecurityCommand {
     RefreshPopular {
         #[arg(long, default_value_t = 5000)]
         limit: usize,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+enum IncidentsCommand {
+    /// Record an incident at file:line (from any alerting or log tool).
+    Add {
+        #[arg(long, default_value = ".")]
+        repo: PathBuf,
+        #[arg(long)]
+        id: String,
+        #[arg(long)]
+        title: String,
+        #[arg(long)]
+        url: Option<String>,
+        /// file:line of a failing frame; repeat for a stack, innermost first.
+        #[arg(long = "at", required = true)]
+        at: Vec<String>,
+    },
+    /// Import unresolved Sentry issues and link their stack frames.
+    Sentry {
+        #[arg(long, default_value = ".")]
+        repo: PathBuf,
+        #[arg(long, default_value = "https://sentry.io")]
+        base_url: String,
+        #[arg(long)]
+        org: String,
+        #[arg(long)]
+        project: String,
+        #[arg(long, default_value = "SENTRY_TOKEN")]
+        token_env: String,
+        #[arg(long, default_value = "14d")]
+        period: String,
     },
 }
 
@@ -563,6 +602,53 @@ async fn main() -> Result<()> {
                 context::Context::load(&cli.config, cli.data_dir.as_deref(), cli.allow_same_model)
                     .await?;
             commands::proof_run(&ctx, &run, &finding, &mut out).await
+        }
+        Command::Incidents { command } => {
+            let ctx =
+                context::Context::load(&cli.config, cli.data_dir.as_deref(), cli.allow_same_model)
+                    .await?;
+            match command {
+                IncidentsCommand::Add {
+                    repo,
+                    id,
+                    title,
+                    url,
+                    at,
+                } => {
+                    let mut frames = Vec::new();
+                    for a in &at {
+                        let (file, line) =
+                            anyhow::Context::context(a.rsplit_once(':'), "--at takes file:line")?;
+                        frames.push((
+                            file.to_owned(),
+                            anyhow::Context::context(line.parse::<u32>(), "--at takes file:line")?,
+                        ));
+                    }
+                    commands::incident_add(&ctx, &repo, &id, &title, url, frames, &mut out).await
+                }
+                IncidentsCommand::Sentry {
+                    repo,
+                    base_url,
+                    org,
+                    project,
+                    token_env,
+                    period,
+                } => {
+                    commands::incidents_sentry(
+                        &ctx,
+                        &repo,
+                        &commands::SentrySource {
+                            base_url,
+                            org,
+                            project,
+                            token_env,
+                            period,
+                        },
+                        &mut out,
+                    )
+                    .await
+                }
+            }
         }
         Command::Equivalence {
             base,
