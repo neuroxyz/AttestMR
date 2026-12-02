@@ -15,6 +15,7 @@ pub mod mutation;
 pub mod mutation_step;
 pub mod perf;
 pub mod php_harness;
+pub mod related_tests;
 pub mod risk_step;
 pub mod ruby_harness;
 pub mod rust_harness;

@@ -827,6 +827,11 @@
           "minimum": 0,
           "type": "integer"
         },
+        "scope": {
+          "$ref": "#/$defs/MutationScope",
+          "default": "related",
+          "description": "Which tests run against each mutant: the ones related to the changed\ncode (test classes or files that name it, the changed Go packages,\nJest's and Vitest's related tests), or the whole suite. A large\nsuite run once per mutant takes hours; related tests are the ones\nthat should catch it."
+        },
         "timeout_secs": {
           "default": 1800,
           "description": "Time box for each mutation run (visible and hidden tests run separately).",
@@ -836,6 +841,13 @@
         }
       },
       "type": "object"
+    },
+    "MutationScope": {
+      "enum": [
+        "related",
+        "all"
+      ],
+      "type": "string"
     },
     "OpenAiOptions": {
       "additionalProperties": false,
@@ -993,6 +1005,7 @@
           "default": {
             "enabled": false,
             "max_changed_lines": 300,
+            "scope": "related",
             "timeout_secs": 1800
           }
         },
@@ -2031,6 +2044,7 @@
         "mutation": {
           "enabled": false,
           "max_changed_lines": 300,
+          "scope": "related",
           "timeout_secs": 1800
         },
         "performance": {

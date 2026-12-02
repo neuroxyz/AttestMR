@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Mutation testing on large suites runs only the related tests per mutant
+  (Maven, Gradle, go test, pytest, Jest, Vitest), with
+  `policy.mutation.scope = "all"` to run everything.
 - Monorepos: `[[project.components]]`, detected by `attestmr init` from
   folders with their own build. Each touched component is built and tested
   with its own toolchain; review proofs run in the component holding them;

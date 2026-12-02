@@ -145,6 +145,7 @@ Database migrations: static rules always; with `database` set, new SQL migration
 |---|---|---|---|
 | `enabled` | boolean | `false` | Run mutation testing on every run. Risk routing can also require it. |
 | `max_changed_lines` | integer | `300` | Above this many changed lines, a deterministic sample is mutated and the report says so. |
+| `scope` | one of `"related"`, `"all"` | `"related"` | Which tests run against each mutant: the ones related to the changed code (test classes or files that name it, the changed Go packages, Jest's and Vitest's related tests), or the whole suite. A large suite run once per mutant takes hours; related tests are the ones that should catch it. |
 | `timeout_secs` | integer | `1800` | Time box for each mutation run (visible and hidden tests run separately). |
 
 ## `[policy.performance]`

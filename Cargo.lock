@@ -438,6 +438,7 @@ dependencies = [
  "attestmr-testkit",
  "attestmr-workers",
  "globset",
+ "ignore",
  "regex",
  "serde",
  "serde_json",

@@ -1332,6 +1332,21 @@ pub struct MutationPolicy {
     /// Above this many changed lines, a deterministic sample is mutated and the report says so.
     #[serde(default = "default_mutation_lines")]
     pub max_changed_lines: usize,
+    /// Which tests run against each mutant: the ones related to the changed
+    /// code (test classes or files that name it, the changed Go packages,
+    /// Jest's and Vitest's related tests), or the whole suite. A large
+    /// suite run once per mutant takes hours; related tests are the ones
+    /// that should catch it.
+    #[serde(default)]
+    pub scope: MutationScope,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum MutationScope {
+    #[default]
+    Related,
+    All,
 }
 
 fn default_mutation_timeout() -> u64 {
@@ -1347,6 +1362,7 @@ impl Default for MutationPolicy {
             enabled: false,
             timeout_secs: default_mutation_timeout(),
             max_changed_lines: default_mutation_lines(),
+            scope: MutationScope::default(),
         }
     }
 }

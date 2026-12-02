@@ -1610,3 +1610,145 @@ async fn java_in_a_monorepo_component_is_compared_from_its_folder() {
         "{changed:?}"
     );
 }
+
+#[tokio::test]
+async fn narrowed_test_commands_run_only_the_related_tests() {
+    use attestmr_quality::related_tests::narrow;
+    if std::env::var("ATTESTMR_LANG_E2E").as_deref() != Ok("1") {
+        eprintln!("skipping: set ATTESTMR_LANG_E2E=1");
+        return;
+    }
+    let is_test = |p: &str| p.contains("/test/") || p.ends_with("_test.go");
+    let config = SandboxConfig {
+        runtime: ContainerRuntime::Auto,
+        timeout_secs: 900,
+        ..SandboxConfig::default()
+    };
+    let proxy = std::env::var("ATTESTMR_PROXY_IMAGE").unwrap_or_else(|_| "attestmr:dev".into());
+    let sandbox = ContainerSandbox::from_config(&config, Redactor::new())
+        .await
+        .unwrap()
+        .with_proxy(ProxySetup::from_image(proxy));
+    let run = |dir: &Path, lang: Language, cmd: String, net: attestmr_sandbox::Network| {
+        attestmr_sandbox::SandboxSpec {
+            image: config.images[&lang].clone(),
+            command: vec!["sh".into(), "-c".into(), cmd],
+            workdir: dir.to_path_buf(),
+            env: attestmr_core::languages::sandbox_env(&[lang]),
+            network: net,
+            limits: attestmr_sandbox::Limits::from_config(&config),
+            output_limit: 256 * 1024,
+            mounts: vec![],
+        }
+    };
+
+    // Maven: two test classes, one names the changed class.
+    let m = tempfile::tempdir().unwrap();
+    let w = |root: &Path, p: &str, t: &str| {
+        let path = root.join(p);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, t).unwrap();
+    };
+    w(
+        m.path(),
+        "pom.xml",
+        r#"<project xmlns="http://maven.apache.org/POM/4.0.0"><modelVersion>4.0.0</modelVersion><groupId>a</groupId><artifactId>a</artifactId><version>1</version>
+<properties><maven.compiler.release>21</maven.compiler.release><project.build.sourceEncoding>UTF-8</project.build.sourceEncoding></properties>
+<dependencies><dependency><groupId>org.junit.jupiter</groupId><artifactId>junit-jupiter</artifactId><version>5.11.3</version><scope>test</scope></dependency></dependencies>
+<build><plugins><plugin><artifactId>maven-surefire-plugin</artifactId><version>3.5.2</version></plugin></plugins></build></project>"#,
+    );
+    w(
+        m.path(),
+        "src/main/java/a/Pricing.java",
+        "package a; public class Pricing { public int f() { return 1; } }",
+    );
+    w(
+        m.path(),
+        "src/main/java/a/Other.java",
+        "package a; public class Other { public int g() { return 2; } }",
+    );
+    w(m.path(), "src/test/java/a/PricingTest.java", "package a; import org.junit.jupiter.api.Test; class PricingTest { @Test void t() { new Pricing().f(); } }");
+    w(m.path(), "src/test/java/a/OtherTest.java", "package a; import org.junit.jupiter.api.Test; class OtherTest { @Test void t() { new Other().g(); } }");
+    let install = attestmr_analysis::project::detect(m.path())
+        .install_commands
+        .join(" && ");
+    let prep = attestmr_sandbox::Sandbox::run(
+        &sandbox,
+        &run(
+            m.path(),
+            Language::Java,
+            install,
+            attestmr_sandbox::Network::Registries(config.registries.clone()),
+        ),
+    )
+    .await
+    .unwrap();
+    assert!(prep.success(), "{}", prep.stderr);
+    let cmd = narrow(
+        "mvn -B -o test",
+        m.path(),
+        &["src/main/java/a/Pricing.java".into()],
+        &is_test,
+    )
+    .unwrap();
+    let out = attestmr_sandbox::Sandbox::run(
+        &sandbox,
+        &run(
+            m.path(),
+            Language::Java,
+            cmd.clone(),
+            attestmr_sandbox::Network::Off,
+        ),
+    )
+    .await
+    .unwrap();
+    eprintln!("maven: {cmd}");
+    assert!(out.success(), "{}", out.stdout);
+    assert!(
+        out.stdout.contains("Tests run: 1, Failures: 0")
+            && out.stdout.contains("a.PricingTest")
+            && !out.stdout.contains("a.OtherTest"),
+        "{}",
+        out.stdout
+    );
+
+    // Go: only the changed package's tests run.
+    let g = tempfile::tempdir().unwrap();
+    w(g.path(), "go.mod", "module example.com/shop\n\ngo 1.22\n");
+    w(
+        g.path(),
+        "orders/orders.go",
+        "package orders\n\nfunc One() int { return 1 }\n",
+    );
+    w(
+        g.path(),
+        "orders/orders_test.go",
+        "package orders\n\nimport \"testing\"\n\nfunc TestOne(t *testing.T) {}\n",
+    );
+    w(
+        g.path(),
+        "billing/billing.go",
+        "package billing\n\nfunc Two() int { return 2 }\n",
+    );
+    w(g.path(), "billing/billing_test.go", "package billing\n\nimport \"testing\"\n\nfunc TestTwo(t *testing.T) { t.Fatal(\"must not run\") }\n");
+    let cmd = narrow(
+        "go test ./...",
+        g.path(),
+        &["orders/orders.go".into()],
+        &is_test,
+    )
+    .unwrap();
+    let out = attestmr_sandbox::Sandbox::run(
+        &sandbox,
+        &run(
+            g.path(),
+            Language::Go,
+            cmd.clone(),
+            attestmr_sandbox::Network::Off,
+        ),
+    )
+    .await
+    .unwrap();
+    eprintln!("go: {cmd}");
+    assert!(out.success(), "{}{}", out.stdout, out.stderr);
+}

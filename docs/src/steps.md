@@ -28,6 +28,26 @@ Steps can be turned off where it makes sense, for example
 `[policy.hidden_tests] enabled = false` or `[policy.mutation] enabled =
 false`. The report says what did not run.
 
+## Mutation testing on large suites
+
+Each mutant needs a test run. On a large suite only the tests related to
+the change can run once per mutant, and they are the ones expected to
+catch it, so by default (`[policy.mutation] scope = "related"`) the test
+command is narrowed:
+
+| Runner | Narrowed to |
+|---|---|
+| Maven, Gradle | the test classes that name a changed class (`-Dtest=`, `--tests`) |
+| `go test` | the changed packages |
+| pytest | the test files that name a changed module |
+| Jest | `--findRelatedTests` with the changed files |
+| Vitest | `vitest related` with the changed files |
+
+When the runner is not recognised or no related test is found, the whole
+suite runs. The report says which (`tests: related` or `all`); a surviving
+mutant then means the related tests missed it. `scope = "all"` always runs
+the whole suite.
+
 ## Flaky tests
 
 When one of the repository's test commands fails, the `test` step runs it

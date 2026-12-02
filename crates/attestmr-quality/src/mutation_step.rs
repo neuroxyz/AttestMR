@@ -194,7 +194,30 @@ async fn builtin(
             );
         }
     }
-    let tests = project.test_commands.join(" && ");
+    // A large suite run once per mutant would not finish; the tests that
+    // name the changed code are the ones expected to catch a mutant.
+    let changed_files: Vec<String> = target.files.keys().cloned().collect();
+    let related = s.config.policy.mutation.scope == attestmr_core::config::MutationScope::Related;
+    let mut narrowed = false;
+    let tests = project
+        .test_commands
+        .iter()
+        .map(|c| {
+            match related
+                .then(|| {
+                    crate::related_tests::narrow_command(c, work, &changed_files, &is_test_path)
+                })
+                .flatten()
+            {
+                Some(n) => {
+                    narrowed = true;
+                    n
+                }
+                None => c.clone(),
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" && ");
     if !run(tests.clone(), crate::visible::test_network(services))
         .await
         .map_err(failed)?
@@ -248,7 +271,10 @@ async fn builtin(
         sampled,
         timed_out,
     };
-    Ok(summary(&report))
+    let mut out = summary(&report);
+    // Survivors mean "the related tests missed it" when the suite was narrowed.
+    out["tests"] = serde_json::json!(if narrowed { "related" } else { "all" });
+    Ok(out)
 }
 
 #[async_trait]
