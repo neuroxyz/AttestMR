@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Monorepos: `[[project.components]]`, detected by `attestmr init` from
+  folders with their own build. Each touched component is built and tested
+  with its own toolchain; review proofs run in the component holding them;
+  refactor and performance proofs run on the component's folder.
 - Review proofs in every language: a test in the project's own framework
   (JUnit, go test, cargo test, xUnit, PHPUnit, RSpec, dart test, XCTest),
   compiled and run with its own build and services. Only a failure the

@@ -109,17 +109,16 @@ impl StepHandler for HiddenTestsStep {
         s.redactor.register(secret.clone());
 
         let repo = PathBuf::from(&ctx.run.repo);
-        let languages = s.config.project.languages.clone();
+        let project = s.config.project.service_view();
+        let languages = project.languages.clone();
         let detected = tokio::task::spawn_blocking(move || conventions::detect(&repo, &languages))
             .await
             .map_err(failed)?;
         // Services in other languages get black-box tests in Python against
         // their HTTP endpoints, run with the service in its own container.
         let black_box = detected.is_none()
-            && ((super::workspace::has_http(&spec.contract)
-                && s.config.project.serve_command.is_some())
-                || (super::workspace::has_cli(&spec.contract)
-                    && s.config.project.cli_command.is_some()));
+            && ((super::workspace::has_http(&spec.contract) && project.serve_command.is_some())
+                || (super::workspace::has_cli(&spec.contract) && project.cli_command.is_some()));
         let Some(conv) = detected.or_else(|| {
             black_box.then(|| conventions::TestConventions {
                 language: super::model::TestLanguage::Python,

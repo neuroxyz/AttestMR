@@ -249,6 +249,116 @@
       },
       "type": "object"
     },
+    "ComponentConfig": {
+      "additionalProperties": false,
+      "description": "One part of a monorepo: a service, a library or a frontend.",
+      "properties": {
+        "build_commands": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "cli_command": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "coverage_command": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "coverage_format": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CoverageFormat"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "coverage_report": {
+          "default": null,
+          "description": "Relative to the component's folder.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "env": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {},
+          "type": "object"
+        },
+        "install_commands": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "languages": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Language"
+          },
+          "type": "array"
+        },
+        "lint_commands": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "name": {
+          "type": "string"
+        },
+        "path": {
+          "description": "Folder relative to the repository root; commands run from here.",
+          "type": "string"
+        },
+        "serve_command": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "serve_port": {
+          "default": null,
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "test_commands": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "name",
+        "path"
+      ],
+      "type": "object"
+    },
     "ContainerRuntime": {
       "oneOf": [
         {
@@ -1075,6 +1185,14 @@
             "string",
             "null"
           ]
+        },
+        "components": {
+          "default": [],
+          "description": "Parts of a monorepo, each with its own folder, toolchain and\ncommands. A run checks the components its change touches; the\ntop-level commands apply when there are none.",
+          "items": {
+            "$ref": "#/$defs/ComponentConfig"
+          },
+          "type": "array"
         },
         "compose_file": {
           "default": null,
@@ -1986,6 +2104,7 @@
       "default": {
         "build_commands": [],
         "cli_command": null,
+        "components": [],
         "compose_file": null,
         "coverage_command": null,
         "coverage_format": null,

@@ -210,6 +210,8 @@ pub struct NativeProofs {
     pub services: Vec<ServiceSpec>,
     pub install: Vec<String>,
     pub build: Vec<String>,
+    /// The component's folder in a monorepo; empty for the whole repository.
+    pub subdir: String,
     prepared: tokio::sync::Mutex<BTreeMap<bool, Result<PathBuf, String>>>,
     dirs: tempfile::TempDir,
 }
@@ -228,7 +230,7 @@ impl NativeProofs {
                     Language::Python | Language::Typescript | Language::Javascript
                 ) =>
             {
-                Self::new(project, config, l).map(Some)
+                Self::new(project, config, l, "").map(Some)
             }
             _ => Ok(None),
         }
@@ -238,6 +240,7 @@ impl NativeProofs {
         project: &ProjectConfig,
         config: &SandboxConfig,
         language: Language,
+        subdir: &str,
     ) -> std::io::Result<Self> {
         let gradle_like = matches!(language, Language::Java | Language::Kotlin);
         let image_lang = if gradle_like
@@ -260,6 +263,7 @@ impl NativeProofs {
             services: attestmr_sandbox::services::resolve(project, None).unwrap_or_default(),
             install: project.install_commands.clone(),
             build: project.build_commands.clone(),
+            subdir: subdir.trim_matches('/').trim_start_matches("./").to_owned(),
             prepared: tokio::sync::Mutex::new(BTreeMap::new()),
             dirs: tempfile::tempdir()?,
         })
@@ -333,7 +337,7 @@ impl NativeProofs {
                 }
             }
             if matches!(self.language, Language::Java | Language::Kotlin)
-                && dir.join("pom.xml").is_file()
+                && dir.join(&self.subdir).join("pom.xml").is_file()
             {
                 self.warm_surefire(&dir, sandbox, config).await?;
             }
@@ -342,6 +346,22 @@ impl NativeProofs {
         .await;
         prepared.insert(head, result.clone());
         result
+    }
+
+    /// `cmd` run from the component's folder.
+    fn in_dir(&self, cmd: String) -> String {
+        if self.subdir.is_empty() {
+            cmd
+        } else {
+            format!("cd {} && {cmd}", q(&self.subdir))
+        }
+    }
+
+    fn in_folder(&self, c: Commands) -> Commands {
+        Commands {
+            compile: self.in_dir(c.compile),
+            run: self.in_dir(c.run),
+        }
     }
 
     /// Surefire downloads the provider for the project's test framework only
@@ -353,7 +373,8 @@ impl NativeProofs {
         sandbox: &dyn Sandbox,
         config: &SandboxConfig,
     ) -> Result<(), String> {
-        let pom = std::fs::read_to_string(dir.join("pom.xml")).unwrap_or_default();
+        let component = dir.join(&self.subdir);
+        let pom = std::fs::read_to_string(component.join("pom.xml")).unwrap_or_default();
         let body = if pom.contains("junit-jupiter") || pom.contains("spring-boot-starter-test") {
             "@org.junit.jupiter.api.Test public void warm() {}"
         } else if pom.contains("<artifactId>junit</artifactId>") {
@@ -363,7 +384,7 @@ impl NativeProofs {
         } else {
             return Ok(());
         };
-        let file = dir.join("src/test/java/AttestmrWarmupTest.java");
+        let file = component.join("src/test/java/AttestmrWarmupTest.java");
         if let Some(parent) = file.parent() {
             let _ = std::fs::create_dir_all(parent);
         }
@@ -375,17 +396,18 @@ impl NativeProofs {
         let out = sandbox
             .run(&self.spec(
                 dir,
-                format!(
+                self.in_dir(format!(
                     "{} {mvn} -q -B -s /work/.pg-cache/m2-settings.xml test-compile && {mvn} -q -B -s /work/.pg-cache/m2-settings.xml surefire:test -Dtest=AttestmrWarmupTest -Dsurefire.failIfNoSpecifiedTests=false",
                     attestmr_analysis::project::MAVEN_PROXY_SETTINGS,
-                    mvn = maven(dir)
-                ),
+                    mvn = maven(&component)
+                )),
                 Network::Registries(config.registries.clone()),
                 config,
             ))
             .await;
         let _ = std::fs::remove_file(&file);
-        let _ = std::fs::remove_file(dir.join("target/test-classes/AttestmrWarmupTest.class"));
+        let _ =
+            std::fs::remove_file(component.join("target/test-classes/AttestmrWarmupTest.class"));
         match out {
             Ok(o) if o.success() => Ok(()),
             Ok(o) => Err(format!(
@@ -415,7 +437,22 @@ impl NativeProofs {
             Ok(d) => d,
             Err(e) => return RunOutcome::Other(e),
         };
-        let Some(cmds) = commands(self.language, &dir, path, code) else {
+        // Paths are repository-relative; the component's tools work from its folder.
+        let (root, rel) = if self.subdir.is_empty() {
+            (dir.clone(), path.to_owned())
+        } else {
+            match path.strip_prefix(&format!("{}/", self.subdir)) {
+                Some(r) => (dir.join(&self.subdir), r.to_owned()),
+                None => {
+                    return RunOutcome::Other(format!(
+                        "{path} is outside the component folder {}",
+                        self.subdir
+                    ))
+                }
+            }
+        };
+        let Some(cmds) = commands(self.language, &root, &rel, code).map(|c| self.in_folder(c))
+        else {
             return RunOutcome::Other(format!(
                 "no single-test runner for {:?} at {path}: write a ReproScript proof instead",
                 self.language
@@ -549,6 +586,75 @@ pub fn classify(_language: Language, out: &attestmr_sandbox::Output) -> RunOutco
 fn tail(s: &str) -> String {
     let lines: Vec<&str> = s.lines().filter(|l| !l.trim().is_empty()).collect();
     lines[lines.len().saturating_sub(12)..].join("\n")
+}
+
+/// One proof runner per component of a monorepo (or one for the whole
+/// repository), chosen by the proof file's path. Components in Python or
+/// TypeScript have none: their proofs run as pytest or vitest tests.
+pub struct NativeSet {
+    entries: Vec<NativeProofs>,
+}
+
+impl NativeSet {
+    pub fn for_project(
+        project: &ProjectConfig,
+        config: &SandboxConfig,
+    ) -> std::io::Result<Option<Self>> {
+        let native = |langs: &[Language]| {
+            langs.first().copied().filter(|l| {
+                !matches!(
+                    l,
+                    Language::Python | Language::Typescript | Language::Javascript
+                )
+            })
+        };
+        let mut entries = Vec::new();
+        for c in &project.components {
+            let view = project.component_view(c);
+            if let Some(l) = native(&view.languages) {
+                entries.push(NativeProofs::new(&view, config, l, &c.path)?);
+            }
+        }
+        if let Some(l) = native(&project.languages) {
+            entries.push(NativeProofs::new(project, config, l, "")?);
+        }
+        Ok((!entries.is_empty()).then_some(Self { entries }))
+    }
+
+    /// The runner whose folder holds `path` (the deepest wins).
+    pub fn pick(&self, path: &str) -> Option<&NativeProofs> {
+        self.entries
+            .iter()
+            .filter(|n| n.subdir.is_empty() || path.starts_with(&format!("{}/", n.subdir)))
+            .max_by_key(|n| n.subdir.len())
+    }
+
+    /// The runner for repro scripts: the whole repository's, else the first.
+    pub fn default_runner(&self) -> Option<&NativeProofs> {
+        self.entries
+            .iter()
+            .find(|n| n.subdir.is_empty())
+            .or_else(|| self.entries.first())
+    }
+
+    /// Proof guidance for every language present, with the component folders.
+    pub fn guidance(&self) -> Option<String> {
+        let mut lines: Vec<String> = Vec::new();
+        for n in &self.entries {
+            if let Some(g) = guidance(n.language) {
+                if n.subdir.is_empty() {
+                    lines.push(g.to_owned());
+                } else {
+                    lines.push(format!(
+                        "In {}/: {g} Paths are relative to the repository root.",
+                        n.subdir
+                    ));
+                }
+            }
+        }
+        lines.dedup();
+        (!lines.is_empty()).then(|| lines.join("\n"))
+    }
 }
 
 /// What the reviewers are told about writing proofs in this repository.
@@ -692,6 +798,62 @@ mod tests {
         assert_eq!(
             classify(Language::Go, &output(0, "ok")),
             RunOutcome::NotReproduced
+        );
+    }
+
+    #[test]
+    fn a_monorepo_gets_one_runner_per_compiled_component() {
+        use attestmr_core::config::ComponentConfig;
+        let comp = |name: &str, path: &str, l: Language| ComponentConfig {
+            name: name.into(),
+            path: path.into(),
+            languages: vec![l],
+            install_commands: vec![],
+            build_commands: vec![],
+            test_commands: vec![],
+            lint_commands: vec![],
+            serve_command: None,
+            serve_port: None,
+            cli_command: None,
+            coverage_command: None,
+            coverage_report: None,
+            coverage_format: None,
+            env: BTreeMap::new(),
+        };
+        let project = ProjectConfig {
+            languages: vec![Language::Python],
+            components: vec![
+                comp("orders", "services/orders", Language::Go),
+                comp("billing", "services/billing/", Language::Java),
+                comp("web", "web", Language::Typescript),
+            ],
+            ..ProjectConfig::default()
+        };
+        let set = NativeSet::for_project(&project, &SandboxConfig::default())
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            set.pick("services/orders/x_test.go").map(|n| n.language),
+            Some(Language::Go)
+        );
+        assert_eq!(
+            set.pick("services/billing/src/test/java/A.java")
+                .map(|n| n.subdir.as_str()),
+            Some("services/billing")
+        );
+        assert!(
+            set.pick("web/src/a.test.ts").is_none(),
+            "TypeScript proofs run as vitest"
+        );
+        assert!(
+            set.pick("tools/check.py").is_none(),
+            "the Python root runs as pytest"
+        );
+        let g = set.guidance().unwrap();
+        assert!(
+            g.contains("In services/orders/: This repository is Go")
+                && g.contains("In services/billing/"),
+            "{g}"
         );
     }
 }

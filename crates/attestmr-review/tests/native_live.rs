@@ -7,7 +7,7 @@ use std::path::Path;
 use attestmr_core::config::{ContainerRuntime, Language, ProjectConfig, SandboxConfig};
 use attestmr_core::Redactor;
 use attestmr_review::model::Proof;
-use attestmr_review::native_proof::NativeProofs;
+use attestmr_review::native_proof::NativeSet;
 use attestmr_review::verify::{ProofRunner, Revision, RunOutcome, SandboxRunner};
 use attestmr_sandbox::{ContainerSandbox, ProxySetup};
 use attestmr_spec::hidden::TestLanguage;
@@ -83,7 +83,7 @@ async fn a_junit_proof_fails_on_the_change_and_passes_on_the_base() {
         ..SandboxConfig::default()
     };
     let sb = sandbox().await;
-    let native = NativeProofs::for_project(&project, &config)
+    let native = NativeSet::for_project(&project, &config)
         .unwrap()
         .expect("Java uses native proofs");
     let runner = SandboxRunner {
@@ -162,9 +162,7 @@ async fn a_go_proof_runs_in_the_package() {
         ..SandboxConfig::default()
     };
     let sb = sandbox().await;
-    let native = NativeProofs::for_project(&project, &config)
-        .unwrap()
-        .unwrap();
+    let native = NativeSet::for_project(&project, &config).unwrap().unwrap();
     let runner = SandboxRunner {
         sandbox: &sb,
         config: &config,
@@ -186,4 +184,75 @@ async fn a_go_proof_runs_in_the_package() {
         runner.run(&proof, Revision::Base).await,
         RunOutcome::NotReproduced
     );
+}
+
+#[tokio::test]
+async fn a_proof_runs_in_its_own_monorepo_component() {
+    use attestmr_core::config::ComponentConfig;
+    if std::env::var("ATTESTMR_LANG_E2E").as_deref() != Ok("1") {
+        eprintln!("skipping: set ATTESTMR_LANG_E2E=1");
+        return;
+    }
+    let (base, head) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let src = |op: &str| {
+        format!("package orders\n\nfunc Total(xs []int) int {{\n\tt := 0\n\tfor _, x := range xs {{\n\t\tt {op} x\n\t}}\n\treturn t\n}}\n")
+    };
+    for (dir, op) in [(base.path(), "+="), (head.path(), "-=")] {
+        write(
+            dir,
+            &[
+                (
+                    "services/orders/go.mod",
+                    "module example.com/orders\n\ngo 1.22\n",
+                ),
+                ("services/orders/orders/orders.go", &src(op)),
+                ("tools/report.py", "print('report')\n"),
+            ],
+        );
+    }
+    let project = ProjectConfig {
+        languages: vec![Language::Python],
+        components: vec![ComponentConfig {
+            name: "orders".into(),
+            path: "services/orders".into(),
+            languages: vec![Language::Go],
+            install_commands: vec![],
+            build_commands: vec!["go build ./...".into()],
+            test_commands: vec!["go test ./...".into()],
+            lint_commands: vec![],
+            serve_command: None,
+            serve_port: None,
+            cli_command: None,
+            coverage_command: None,
+            coverage_report: None,
+            coverage_format: None,
+            env: Default::default(),
+        }],
+        ..ProjectConfig::default()
+    };
+    let config = SandboxConfig {
+        runtime: ContainerRuntime::Auto,
+        timeout_secs: 600,
+        ..SandboxConfig::default()
+    };
+    let sb = sandbox().await;
+    let native = NativeSet::for_project(&project, &config).unwrap().unwrap();
+    let runner = SandboxRunner {
+        sandbox: &sb,
+        config: &config,
+        language: TestLanguage::Python,
+        head: head.path().into(),
+        base: base.path().into(),
+        native: Some(&native),
+    };
+    let proof = Proof::FailingTest {
+        language: "go".into(),
+        code: "package orders\n\nimport \"testing\"\n\nfunc TestTotalAdds(t *testing.T) {\n\tif got := Total([]int{2, 3}); got != 5 {\n\t\tt.Fatalf(\"got %d\", got)\n\t}\n}\n".into(),
+        path: Some("services/orders/orders/total_proof_test.go".into()),
+    };
+    let h = runner.run(&proof, Revision::Head).await;
+    let b = runner.run(&proof, Revision::Base).await;
+    eprintln!("monorepo head: {h:?}\nmonorepo base: {b:?}");
+    assert_eq!(h, RunOutcome::Reproduced);
+    assert_eq!(b, RunOutcome::NotReproduced);
 }

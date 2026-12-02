@@ -51,19 +51,34 @@ impl StepHandler for TestStep {
             let services =
                 crate::visible::project_services(&repo, &ctx.run.base_ref, &s.config.project)
                     .map_err(failed)?;
-            let visible: VisibleRun = run_visible(
-                &repo,
-                &branch,
-                &s.config.project,
-                s.sandbox.as_ref(),
-                &s.config.sandbox,
-                &s.redactor,
-                &services,
-            )
-            .await
-            .map_err(failed)?;
             let changed = attestmr_analysis::diff::changed_lines(&repo, &ctx.run.base_ref, &branch)
                 .map_err(failed)?;
+            // In a monorepo, each component the change touches is built and
+            // tested with its own toolchain, from its own folder.
+            let files: Vec<String> = changed.touched().keys().cloned().collect();
+            let mut visible = VisibleRun::default();
+            for (name, project) in s.config.project.touched(&files) {
+                let part: VisibleRun = run_visible(
+                    &repo,
+                    &branch,
+                    &project,
+                    s.sandbox.as_ref(),
+                    &s.config.sandbox,
+                    &s.redactor,
+                    &services,
+                )
+                .await
+                .map_err(failed)?;
+                let folder = s
+                    .config
+                    .project
+                    .components
+                    .iter()
+                    .find(|c| c.name == name)
+                    .map(|c| c.path.trim_matches('/').to_owned())
+                    .filter(|p| !p.is_empty() && p != ".");
+                visible.merge(part, folder.as_deref());
+            }
             let coverage: Option<ChangedCoverage> = visible
                 .coverage
                 .as_ref()
@@ -150,7 +165,8 @@ impl StepHandler for TestStep {
         });
         // An old client's call on the old and the new code, for each break of
         // an OpenAPI document, when the service can be started.
-        let api_proofs = if api_breaks.is_empty() || s.config.project.serve_command.is_none() {
+        let service_project = s.config.project.service_view();
+        let api_proofs = if api_breaks.is_empty() || service_project.serve_command.is_none() {
             Vec::new()
         } else {
             let files = attestmr_analysis::diff::file_versions(&repo, &ctx.run.base_ref, &branch)
@@ -179,7 +195,7 @@ impl StepHandler for TestStep {
                 &repo,
                 &ctx.run.base_ref,
                 &branch,
-                &s.config.project,
+                &service_project,
                 &headers,
                 s.sandbox.as_ref(),
                 &s.config.sandbox,
@@ -196,10 +212,11 @@ impl StepHandler for TestStep {
         let perf_policy = &s.config.policy.performance;
         let performance = if perf_policy.enabled {
             Some(
-                crate::perf::measure(
+                crate::perf::measure_project(
                     &repo,
                     &ctx.run.base_ref,
                     &branch,
+                    &s.config.project,
                     s.sandbox.as_ref(),
                     &s.config.sandbox,
                     &perf_policy.paths,

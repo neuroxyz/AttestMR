@@ -131,6 +131,146 @@ pub struct ProjectConfig {
     /// "jdbc:postgresql://db:5432/app"`.
     #[serde(default)]
     pub env: BTreeMap<String, String>,
+    /// Parts of a monorepo, each with its own folder, toolchain and
+    /// commands. A run checks the components its change touches; the
+    /// top-level commands apply when there are none.
+    #[serde(default)]
+    pub components: Vec<ComponentConfig>,
+}
+
+/// One part of a monorepo: a service, a library or a frontend.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ComponentConfig {
+    pub name: String,
+    /// Folder relative to the repository root; commands run from here.
+    pub path: String,
+    #[serde(default)]
+    pub languages: Vec<Language>,
+    #[serde(default)]
+    pub install_commands: Vec<String>,
+    #[serde(default)]
+    pub build_commands: Vec<String>,
+    #[serde(default)]
+    pub test_commands: Vec<String>,
+    #[serde(default)]
+    pub lint_commands: Vec<String>,
+    #[serde(default)]
+    pub serve_command: Option<String>,
+    #[serde(default)]
+    pub serve_port: Option<u16>,
+    #[serde(default)]
+    pub cli_command: Option<String>,
+    #[serde(default)]
+    pub coverage_command: Option<String>,
+    /// Relative to the component's folder.
+    #[serde(default)]
+    pub coverage_report: Option<String>,
+    #[serde(default)]
+    pub coverage_format: Option<CoverageFormat>,
+    #[serde(default)]
+    pub env: BTreeMap<String, String>,
+}
+
+impl ComponentConfig {
+    /// Whether a repository-relative path lies in this component's folder.
+    pub fn contains(&self, file: &str) -> bool {
+        let p = self.path.trim_matches('/');
+        p.is_empty() || p == "." || file == p || file.starts_with(&format!("{p}/"))
+    }
+}
+
+impl ProjectConfig {
+    /// The component as a project of its own: its commands run from its
+    /// folder, with the project's services and environment.
+    pub fn component_view(&self, c: &ComponentConfig) -> ProjectConfig {
+        let dir = c.path.trim_matches('/');
+        let at = |cmd: &String| -> String {
+            if dir.is_empty() || dir == "." {
+                cmd.clone()
+            } else {
+                format!("cd '{}' && {cmd}", dir.replace('\'', "'\\''"))
+            }
+        };
+        let mut env = self.env.clone();
+        env.extend(c.env.clone());
+        ProjectConfig {
+            languages: if c.languages.is_empty() {
+                self.languages.clone()
+            } else {
+                c.languages.clone()
+            },
+            install_commands: c.install_commands.iter().map(at).collect(),
+            build_commands: c.build_commands.iter().map(at).collect(),
+            test_commands: c.test_commands.iter().map(at).collect(),
+            lint_commands: c.lint_commands.iter().map(at).collect(),
+            serve_command: c.serve_command.as_ref().map(at),
+            serve_port: c.serve_port.unwrap_or(self.serve_port),
+            cli_command: c.cli_command.as_ref().map(at),
+            coverage_command: c.coverage_command.as_ref().map(at),
+            coverage_report: c.coverage_report.as_ref().map(|r| {
+                if dir.is_empty() || dir == "." {
+                    r.clone()
+                } else {
+                    format!("{dir}/{r}")
+                }
+            }),
+            coverage_format: c.coverage_format,
+            team_language: self.team_language,
+            services: self.services.clone(),
+            compose_file: self.compose_file.clone(),
+            env,
+            components: Vec::new(),
+        }
+    }
+
+    /// The projects a change to `files` needs checked: each touched
+    /// component, or the project itself when it has no components (or the
+    /// change touches none of them and the project has commands of its own).
+    pub fn touched(&self, files: &[String]) -> Vec<(String, ProjectConfig)> {
+        if self.components.is_empty() {
+            return vec![(String::new(), self.clone())];
+        }
+        let touched: Vec<(String, ProjectConfig)> = self
+            .components
+            .iter()
+            .filter(|c| files.iter().any(|f| c.contains(f)))
+            .map(|c| (c.name.clone(), self.component_view(c)))
+            .collect();
+        let has_own = !self.test_commands.is_empty() || !self.build_commands.is_empty();
+        if touched.is_empty() && has_own {
+            vec![(String::new(), self.clone())]
+        } else {
+            touched
+        }
+    }
+
+    /// The project hidden tests and API calls run against: the project
+    /// itself when it starts a service or CLI, else the first component that
+    /// does. Hidden tests are written from the spec before any code exists,
+    /// so the change cannot decide this.
+    pub fn service_view(&self) -> ProjectConfig {
+        if self.components.is_empty() || self.serve_command.is_some() || self.cli_command.is_some()
+        {
+            return self.clone();
+        }
+        self.components
+            .iter()
+            .find(|c| c.serve_command.is_some() || c.cli_command.is_some())
+            .or_else(|| self.components.first())
+            .map(|c| self.component_view(c))
+            .unwrap_or_else(|| self.clone())
+    }
+
+    /// The component holding `file`, as a project (the deepest folder wins).
+    pub fn for_file(&self, file: &str) -> ProjectConfig {
+        self.components
+            .iter()
+            .filter(|c| c.contains(file))
+            .max_by_key(|c| c.path.trim_matches('/').len())
+            .map(|c| self.component_view(c))
+            .unwrap_or_else(|| self.clone())
+    }
 }
 
 /// A database, cache or broker started next to the tests.
@@ -185,6 +325,7 @@ impl Default for ProjectConfig {
             services: Vec::new(),
             compose_file: None,
             env: BTreeMap::new(),
+            components: Vec::new(),
         }
     }
 }
@@ -1790,5 +1931,61 @@ mod tests {
             "kind = \"claude_code\"\nopencode_config = { provider = {} }\n"
         ))
         .is_err());
+    }
+
+    #[test]
+    fn components_run_from_their_folder() {
+        let p: Config = Config::from_toml(
+            r#"
+[project]
+env = { SHARED = "1" }
+
+[[project.components]]
+name = "orders"
+path = "services/orders"
+languages = ["java"]
+test_commands = ["mvn -B -o test"]
+serve_command = "mvn spring-boot:run"
+serve_port = 8081
+coverage_report = "target/jacoco.json"
+
+[[project.components]]
+name = "web"
+path = "web/"
+languages = ["typescript"]
+test_commands = ["npm test"]
+"#,
+        )
+        .unwrap();
+        let project = &p.project;
+        let touched = project.touched(&["services/orders/src/A.java".into(), "README.md".into()]);
+        assert_eq!(touched.len(), 1);
+        let (name, orders) = &touched[0];
+        assert_eq!(name, "orders");
+        assert_eq!(
+            orders.test_commands,
+            ["cd 'services/orders' && mvn -B -o test"]
+        );
+        assert_eq!(orders.serve_port, 8081);
+        assert_eq!(
+            orders.coverage_report.as_deref(),
+            Some("services/orders/target/jacoco.json")
+        );
+        assert_eq!(orders.env["SHARED"], "1");
+        assert_eq!(orders.languages, [Language::Java]);
+        assert_eq!(
+            project
+                .touched(&["web/src/a.ts".into(), "services/orders/x".into()])
+                .len(),
+            2
+        );
+        assert!(
+            project.touched(&["docs/x.md".into()]).is_empty(),
+            "nothing to check"
+        );
+        assert_eq!(
+            project.for_file("web/src/app.test.ts").test_commands,
+            ["cd 'web' && npm test"]
+        );
     }
 }

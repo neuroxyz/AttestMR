@@ -1,0 +1,51 @@
+# Monorepos and combined codebases
+
+A repository with several parts (services in different languages, a
+frontend, shared libraries) is described as components. `attestmr init`
+finds them: every folder with a build of its own (`pom.xml`,
+`build.gradle`, `package.json`, `go.mod`, `pyproject.toml`, `Cargo.toml`,
+`*.csproj`, `composer.json`, `Gemfile`, `pubspec.yaml`, `Package.swift`)
+becomes one, with its own detected commands. Modules of an aggregating
+build (a Maven parent with `<modules>`, a Gradle build with
+`settings.gradle`, Cargo, npm or pnpm workspaces, `go.work`, a .NET
+solution) stay one project. Folders named `examples`, `fixtures`, `docs`
+or `tests` are left out.
+
+```toml
+[[project.components]]
+name = "orders"
+path = "services/orders"
+languages = ["java"]
+install_commands = ["mvn -B dependency:go-offline"]
+test_commands = ["mvn -B -o test"]
+serve_command = "mvn -B -o spring-boot:run"
+serve_port = 8080
+
+[[project.components]]
+name = "web"
+path = "web"
+languages = ["typescript"]
+install_commands = ["npm ci"]
+test_commands = ["npm test"]
+```
+
+Commands run from the component's folder, in its language's image, with
+the project's [services](services.md) and environment.
+
+| Check | In a monorepo |
+|---|---|
+| Build, tests, coverage | every component the change touches, each with its own toolchain; coverage paths become repository-relative |
+| Review proofs | in the component that holds the proof file, with its own build |
+| Refactor and performance proofs | on a copy of the component's folder, so its build is at the root |
+| Mutation testing | the component with the most changed lines |
+| Hidden tests and API calls | the component that starts a service or CLI (the first such one), since hidden tests are written from the spec before any code exists |
+| Cheating, security, migrations, review | the whole change |
+
+A change that touches no component runs the top-level commands, if there
+are any. The configuration and the services are read from the base branch,
+so a merge request cannot add or change components for its own check.
+
+Known limits: a multi-module Maven or Gradle build inside one component is
+built as a whole for tests and proofs, but the refactor and performance
+proofs compile only the module's own folder; modules that depend on sibling
+modules are listed as not compared.

@@ -303,3 +303,51 @@ fn the_application_database_is_found() {
         assert_eq!(p.database, *want, "{files:?}");
     }
 }
+
+#[test]
+fn monorepo_parts_become_components() {
+    let (_d, p) = repo(&[
+        ("services/orders/pom.xml", "<project><dependencies><dependency><artifactId>spring-boot-starter-web</artifactId></dependency></dependencies></project>"),
+        ("services/orders/src/main/java/com/acme/App.java", &"class App {}\n".repeat(20)),
+        ("services/billing/go.mod", "module example.com/billing\n\ngo 1.22\n"),
+        ("services/billing/main.go", &"package main\n".repeat(20)),
+        ("web/package.json", r#"{"name": "web", "dependencies": {"next": "15"}, "scripts": {"test": "vitest run"}}"#),
+        ("web/src/app.ts", &"export const a = 1;\n".repeat(20)),
+        ("docs/examples/demo/package.json", "{}"),
+    ]);
+    let names: Vec<(&str, &str)> = p
+        .components
+        .iter()
+        .map(|c| (c.name.as_str(), c.path.as_str()))
+        .collect();
+    assert_eq!(
+        names,
+        [
+            ("billing", "services/billing"),
+            ("orders", "services/orders"),
+            ("web", "web")
+        ],
+        "examples are not components"
+    );
+    let orders = &p.components[1].profile;
+    assert_eq!(orders.languages[0], Language::Java);
+    assert!(orders.frameworks.iter().any(|f| f.name == "Spring Boot"));
+    assert!(orders.test_commands.iter().any(|c| c.contains("mvn")));
+    let web = &p.components[2].profile;
+    assert!(web.frameworks.iter().any(|f| f.name == "Next.js"));
+}
+
+#[test]
+fn modules_of_an_aggregating_build_are_one_project() {
+    let (_d, p) = repo(&[
+        (
+            "pom.xml",
+            "<project><modules><module>core</module><module>api</module></modules></project>",
+        ),
+        ("core/pom.xml", "<project/>"),
+        ("core/src/main/java/A.java", &"class A {}\n".repeat(20)),
+        ("api/pom.xml", "<project/>"),
+        ("api/src/main/java/B.java", &"class B {}\n".repeat(20)),
+    ]);
+    assert!(p.components.is_empty(), "{:?}", p.components);
+}

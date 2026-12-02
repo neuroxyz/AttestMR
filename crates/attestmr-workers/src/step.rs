@@ -263,7 +263,7 @@ impl StepHandler for CodeStep {
                         &spec,
                         &repo,
                         &wt.branch,
-                        &s.config.project,
+                        &s.config.project.service_view(),
                         s.sandbox.as_ref(),
                         &s.config.sandbox,
                     )

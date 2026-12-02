@@ -142,6 +142,7 @@ fn summary(report: &MutationReport) -> serde_json::Value {
 #[allow(clippy::too_many_arguments)]
 async fn builtin(
     s: &CodeServices,
+    project: &attestmr_core::config::ProjectConfig,
     services: &[attestmr_sandbox::ServiceSpec],
     language: Language,
     image: &str,
@@ -151,7 +152,6 @@ async fn builtin(
     timeout_secs: u64,
 ) -> Result<serde_json::Value, StepError> {
     use crate::builtin_mutation::{candidates, mutant, status, MAX_MUTANTS};
-    let project = &s.config.project;
     if project.test_commands.is_empty() {
         return Ok(
             serde_json::json!({"tool": MutationTool::Builtin, "error": "no test_commands configured"}),
@@ -267,11 +267,6 @@ impl StepHandler for MutationStep {
                 reason: "mutation testing is not enabled and not required by risk routing".into(),
             });
         }
-        let Some(language) = s.config.project.languages.first().copied() else {
-            return Ok(StepOutcome::Skipped {
-                reason: "no project language configured".into(),
-            });
-        };
         let repo = PathBuf::from(&ctx.run.repo);
         let branch = work_branch(ctx)?;
         let services =
@@ -280,6 +275,30 @@ impl StepHandler for MutationStep {
         let all = changed_lines(&repo, &ctx.run.base_ref, &branch).map_err(failed)?;
         let mut source = all.clone();
         source.files.retain(|f, _| !is_test_path(f));
+        // In a monorepo, the component with the most changed source lines is
+        // mutated, with its own toolchain; the others keep their tests.
+        let busiest = source
+            .files
+            .iter()
+            .max_by_key(|(_, l)| l.len())
+            .map(|(f, _)| f.clone())
+            .unwrap_or_default();
+        let project = s.config.project.for_file(&busiest);
+        if let Some(c) = s
+            .config
+            .project
+            .components
+            .iter()
+            .filter(|c| c.contains(&busiest))
+            .max_by_key(|c| c.path.len())
+        {
+            source.files.retain(|f, _| c.contains(f));
+        }
+        let Some(language) = project.languages.first().copied() else {
+            return Ok(StepOutcome::Skipped {
+                reason: "no project language configured".into(),
+            });
+        };
         let (target, sampled) = sample(&source, policy.max_changed_lines);
         let shard = sampled
             .as_ref()
@@ -316,6 +335,7 @@ impl StepHandler for MutationStep {
                 if which == Suite::Visible {
                     let r = builtin(
                         s,
+                        &project,
                         &services,
                         language,
                         &image,
@@ -343,7 +363,7 @@ impl StepHandler for MutationStep {
                     .map_err(failed)?;
                 std::fs::write(work.join(".pg-diff.patch"), diff).map_err(failed)?;
             }
-            let tests = test_command(language, &s.config.project.test_commands, which);
+            let tests = test_command(language, &project.test_commands, which);
             let Some(p) = plan(language, &work, &target, &tests, policy.timeout_secs, shard)?
             else {
                 return Ok(StepOutcome::Skipped {

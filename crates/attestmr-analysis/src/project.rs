@@ -43,6 +43,136 @@ pub struct ProjectProfile {
     pub codeowners: Option<String>,
     /// Things the person should know, e.g. what cannot run in the sandbox.
     pub notes: Vec<String>,
+    /// Parts of a monorepo with their own build, each detected on its own.
+    pub components: Vec<DetectedComponent>,
+}
+
+/// A folder with its own build in a monorepo.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct DetectedComponent {
+    pub name: String,
+    /// Relative to the repository root.
+    pub path: String,
+    pub profile: Box<ProjectProfile>,
+}
+
+/// Folders that hold samples, fixtures or docs rather than parts of the product.
+const NOT_COMPONENTS: &[&str] = &[
+    "test", "tests", "testdata", "fixtures", "examples", "example", "samples", "docs", "e2e",
+];
+
+fn ecosystem(manifest: &str) -> &'static str {
+    match manifest {
+        "pom.xml" | "build.gradle" | "build.gradle.kts" => "jvm",
+        "package.json" => "node",
+        "go.mod" => "go",
+        "pyproject.toml" | "setup.py" | "requirements.txt" => "python",
+        "Cargo.toml" => "rust",
+        "composer.json" => "php",
+        "Gemfile" => "ruby",
+        "pubspec.yaml" => "dart",
+        "Package.swift" => "swift",
+        "CMakeLists.txt" => "cpp",
+        _ if manifest.ends_with(".csproj") => "dotnet",
+        _ => "",
+    }
+}
+
+/// Ecosystems whose root build already includes its sub-folders: a Maven
+/// parent with modules, a Gradle build with settings, a Cargo or npm
+/// workspace, a Go workspace, a .NET solution.
+fn aggregated(repo: &Repo) -> Vec<&'static str> {
+    let mut out = Vec::new();
+    if repo.read("pom.xml").contains("<modules>")
+        || repo.has("settings.gradle")
+        || repo.has("settings.gradle.kts")
+    {
+        out.push("jvm");
+    }
+    if repo.read("Cargo.toml").contains("[workspace]") {
+        out.push("rust");
+    }
+    if repo.read("package.json").contains("\"workspaces\"")
+        || repo.has("pnpm-workspace.yaml")
+        || repo.has("lerna.json")
+    {
+        out.push("node");
+    }
+    if repo.has("go.work") {
+        out.push("go");
+    }
+    if repo
+        .files
+        .iter()
+        .any(|f| !f.contains('/') && f.ends_with(".sln"))
+    {
+        out.push("dotnet");
+    }
+    out
+}
+
+/// Folders with a build of their own, shallowest first. A folder inside
+/// another component, or a module of an aggregating root build, is not one.
+fn find_components(repo: &Repo) -> Vec<DetectedComponent> {
+    let aggregated = aggregated(repo);
+    let root_ecosystems: Vec<&str> = repo
+        .files
+        .iter()
+        .filter(|f| !f.contains('/'))
+        .map(|f| ecosystem(f))
+        .filter(|e| !e.is_empty())
+        .collect();
+    let mut dirs: Vec<(String, &'static str)> = Vec::new();
+    for f in &repo.files {
+        let Some((dir, name)) = f.rsplit_once('/') else {
+            continue;
+        };
+        let eco = ecosystem(name);
+        if eco.is_empty() || dir.split('/').count() > 3 {
+            continue;
+        }
+        if dir.split('/').any(|seg| NOT_COMPONENTS.contains(&seg)) {
+            continue;
+        }
+        // A module of the root's own build is part of the root project.
+        if aggregated.contains(&eco) {
+            continue;
+        }
+        if !dirs.iter().any(|(d, _)| d == dir) {
+            dirs.push((dir.to_owned(), eco));
+        }
+    }
+    dirs.sort_by_key(|(d, _)| (d.matches('/').count(), d.clone()));
+    let mut kept: Vec<(String, &'static str)> = Vec::new();
+    for (d, e) in dirs {
+        if kept.iter().any(|(k, _)| d.starts_with(&format!("{k}/"))) {
+            continue;
+        }
+        kept.push((d, e));
+    }
+    // One sub-project next to a root build of the same kind is a layout,
+    // not a second project.
+    if kept.is_empty() || (kept.len() == 1 && root_ecosystems.contains(&kept[0].1)) {
+        return Vec::new();
+    }
+    let mut out: Vec<DetectedComponent> = Vec::new();
+    for (d, _) in kept {
+        let profile = detect_one(&repo.root.join(&d), false);
+        if profile.languages.is_empty() {
+            continue;
+        }
+        let mut name = d.rsplit('/').next().unwrap_or(&d).to_owned();
+        if out.iter().any(|c| c.name == name) {
+            name = d.replace('/', "-");
+        }
+        out.push(DetectedComponent {
+            name,
+            path: d,
+            profile: Box::new(profile),
+        });
+    }
+    out.sort_by(|a, b| a.path.cmp(&b.path));
+    out
 }
 
 /// Directories that are never the project's own source.
@@ -875,6 +1005,10 @@ fn api_specs(repo: &Repo) -> Vec<String> {
 }
 
 pub fn detect(root: &Path) -> ProjectProfile {
+    detect_one(root, true)
+}
+
+fn detect_one(root: &Path, with_components: bool) -> ProjectProfile {
     let repo = Repo {
         root,
         files: list_files(root),
@@ -924,5 +1058,10 @@ pub fn detect(root: &Path) -> ProjectProfile {
         api_specs: api_specs(&repo),
         codeowners,
         notes,
+        components: if with_components {
+            find_components(&repo)
+        } else {
+            Vec::new()
+        },
     }
 }

@@ -68,6 +68,23 @@ fn print_profile(
     if let Some(s) = &p.serve_command {
         writeln!(out, "serve:      {s}")?;
     }
+    for c in &p.components {
+        let langs: Vec<String> = c
+            .profile
+            .languages
+            .iter()
+            .map(|l| format!("{l:?}"))
+            .collect();
+        let fws: Vec<&str> = c.profile.frameworks.iter().map(|f| f.name).collect();
+        writeln!(
+            out,
+            "component:  {} ({}) {} {}",
+            c.name,
+            c.path,
+            langs.join(", "),
+            fws.join(", ")
+        )?;
+    }
     if let Some(db) = p.database {
         writeln!(out, "database: {db}")?;
     }
@@ -165,7 +182,57 @@ fn config_for(p: &attestmr_analysis::project::ProjectProfile) -> String {
     if let (Some(db), false) = (p.database, p.migrations.is_empty()) {
         text.push_str(&format!("\n# Migrations in {} are run on a real {db} in the sandbox.\n[policy.migrations]\ndatabase = \"{db}\"\n", p.migrations.join(", ")));
     }
+    // Tables of [project] may follow other tables; placed last so the
+    // template's own [project] keys stay outside them.
+    for c in &p.components {
+        text.push_str(&component_toml(c));
+    }
     text
+}
+
+/// A detected monorepo component as a `[[project.components]]` table. Its
+/// commands run from its folder.
+fn component_toml(c: &attestmr_analysis::project::DetectedComponent) -> String {
+    let p = &c.profile;
+    let langs: Vec<String> = p
+        .languages
+        .iter()
+        .filter_map(|l| {
+            serde_json::to_value(l)
+                .ok()
+                .and_then(|v| v.as_str().map(String::from))
+        })
+        .collect();
+    let fws: Vec<&str> = p.frameworks.iter().map(|f| f.name).collect();
+    let mut t = format!(
+        "\n# {}{}\n[[project.components]]\nname = {}\npath = {}\nlanguages = {}\n",
+        c.path,
+        if fws.is_empty() {
+            String::new()
+        } else {
+            format!(": {}", fws.join(", "))
+        },
+        toml_str(&c.name),
+        toml_str(&c.path),
+        toml_list(&langs)
+    );
+    for (key, list) in [
+        ("install_commands", &p.install_commands),
+        ("build_commands", &p.build_commands),
+        ("test_commands", &p.test_commands),
+        ("lint_commands", &p.lint_commands),
+    ] {
+        if !list.is_empty() {
+            t.push_str(&format!("{key} = {}\n", toml_list(list)));
+        }
+    }
+    if let (Some(serve), Some(port)) = (&p.serve_command, p.serve_port) {
+        t.push_str(&format!(
+            "serve_command = {}\nserve_port = {port}\n",
+            toml_str(serve)
+        ));
+    }
+    t
 }
 
 fn textwrap_comment(text: &str) -> Vec<String> {
@@ -904,7 +971,7 @@ pub async fn proof_run(ctx: &Context, id: &str, finding: &str, out: &mut impl Wr
         .map(|c| c.language)
         .unwrap_or(attestmr_spec::hidden::TestLanguage::Python);
     let services = ctx.services().await?;
-    let native = attestmr_review::native_proof::NativeProofs::for_project(
+    let native = attestmr_review::native_proof::NativeSet::for_project(
         &ctx.config.project,
         &ctx.config.sandbox,
     )?;
@@ -1046,7 +1113,7 @@ pub async fn verify(ctx: &Context, id: Option<&str>, out: &mut impl Write) -> Re
             attestmr_spec::hidden::conventions::detect(&head, &ctx.config.project.languages)
                 .map(|c| c.language)
                 .unwrap_or(attestmr_spec::hidden::TestLanguage::Python);
-        let native = attestmr_review::native_proof::NativeProofs::for_project(
+        let native = attestmr_review::native_proof::NativeSet::for_project(
             &ctx.config.project,
             &ctx.config.sandbox,
         )?;
@@ -1890,7 +1957,7 @@ pub async fn prove_comments(
     let language = attestmr_spec::hidden::conventions::detect(&head, &ctx.config.project.languages)
         .map(|c| c.language)
         .unwrap_or(attestmr_spec::hidden::TestLanguage::Python);
-    let native = attestmr_review::native_proof::NativeProofs::for_project(
+    let native = attestmr_review::native_proof::NativeSet::for_project(
         &ctx.config.project,
         &ctx.config.sandbox,
     )?;
@@ -1946,10 +2013,11 @@ pub async fn perf(
     out: &mut impl Write,
 ) -> Result<()> {
     let services = ctx.services().await?;
-    let results = attestmr_quality::perf::measure(
+    let results = attestmr_quality::perf::measure_project(
         repo,
         base,
         head,
+        &ctx.config.project,
         services.code.sandbox.as_ref(),
         &ctx.config.sandbox,
         &ctx.config.policy.performance.paths,

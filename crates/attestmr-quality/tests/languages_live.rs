@@ -1515,3 +1515,98 @@ async fn swift_refactors_and_slowdowns_are_checked() {
     eprintln!("slow: {slow:?}");
     assert!(slow[0].regression, "{slow:?}");
 }
+
+#[tokio::test]
+async fn java_in_a_monorepo_component_is_compared_from_its_folder() {
+    use attestmr_core::config::ComponentConfig;
+    use attestmr_quality::equivalence::{check, Verdict};
+    if std::env::var("ATTESTMR_LANG_E2E").as_deref() != Ok("1") {
+        eprintln!("skipping: set ATTESTMR_LANG_E2E=1");
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let r = dir.path();
+    const POM: &str = r#"<project xmlns="http://maven.apache.org/POM/4.0.0"><modelVersion>4.0.0</modelVersion><groupId>com.acme</groupId><artifactId>billing</artifactId><version>1</version>
+<properties><maven.compiler.release>21</maven.compiler.release><project.build.sourceEncoding>UTF-8</project.build.sourceEncoding></properties></project>"#;
+    let commit = |body: &str, branch: Option<&str>| {
+        if let Some(b) = branch {
+            git(r, &["checkout", "-q", "-B", b, "main"]);
+        }
+        std::fs::create_dir_all(r.join("services/billing/src/main/java/com/acme")).unwrap();
+        std::fs::create_dir_all(r.join("tools")).unwrap();
+        std::fs::write(r.join("tools/report.py"), "print('report')\n").unwrap();
+        std::fs::write(r.join("services/billing/pom.xml"), POM).unwrap();
+        std::fs::write(
+            r.join("services/billing/src/main/java/com/acme/Fees.java"),
+            format!("package com.acme;\n\npublic final class Fees {{\n    static long fee(long amount) {{\n{body}    }}\n}}\n"),
+        )
+        .unwrap();
+        git(r, &["add", "-A"]);
+        git(
+            r,
+            &[
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@example.com",
+                "commit",
+                "-qm",
+                "c",
+            ],
+        );
+    };
+    git(r, &["init", "-q", "-b", "main"]);
+    commit("        return amount > 100 ? amount / 10 : 5;\n", None);
+    commit("        if (amount <= 100) {\n            return 5;\n        }\n        return amount / 10;\n", Some("same"));
+    commit(
+        "        return amount >= 100 ? amount / 10 : 5;\n",
+        Some("changed"),
+    );
+    let project = ProjectConfig {
+        languages: vec![Language::Python],
+        components: vec![ComponentConfig {
+            name: "billing".into(),
+            path: "services/billing".into(),
+            languages: vec![Language::Java],
+            install_commands: vec![],
+            build_commands: vec![],
+            test_commands: vec![],
+            lint_commands: vec![],
+            serve_command: None,
+            serve_port: None,
+            cli_command: None,
+            coverage_command: None,
+            coverage_report: None,
+            coverage_format: None,
+            env: Default::default(),
+        }],
+        ..ProjectConfig::default()
+    };
+    let config = SandboxConfig {
+        runtime: ContainerRuntime::Auto,
+        timeout_secs: 900,
+        ..SandboxConfig::default()
+    };
+    let proxy = std::env::var("ATTESTMR_PROXY_IMAGE").unwrap_or_else(|_| "attestmr:dev".into());
+    let sandbox = ContainerSandbox::from_config(&config, Redactor::new())
+        .await
+        .unwrap()
+        .with_proxy(ProxySetup::from_image(proxy));
+    let same = check(r, "main", "same", &project, &sandbox, &config, 60)
+        .await
+        .unwrap();
+    eprintln!("monorepo same: {same:?}");
+    assert_eq!(
+        same[0].file,
+        "services/billing/src/main/java/com/acme/Fees.java"
+    );
+    assert!(matches!(same[0].verdict, Verdict::Same { .. }), "{same:?}");
+    let changed = check(r, "main", "changed", &project, &sandbox, &config, 60)
+        .await
+        .unwrap();
+    eprintln!("monorepo changed: {changed:?}");
+    assert!(
+        matches!(changed[0].verdict, Verdict::Changed { .. }),
+        "{changed:?}"
+    );
+}

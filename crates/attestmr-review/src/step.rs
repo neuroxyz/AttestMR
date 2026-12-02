@@ -186,14 +186,6 @@ impl StepHandler for ReviewStep {
         let mut privacy: Vec<attestmr_analysis::privacy::PiiFlow> = Vec::new();
         let mut diff_hashes = std::collections::BTreeMap::new();
         let mut reused_findings = 0usize;
-
-        use attestmr_core::config::Language;
-        let native_language = config.project.languages.first().copied().filter(|l| {
-            !matches!(
-                l,
-                Language::Python | Language::Typescript | Language::Javascript
-            )
-        });
         for round in 0..=policy.max_fix_loops {
             let tmp = tempfile::tempdir().map_err(failed)?;
             let (base_dir, head_dir, _) = attestmr_security::scanners::checkouts(
@@ -275,20 +267,20 @@ impl StepHandler for ReviewStep {
                 conventions: attestmr_learn::conventions::ConventionStore::new(&s.code.data_dir, &repo)
                     .active()
                     .unwrap_or_default(),
-                proof_guidance: native_language.and_then(crate::native_proof::guidance).map(String::from),
+                proof_guidance: crate::native_proof::NativeSet::for_project(&config.project, &config.sandbox)
+                    .ok()
+                    .flatten()
+                    .and_then(|n| n.guidance()),
             };
             let language = conventions::detect(&head_dir, &config.project.languages)
                 .map(|c| c.language)
                 .unwrap_or(TestLanguage::Python);
             // Outside Python and TypeScript, proofs are tests in the project's
-            // own framework, built with its own toolchain and services.
-            let native = match native_language {
-                Some(l) => Some(
-                    crate::native_proof::NativeProofs::new(&config.project, &config.sandbox, l)
-                        .map_err(failed)?,
-                ),
-                None => None,
-            };
+            // own framework, built with its own toolchain and services; in a
+            // monorepo, with the toolchain of the component holding the test.
+            let native =
+                crate::native_proof::NativeSet::for_project(&config.project, &config.sandbox)
+                    .map_err(failed)?;
             let runner = SandboxRunner {
                 sandbox: s.code.sandbox.as_ref(),
                 config: &config.sandbox,
@@ -365,7 +357,7 @@ impl StepHandler for ReviewStep {
                     &spec,
                     &repo,
                     &branch,
-                    &config.project,
+                    &config.project.service_view(),
                     s.code.sandbox.as_ref(),
                     &config.sandbox,
                 )

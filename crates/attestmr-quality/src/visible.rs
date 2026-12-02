@@ -51,6 +51,28 @@ pub struct VisibleRun {
 }
 
 impl VisibleRun {
+    /// Adds a component's run. Coverage paths a tool reported relative to
+    /// the component's folder become repository-relative.
+    pub fn merge(&mut self, other: VisibleRun, folder: Option<&str>) {
+        self.commands.extend(other.commands);
+        if let Some(map) = other.coverage {
+            let into = self.coverage.get_or_insert_with(Default::default);
+            for (file, cov) in map {
+                let file = match folder {
+                    Some(f) if !file.starts_with(&format!("{f}/")) => format!("{f}/{file}"),
+                    _ => file,
+                };
+                into.insert(file, cov);
+            }
+        }
+        if let Some(e) = other.coverage_error {
+            self.coverage_error = Some(match self.coverage_error.take() {
+                Some(prev) => format!("{prev}; {e}"),
+                None => e,
+            });
+        }
+    }
+
     /// Every build, test and lint command passed.
     pub fn passed(&self) -> bool {
         self.commands

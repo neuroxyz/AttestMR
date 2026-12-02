@@ -98,7 +98,9 @@ scanners and the proof-based review run for all of them in the sandbox.
 Review proofs are tests in the project's own framework (JUnit, `go test`,
 xUnit, PHPUnit, RSpec, ...), built with its own toolchain; C and C++ use
 repro scripts. Databases, caches and brokers the code needs run next to the
-tests ([services](docs/src/services.md)).
+tests ([services](docs/src/services.md)). Monorepos with parts in
+different languages are checked part by part, each with its own toolchain
+([monorepos](docs/src/monorepos.md)).
 "Functions" means hidden tests call the code directly; "HTTP, CLI" means
 they test the running service or the program from outside.
 

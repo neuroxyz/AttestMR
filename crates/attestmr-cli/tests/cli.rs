@@ -248,3 +248,48 @@ fn init_detects_the_project_and_writes_a_loadable_config() {
         "the plain template"
     );
 }
+
+#[test]
+fn init_writes_monorepo_components_that_load() {
+    let dir = tempfile::tempdir().unwrap();
+    let w = |p: &str, t: &str| {
+        let path = dir.path().join(p);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, t).unwrap();
+    };
+    w("backend/pom.xml", "<project><dependencies><dependency><artifactId>spring-boot-starter-web</artifactId></dependency></dependencies></project>");
+    w(
+        "backend/src/main/java/App.java",
+        &"class App {}\n".repeat(20),
+    );
+    w(
+        "frontend/package.json",
+        r#"{"name": "web", "dependencies": {"react": "19"}, "scripts": {"test": "vitest run"}}"#,
+    );
+    w("frontend/src/app.tsx", &"export const a = 1;\n".repeat(20));
+    let out = attestmr(dir.path(), &["init"]);
+    assert!(out.status.success(), "{}", stderr(&out));
+    assert!(
+        stdout(&out).contains("component:  backend (backend) Java Spring Boot"),
+        "{}",
+        stdout(&out)
+    );
+    let config = Config::load(&dir.path().join("attestmr.toml")).unwrap();
+    let names: Vec<&str> = config
+        .project
+        .components
+        .iter()
+        .map(|c| c.name.as_str())
+        .collect();
+    assert_eq!(names, ["backend", "frontend"]);
+    let backend = config.project.component_view(&config.project.components[0]);
+    assert!(
+        backend.test_commands[0].starts_with("cd 'backend' && "),
+        "{:?}",
+        backend.test_commands
+    );
+    assert!(
+        backend.serve_command.is_some(),
+        "Spring Boot starts with spring-boot:run"
+    );
+}

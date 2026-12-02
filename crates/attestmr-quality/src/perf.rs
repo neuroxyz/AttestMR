@@ -166,14 +166,68 @@ pub async fn measure(
     config: &attestmr_core::config::SandboxConfig,
     paths: &[String],
 ) -> Result<Vec<PerfResult>, crate::QualityError> {
-    use attestmr_sandbox::{Limits, Network, SandboxSpec};
+    measure_project(
+        repo,
+        base,
+        head,
+        &Default::default(),
+        sandbox,
+        config,
+        paths,
+    )
+    .await
+}
+
+/// As [`measure`], with a monorepo's components timed on their own folders.
+pub async fn measure_project(
+    repo: &Path,
+    base: &str,
+    head: &str,
+    project: &attestmr_core::config::ProjectConfig,
+    sandbox: &dyn attestmr_sandbox::Sandbox,
+    config: &attestmr_core::config::SandboxConfig,
+    paths: &[String],
+) -> Result<Vec<PerfResult>, crate::QualityError> {
     let changed = attestmr_analysis::diff::changed_lines(repo, base, head)
         .map_err(|e| crate::QualityError::Config(e.to_string()))?;
     let tmp = tempfile::tempdir()?;
     crate::equivalence::export_rev(repo, base, &tmp.path().join("before")).await?;
     crate::equivalence::export_rev(repo, head, &tmp.path().join("after")).await?;
-    std::fs::write(tmp.path().join(".pg-timer.py"), PY_TIMER)?;
-    std::fs::write(tmp.path().join(".pg-timer.cjs"), JS_TIMER)?;
+    let mut out = Vec::new();
+    for (folder, part) in crate::equivalence::by_component(&changed, project) {
+        if folder.is_empty() {
+            out.extend(measure_in(tmp.path(), &part, sandbox, config, paths).await?);
+            continue;
+        }
+        let trees = crate::equivalence::component_trees(tmp.path(), &folder)?;
+        // Hot-path globs are written against repository paths.
+        let inner: Vec<String> = paths
+            .iter()
+            .map(|g| {
+                g.strip_prefix(&format!("{folder}/"))
+                    .unwrap_or(g)
+                    .to_owned()
+            })
+            .collect();
+        for mut r in measure_in(trees.path(), &part, sandbox, config, &inner).await? {
+            r.file = format!("{folder}/{}", r.file);
+            out.push(r);
+        }
+    }
+    Ok(out)
+}
+
+/// Timing on trees under `root`/before and `root`/after.
+async fn measure_in(
+    root: &Path,
+    changed: &attestmr_analysis::diff::ChangedLines,
+    sandbox: &dyn attestmr_sandbox::Sandbox,
+    config: &attestmr_core::config::SandboxConfig,
+    paths: &[String],
+) -> Result<Vec<PerfResult>, crate::QualityError> {
+    use attestmr_sandbox::{Limits, Network, SandboxSpec};
+    std::fs::write(root.join(".pg-timer.py"), PY_TIMER)?;
+    std::fs::write(root.join(".pg-timer.cjs"), JS_TIMER)?;
     let hot = |f: &str| {
         paths.is_empty()
             || paths.iter().any(|g| {
@@ -182,14 +236,14 @@ pub async fn measure(
                     .unwrap_or(false)
             })
     };
-    let mut out = crate::go_harness::time(&changed, tmp.path(), sandbox, config, &hot).await?;
-    out.extend(crate::php_harness::time(&changed, tmp.path(), sandbox, config, &hot).await?);
-    out.extend(crate::java_harness::time(&changed, tmp.path(), sandbox, config, &hot).await?);
-    out.extend(crate::rust_harness::time(&changed, tmp.path(), sandbox, config, &hot).await?);
-    out.extend(crate::csharp_harness::time(&changed, tmp.path(), sandbox, config, &hot).await?);
-    out.extend(crate::dart_harness::time(&changed, tmp.path(), sandbox, config, &hot).await?);
-    out.extend(crate::ruby_harness::time(&changed, tmp.path(), sandbox, config, &hot).await?);
-    out.extend(crate::swift_harness::time(&changed, tmp.path(), sandbox, config, &hot).await?);
+    let mut out = crate::go_harness::time(changed, root, sandbox, config, &hot).await?;
+    out.extend(crate::php_harness::time(changed, root, sandbox, config, &hot).await?);
+    out.extend(crate::java_harness::time(changed, root, sandbox, config, &hot).await?);
+    out.extend(crate::rust_harness::time(changed, root, sandbox, config, &hot).await?);
+    out.extend(crate::csharp_harness::time(changed, root, sandbox, config, &hot).await?);
+    out.extend(crate::dart_harness::time(changed, root, sandbox, config, &hot).await?);
+    out.extend(crate::ruby_harness::time(changed, root, sandbox, config, &hot).await?);
+    out.extend(crate::swift_harness::time(changed, root, sandbox, config, &hot).await?);
     for (file, lines) in &changed.touched() {
         let Some(lang) = attestmr_analysis::syntax::language_for_path(Path::new(file)) else {
             continue;
@@ -198,8 +252,8 @@ pub async fn measure(
             continue;
         }
         let (Ok(after), Ok(before)) = (
-            std::fs::read_to_string(tmp.path().join("after").join(file)),
-            std::fs::read_to_string(tmp.path().join("before").join(file)),
+            std::fs::read_to_string(root.join("after").join(file)),
+            std::fs::read_to_string(root.join("before").join(file)),
         ) else {
             continue;
         };
@@ -216,11 +270,11 @@ pub async fn measure(
                 continue;
             }
             std::fs::write(
-                tmp.path().join(".pg-perf-in.json"),
+                root.join(".pg-perf-in.json"),
                 serde_json::to_string(&inputs(&params, 50, 1)).unwrap_or_default(),
             )?;
             for side in ["before", "after"] {
-                let _ = std::fs::remove_file(tmp.path().join(format!("{side}.times")));
+                let _ = std::fs::remove_file(root.join(format!("{side}.times")));
             }
             let spec = SandboxSpec {
                 image: config
@@ -233,7 +287,7 @@ pub async fn measure(
                     .cloned()
                     .unwrap_or_default(),
                 command: vec!["sh".into(), "-c".into(), script(lang, file, &function)],
-                workdir: tmp.path().to_path_buf(),
+                workdir: root.to_path_buf(),
                 env: Default::default(),
                 network: Network::Off,
                 limits: Limits::from_config(config),
@@ -242,7 +296,7 @@ pub async fn measure(
             };
             sandbox.run(&spec).await?;
             let read = |side: &str| -> Vec<f64> {
-                std::fs::read_to_string(tmp.path().join(format!("{side}.times")))
+                std::fs::read_to_string(root.join(format!("{side}.times")))
                     .unwrap_or_default()
                     .lines()
                     .filter_map(|l| l.trim().parse().ok())

@@ -457,15 +457,117 @@ pub async fn check(
     config: &attestmr_core::config::SandboxConfig,
     count: usize,
 ) -> Result<Vec<FunctionResult>, crate::QualityError> {
-    use attestmr_core::config::Language;
-    use attestmr_sandbox::{Limits, Network, SandboxSpec};
     let changed = attestmr_analysis::diff::changed_lines(repo, base, head)
         .map_err(|e| crate::QualityError::Config(e.to_string()))?;
     let tmp = tempfile::tempdir()?;
-    let (before_dir, after_dir) = (tmp.path().join("before"), tmp.path().join("after"));
-    export_rev(repo, base, &before_dir).await?;
-    export_rev(repo, head, &after_dir).await?;
+    export_rev(repo, base, &tmp.path().join("before")).await?;
+    export_rev(repo, head, &tmp.path().join("after")).await?;
+    let mut results = Vec::new();
+    // A monorepo component is compared on its own folder, so every harness
+    // finds its build at the root, as in a single project.
+    for (folder, part) in by_component(&changed, project) {
+        if folder.is_empty() {
+            results.extend(check_in(tmp.path(), &part, project, sandbox, config, count).await?);
+            continue;
+        }
+        let trees = component_trees(tmp.path(), &folder)?;
+        let view = project.for_file(&format!("{folder}/x"));
+        for mut r in check_in(trees.path(), &part, &view, sandbox, config, count).await? {
+            r.file = format!("{folder}/{}", r.file);
+            results.push(r);
+        }
+    }
+    Ok(results)
+}
 
+/// Changed lines grouped by the component folder that holds them (deepest
+/// wins), with paths relative to that folder; `""` holds the rest.
+pub fn by_component(
+    changed: &attestmr_analysis::diff::ChangedLines,
+    project: &attestmr_core::config::ProjectConfig,
+) -> Vec<(String, attestmr_analysis::diff::ChangedLines)> {
+    let mut groups: std::collections::BTreeMap<String, attestmr_analysis::diff::ChangedLines> =
+        std::collections::BTreeMap::new();
+    let folder_of = |file: &str| -> String {
+        project
+            .components
+            .iter()
+            .filter(|c| c.contains(file))
+            .map(|c| c.path.trim_matches('/').trim_start_matches("./").to_owned())
+            .filter(|p| !p.is_empty() && p != ".")
+            .max_by_key(String::len)
+            .unwrap_or_default()
+    };
+    for (file, lines) in &changed.files {
+        let folder = folder_of(file);
+        let rel = file
+            .strip_prefix(&format!("{folder}/"))
+            .unwrap_or(file)
+            .to_owned();
+        groups
+            .entry(folder)
+            .or_default()
+            .files
+            .insert(rel, lines.clone());
+    }
+    for (file, lines) in &changed.removed_at {
+        let folder = folder_of(file);
+        let rel = file
+            .strip_prefix(&format!("{folder}/"))
+            .unwrap_or(file)
+            .to_owned();
+        groups
+            .entry(folder)
+            .or_default()
+            .removed_at
+            .insert(rel, lines.clone());
+    }
+    groups.into_iter().collect()
+}
+
+/// The `before` and `after` trees of one component folder, copied into a
+/// new directory.
+pub fn component_trees(root: &Path, folder: &str) -> std::io::Result<tempfile::TempDir> {
+    let out = tempfile::tempdir()?;
+    for side in ["before", "after"] {
+        let from = root.join(side).join(folder);
+        let to = out.path().join(side);
+        if from.is_dir() {
+            copy_dir(&from, &to)?;
+        } else {
+            std::fs::create_dir_all(&to)?;
+        }
+    }
+    Ok(out)
+}
+
+fn copy_dir(from: &Path, to: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(to)?;
+    for entry in std::fs::read_dir(from)? {
+        let entry = entry?;
+        let ty = entry.file_type()?;
+        let target = to.join(entry.file_name());
+        if ty.is_dir() {
+            copy_dir(&entry.path(), &target)?;
+        } else if ty.is_file() {
+            std::fs::copy(entry.path(), target)?;
+        }
+    }
+    Ok(())
+}
+
+/// The comparison on trees under `root`/before and `root`/after.
+async fn check_in(
+    root: &Path,
+    changed: &attestmr_analysis::diff::ChangedLines,
+    project: &attestmr_core::config::ProjectConfig,
+    sandbox: &dyn attestmr_sandbox::Sandbox,
+    config: &attestmr_core::config::SandboxConfig,
+    count: usize,
+) -> Result<Vec<FunctionResult>, crate::QualityError> {
+    use attestmr_core::config::Language;
+    use attestmr_sandbox::{Limits, Network, SandboxSpec};
+    let (before_dir, after_dir) = (root.join("before"), root.join("after"));
     let mut targets: Vec<(Target, Option<String>)> = Vec::new();
     let mut results = Vec::new();
     for (file, lines) in &changed.touched() {
@@ -517,16 +619,14 @@ pub async fn check(
             }
         }
     }
-    results.extend(crate::go_harness::check(&changed, tmp.path(), sandbox, config, count).await?);
-    results.extend(crate::php_harness::check(&changed, tmp.path(), sandbox, config, count).await?);
-    results.extend(crate::java_harness::check(&changed, tmp.path(), sandbox, config, count).await?);
-    results.extend(crate::rust_harness::check(&changed, tmp.path(), sandbox, config, count).await?);
-    results
-        .extend(crate::csharp_harness::check(&changed, tmp.path(), sandbox, config, count).await?);
-    results.extend(crate::dart_harness::check(&changed, tmp.path(), sandbox, config, count).await?);
-    results.extend(crate::ruby_harness::check(&changed, tmp.path(), sandbox, config, count).await?);
-    results
-        .extend(crate::swift_harness::check(&changed, tmp.path(), sandbox, config, count).await?);
+    results.extend(crate::go_harness::check(changed, root, sandbox, config, count).await?);
+    results.extend(crate::php_harness::check(changed, root, sandbox, config, count).await?);
+    results.extend(crate::java_harness::check(changed, root, sandbox, config, count).await?);
+    results.extend(crate::rust_harness::check(changed, root, sandbox, config, count).await?);
+    results.extend(crate::csharp_harness::check(changed, root, sandbox, config, count).await?);
+    results.extend(crate::dart_harness::check(changed, root, sandbox, config, count).await?);
+    results.extend(crate::ruby_harness::check(changed, root, sandbox, config, count).await?);
+    results.extend(crate::swift_harness::check(changed, root, sandbox, config, count).await?);
     if targets.is_empty() {
         return Ok(results);
     }
@@ -681,6 +781,36 @@ mod tests {
         assert_eq!(
             compare(&ins, &flaky, &[r("1"), r("2")]),
             Verdict::Nondeterministic
+        );
+    }
+
+    #[test]
+    fn changes_split_by_component_folder() {
+        let project: attestmr_core::Config = attestmr_core::Config::from_toml(
+            "[[project.components]]\nname = \"billing\"\npath = \"services/billing\"\n[[project.components]]\nname = \"api\"\npath = \"services/billing/api\"\n",
+        )
+        .unwrap();
+        let mut changed = attestmr_analysis::diff::ChangedLines::default();
+        changed
+            .files
+            .insert("services/billing/src/A.java".into(), [3].into());
+        changed
+            .files
+            .insert("services/billing/api/B.java".into(), [4].into());
+        changed.files.insert("tools/c.py".into(), [5].into());
+        let groups = by_component(&changed, &project.project);
+        let keys: Vec<(&str, Vec<&String>)> = groups
+            .iter()
+            .map(|(f, c)| (f.as_str(), c.files.keys().collect()))
+            .collect();
+        assert_eq!(
+            keys,
+            [
+                ("", vec![&"tools/c.py".to_owned()]),
+                ("services/billing", vec![&"src/A.java".to_owned()]),
+                ("services/billing/api", vec![&"B.java".to_owned()]),
+            ],
+            "the deepest folder wins"
         );
     }
 }

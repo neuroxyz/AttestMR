@@ -237,7 +237,7 @@ pub struct SandboxRunner<'a> {
     pub base: PathBuf,
     /// Proofs in the project's own language and build, for repositories
     /// that are not Python or TypeScript.
-    pub native: Option<&'a crate::native_proof::NativeProofs>,
+    pub native: Option<&'a crate::native_proof::NativeSet>,
 }
 
 fn classify(outcome: Option<&Outcome>, timed_out: bool) -> RunOutcome {
@@ -450,20 +450,37 @@ impl ProofRunner for SandboxRunner<'_> {
             Revision::Head => self.head.clone(),
             Revision::Base => self.base.clone(),
         };
-        if let Some(native) = self.native {
+        if let Some(set) = self.native {
+            let python_or_ts = |l: &str| {
+                matches!(
+                    l.to_ascii_lowercase().as_str(),
+                    "python" | "typescript" | "javascript"
+                )
+            };
             match proof {
-                Proof::FailingTest { code, path, .. } => {
-                    let Some(path) = path else {
-                        return RunOutcome::Other(
-                            "a test in this repository's language needs a `path` for the file"
-                                .into(),
-                        );
-                    };
-                    return native
-                        .run_test(&root, revision, path, code, self.sandbox, self.config)
-                        .await;
+                Proof::FailingTest {
+                    code,
+                    path: Some(path),
+                    ..
+                } => {
+                    // A proof in a Python or TypeScript component runs as
+                    // pytest or vitest below.
+                    if let Some(native) = set.pick(path) {
+                        return native
+                            .run_test(&root, revision, path, code, self.sandbox, self.config)
+                            .await;
+                    }
                 }
-                Proof::Counterexample { .. } => {
+                Proof::FailingTest {
+                    path: None,
+                    language,
+                    ..
+                } if !python_or_ts(language) => {
+                    return RunOutcome::Other(
+                        "a test in this repository's language needs a `path` for the file".into(),
+                    );
+                }
+                Proof::Counterexample { .. } if set.pick("").is_some() => {
                     return RunOutcome::Other(
                         "write the counterexample as a FailingTest in this repository's test framework".into(),
                     );
@@ -473,14 +490,16 @@ impl ProofRunner for SandboxRunner<'_> {
                     files,
                     expected_signal,
                 } => {
-                    return match native
-                        .run_script(&root, revision, command, files, self.sandbox, self.config)
-                        .await
-                    {
-                        Ok(out) if out.timed_out => RunOutcome::Timeout,
-                        Ok(out) => signal_outcome(&out, expected_signal),
-                        Err(o) => o,
-                    };
+                    if let Some(native) = set.default_runner() {
+                        return match native
+                            .run_script(&root, revision, command, files, self.sandbox, self.config)
+                            .await
+                        {
+                            Ok(out) if out.timed_out => RunOutcome::Timeout,
+                            Ok(out) => signal_outcome(&out, expected_signal),
+                            Err(o) => o,
+                        };
+                    }
                 }
                 _ => {}
             }
