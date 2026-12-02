@@ -100,3 +100,91 @@ fn planted_postmortem_is_found_for_the_same_function() {
         "INC-142"
     );
 }
+
+#[test]
+fn embeddings_find_incidents_that_share_no_words_with_the_change() {
+    use attestmr_analysis::memory::{MemoryDoc, Vectors};
+    let dir = tempfile::tempdir().unwrap();
+    let doc = |id: &str, kind, title: &str, body: &str| MemoryDoc {
+        id: id.into(),
+        kind,
+        title: title.into(),
+        body: body.into(),
+        files: vec![],
+        url: None,
+    };
+    let docs = vec![
+        doc(
+            "INC-7",
+            MemoryKind::Postmortem,
+            "Customers billed twice",
+            "A gateway timeout led to a duplicate charge.",
+        ),
+        doc(
+            "INC-8",
+            MemoryKind::Postmortem,
+            "Search outage",
+            "The index ran out of disk.",
+        ),
+        doc(
+            "abc123",
+            MemoryKind::BugFix,
+            "fix(resubmit_order): guard against double submit",
+            "Idempotency key.",
+        ),
+    ];
+    let memory = Memory::rebuild(dir.path(), &docs).unwrap();
+    let symbols = vec!["resubmit_order".to_owned()];
+    let files = vec!["src/checkout/submit.py".to_owned()];
+
+    let keyword = memory.notes(&symbols, &files, 5).unwrap();
+    assert!(
+        keyword.iter().all(|n| n.id != "INC-7"),
+        "no shared words with INC-7"
+    );
+
+    // Vectors made by hand: the change points the way INC-7 and the fix do.
+    let vectors = Vectors {
+        model: "m".into(),
+        ids: vec!["INC-7".into(), "INC-8".into(), "abc123".into()],
+        vectors: vec![
+            vec![0.9, 0.1, 0.0],
+            vec![0.0, 0.0, 1.0],
+            vec![0.8, 0.3, 0.0],
+        ],
+    };
+    Memory::save_vectors(dir.path(), &vectors).unwrap();
+    let loaded = Memory::load_vectors(dir.path(), "m").unwrap();
+    assert!(
+        Memory::load_vectors(dir.path(), "other-model").is_none(),
+        "vectors of another model are not mixed in"
+    );
+    let query = [1.0f32, 0.0, 0.0];
+    let notes = memory
+        .hybrid_notes(&symbols, &files, 5, Some((&loaded, &query)))
+        .unwrap();
+    let ids: Vec<&str> = notes.iter().map(|n| n.id.as_str()).collect();
+    assert_eq!(
+        ids[0], "abc123",
+        "found by both searches, so first: {ids:?}"
+    );
+    let inc7 = notes
+        .iter()
+        .find(|n| n.id == "INC-7")
+        .expect("semantic match");
+    assert!(inc7.matched.starts_with("similar to the change"));
+    assert_eq!(inc7.title, "Customers billed twice");
+    assert!(
+        !ids.contains(&"INC-8"),
+        "a weaker match (cosine 0.64 against 0.99) stays out"
+    );
+
+    // Without vectors the result is the keyword search.
+    let plain: Vec<String> = memory
+        .hybrid_notes(&symbols, &files, 5, None)
+        .unwrap()
+        .into_iter()
+        .map(|n| n.id)
+        .collect();
+    assert_eq!(plain, keyword.into_iter().map(|n| n.id).collect::<Vec<_>>());
+}

@@ -1,7 +1,10 @@
 //! Incident memory: postmortems, bug-fix commits and closed bug issues,
 //! searchable with BM25 (tantivy) by text, symbol names and file paths. No
-//! external service is needed. Matches are shown to reviewers as history
-//! notes; history raises attention but never replaces proof.
+//! external service is needed. Optional embeddings, computed elsewhere and
+//! stored next to the index, add semantic matches: an incident about "double
+//! charge on retry" can then surface for a change to `retry_payment` that
+//! shares no words with it. Matches are shown to reviewers as history notes;
+//! history raises attention but never replaces proof.
 
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
@@ -385,6 +388,184 @@ impl Memory {
     }
 }
 
+/// Embeddings of the indexed documents, for one model.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Vectors {
+    pub model: String,
+    pub ids: Vec<String>,
+    pub vectors: Vec<Vec<f32>>,
+}
+
+const VECTORS_FILE: &str = "vectors.json";
+
+/// What gets embedded for a document: its title, opening text and files.
+pub fn embedding_text(d: &MemoryDoc) -> String {
+    let body: String = d.body.chars().take(2000).collect();
+    format!("{}\n{}\nfiles: {}", d.title, body, d.files.join(", "))
+}
+
+/// Query text for a change: the changed symbols and files.
+pub fn change_query(symbols: &[String], files: &[String]) -> String {
+    format!(
+        "changed functions: {}\nchanged files: {}",
+        symbols.join(", "),
+        files.join(", ")
+    )
+}
+
+fn cosine(a: &[f32], b: &[f32]) -> f32 {
+    if a.len() != b.len() || a.is_empty() {
+        return 0.0;
+    }
+    let (mut dot, mut na, mut nb) = (0.0f32, 0.0f32, 0.0f32);
+    for (x, y) in a.iter().zip(b) {
+        dot += x * y;
+        na += x * x;
+        nb += y * y;
+    }
+    if na == 0.0 || nb == 0.0 {
+        0.0
+    } else {
+        dot / (na.sqrt() * nb.sqrt())
+    }
+}
+
+/// Reciprocal-rank fusion constant: dampens the lead of the very first ranks.
+const RRF_K: f32 = 60.0;
+/// Below this cosine similarity a semantic match is noise.
+const MIN_SIMILARITY: f32 = 0.3;
+/// Unrelated texts still score well above zero with most embedding models
+/// (around 0.5 with some), so only matches close to the best one count.
+const SIMILARITY_MARGIN: f32 = 0.05;
+
+impl Memory {
+    pub fn save_vectors(dir: &Path, v: &Vectors) -> Result<(), MemoryError> {
+        let text = serde_json::to_string(v).map_err(|e| std::io::Error::other(e.to_string()))?;
+        std::fs::write(dir.join(VECTORS_FILE), text)?;
+        Ok(())
+    }
+
+    /// The stored embeddings, if they were made with `model`.
+    pub fn load_vectors(dir: &Path, model: &str) -> Option<Vectors> {
+        let text = std::fs::read_to_string(dir.join(VECTORS_FILE)).ok()?;
+        let v: Vectors = serde_json::from_str(&text).ok()?;
+        (v.model == model && v.ids.len() == v.vectors.len()).then_some(v)
+    }
+
+    fn note_by_id(
+        &self,
+        id: &str,
+        score: f32,
+        matched: &str,
+    ) -> Result<Option<HistoryNote>, MemoryError> {
+        let searcher = self.index.reader()?.searcher();
+        let f = &self.fields;
+        let term = tantivy::Term::from_field_text(f.id, id);
+        let query = tantivy::query::TermQuery::new(term, tantivy::schema::IndexRecordOption::Basic);
+        let Some((_, addr)) = searcher
+            .search(&query, &TopDocs::with_limit(1).order_by_score())?
+            .into_iter()
+            .next()
+        else {
+            return Ok(None);
+        };
+        let d: TantivyDocument = searcher.doc(addr)?;
+        let text = |field: Field| {
+            d.get_first(field)
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_owned()
+        };
+        let body = text(f.body);
+        Ok(Some(HistoryNote {
+            id: id.to_owned(),
+            kind: serde_json::from_value(serde_json::json!(text(f.kind)))
+                .unwrap_or(MemoryKind::BugFix),
+            title: text(f.title),
+            snippet: body
+                .lines()
+                .filter(|l| !l.trim().is_empty())
+                .take(4)
+                .collect::<Vec<_>>()
+                .join(" ")
+                .chars()
+                .take(300)
+                .collect(),
+            url: Some(text(f.url)).filter(|u| !u.is_empty()),
+            score,
+            matched: matched.to_owned(),
+            related: Vec::new(),
+        }))
+    }
+
+    /// Keyword notes fused with the documents nearest to `query` by
+    /// reciprocal rank, so a document either search ranks well comes first.
+    /// Without vectors this is `notes`.
+    pub fn hybrid_notes(
+        &self,
+        symbols: &[String],
+        files: &[String],
+        limit: usize,
+        semantic: Option<(&Vectors, &[f32])>,
+    ) -> Result<Vec<HistoryNote>, MemoryError> {
+        let keyword = self.notes(symbols, files, limit * 2)?;
+        let Some((vectors, query)) = semantic else {
+            let mut k = keyword;
+            k.truncate(limit);
+            return Ok(k);
+        };
+        let mut near: Vec<(f32, &String)> = vectors
+            .ids
+            .iter()
+            .zip(&vectors.vectors)
+            .map(|(id, v)| (cosine(query, v), id))
+            .filter(|(sim, _)| *sim >= MIN_SIMILARITY)
+            .collect();
+        near.sort_by(|a, b| b.0.total_cmp(&a.0));
+        let best = near.first().map_or(0.0, |n| n.0);
+        near.retain(|(sim, _)| *sim >= best - SIMILARITY_MARGIN);
+        near.truncate(limit * 2);
+        let mut fused: Vec<HistoryNote> = Vec::new();
+        for (rank, mut n) in keyword.into_iter().enumerate() {
+            n.score = 1.0 / (RRF_K + rank as f32 + 1.0);
+            fused.push(n);
+        }
+        for (rank, (sim, id)) in near.into_iter().enumerate() {
+            let rrf = 1.0 / (RRF_K + rank as f32 + 1.0);
+            // Fix commits folded into an incident count for the incident.
+            if let Some(n) = fused
+                .iter_mut()
+                .find(|n| &n.id == id || n.related.contains(id))
+            {
+                n.score += rrf;
+            } else if let Some(n) =
+                self.note_by_id(id, rrf, &format!("similar to the change ({sim:.2})"))?
+            {
+                fused.push(n);
+            }
+        }
+        fused.sort_by(|a, b| b.score.total_cmp(&a.score));
+        fused.truncate(limit);
+        Ok(fused)
+    }
+}
+
+/// Postmortems, bug-fix commits and issues for one repository.
+pub fn collect_docs(
+    repo: &Path,
+    head: &str,
+    dirs: &[String],
+    max_commits: usize,
+    issues: Option<&dyn IssueSource>,
+) -> Vec<MemoryDoc> {
+    let mut docs = postmortems(repo, dirs);
+    docs.extend(bug_fix_commits(repo, head, max_commits));
+    if let Some(src) = issues {
+        docs.extend(src.closed_bug_issues());
+    }
+    docs
+}
+
 /// Indexes postmortems, bug-fix commits and any issue source.
 pub fn index_repo(
     data_dir: &Path,
@@ -394,11 +575,7 @@ pub fn index_repo(
     max_commits: usize,
     issues: Option<&dyn IssueSource>,
 ) -> Result<(Memory, usize), MemoryError> {
-    let mut docs = postmortems(repo, dirs);
-    docs.extend(bug_fix_commits(repo, head, max_commits));
-    if let Some(src) = issues {
-        docs.extend(src.closed_bug_issues());
-    }
+    let docs = collect_docs(repo, head, dirs, max_commits, issues);
     let n = docs.len();
     Ok((Memory::rebuild(&Memory::dir(data_dir, repo), &docs)?, n))
 }

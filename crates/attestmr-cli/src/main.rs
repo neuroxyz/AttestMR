@@ -536,17 +536,7 @@ async fn main() -> Result<()> {
             let ctx =
                 context::Context::load(&cli.config, cli.data_dir.as_deref(), cli.allow_same_model)
                     .await?;
-            let cfg = &ctx.config.memory;
-            let (_, n) = attestmr_analysis::memory::index_repo(
-                &ctx.data_dir,
-                &repo,
-                "HEAD",
-                &cfg.postmortem_dirs,
-                cfg.max_fix_commits,
-                None,
-            )?;
-            writeln!(out, "indexed {n} incident document(s)")?;
-            Ok(())
+            commands::memory_index(&ctx, &repo, &mut out).await
         }
         Command::Security {
             command: SecurityCommand::RefreshPopular { limit },

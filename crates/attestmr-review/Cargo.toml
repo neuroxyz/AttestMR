@@ -10,7 +10,6 @@ repository.workspace = true
 
 [dependencies]
 async-trait.workspace = true
-ignore.workspace = true
 attestmr-analysis.workspace = true
 attestmr-core.workspace = true
 attestmr-learn.workspace = true
@@ -20,11 +19,13 @@ attestmr-sandbox.workspace = true
 attestmr-security.workspace = true
 attestmr-spec.workspace = true
 attestmr-workers.workspace = true
+ignore.workspace = true
 schemars.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tempfile.workspace = true
 tokio.workspace = true
+tracing.workspace = true
 
 [dev-dependencies]
 async-trait.workspace = true

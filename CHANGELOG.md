@@ -32,6 +32,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`== 16500` to `> 0`); high when the bound is 0 or -1.
 - A demo repository in `examples/demo-invoices` with an honest and a
   cheating branch.
+- Semantic search for incident memory through any OpenAI-compatible
+  `/embeddings` endpoint, local ones included, fused with the keyword index
+  (`[memory.embeddings]`).
 - `attestmr-bench run --only/--limit` to pick merge requests.
 
 ### Fixed

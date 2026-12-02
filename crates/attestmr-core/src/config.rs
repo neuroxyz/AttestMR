@@ -523,6 +523,29 @@ pub struct MemoryConfig {
     /// Matches shown to reviewers per change.
     #[serde(default = "default_memory_hits")]
     pub max_notes: usize,
+    /// Semantic search next to the keyword index, through an OpenAI-compatible
+    /// `/embeddings` endpoint (OpenAI, Gemini, Ollama, vLLM, ...). Indexing
+    /// sends postmortem and commit text to that endpoint; use a local one if
+    /// that text must stay in-house.
+    #[serde(default)]
+    pub embeddings: Option<EmbeddingsConfig>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct EmbeddingsConfig {
+    /// A `[providers.<name>]` entry of kind `openai_compatible`; its base URL
+    /// and key are used. It needs no roles.
+    pub provider: String,
+    /// Embedding model, e.g. `text-embedding-3-small` or `nomic-embed-text`.
+    pub model: String,
+    /// Texts per request.
+    #[serde(default = "default_embed_batch")]
+    pub batch: usize,
+}
+
+fn default_embed_batch() -> usize {
+    64
 }
 
 fn default_postmortem_dirs() -> Vec<String> {
@@ -548,6 +571,7 @@ impl Default for MemoryConfig {
             postmortem_dirs: default_postmortem_dirs(),
             max_fix_commits: default_fix_commits(),
             max_notes: default_memory_hits(),
+            embeddings: None,
         }
     }
 }
@@ -1293,6 +1317,28 @@ impl Config {
                 return Err(CoreError::Config(format!(
                     "workers.default names unknown agent {d:?}"
                 )));
+            }
+        }
+        if let Some(e) = &self.memory.embeddings {
+            match self.providers.get(&e.provider) {
+                None => {
+                    return Err(CoreError::Config(format!(
+                        "memory.embeddings.provider: no [providers.{}]",
+                        e.provider
+                    )))
+                }
+                Some(p) if p.kind != ProviderKind::OpenaiCompatible => {
+                    return Err(CoreError::Config(format!(
+                        "memory.embeddings.provider: [providers.{}] must be kind = \"openai_compatible\"",
+                        e.provider
+                    )))
+                }
+                Some(_) => {}
+            }
+            if e.batch == 0 {
+                return Err(CoreError::Config(
+                    "memory.embeddings.batch must be at least 1".into(),
+                ));
             }
         }
         for (name, a) in &self.workers.agents {

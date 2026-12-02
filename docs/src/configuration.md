@@ -41,6 +41,14 @@ Incident memory: past incidents and bug fixes shown to reviewers.
 | `max_notes` | integer | `8` | Matches shown to reviewers per change. |
 | `postmortem_dirs` | list of string | see `attestmr init` | Folders (relative to the repository) with postmortems or incident write-ups. |
 
+## `[memory.embeddings]`
+
+| Key | Type | Default | Description |
+|---|---|---|---|
+| `batch` | integer | `64` | Texts per request. |
+| `model` | string |  | Embedding model, e.g. `text-embedding-3-small` or `nomic-embed-text`. |
+| `provider` | string |  | A `[providers.<name>]` entry of kind `openai_compatible`; its base URL and key are used. It needs no roles. |
+
 ## `[paths]`
 
 | Key | Type | Default | Description |

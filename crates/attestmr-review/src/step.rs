@@ -209,11 +209,15 @@ impl StepHandler for ReviewStep {
             let symbols: Vec<String> =
                 serde_json::from_value(risk["changed_symbols"].clone()).unwrap_or_default();
             let files: Vec<String> = changed.files.keys().cloned().collect();
-            let notes = attestmr_analysis::memory::Memory::open(
-                &attestmr_analysis::memory::Memory::dir(&s.code.data_dir, &repo),
+            let notes = history_notes(
+                config,
+                &s.code.redactor,
+                &s.code.data_dir,
+                &repo,
+                &symbols,
+                &files,
             )
-            .and_then(|m| m.notes(&symbols, &files, config.memory.max_notes))
-            .unwrap_or_default();
+            .await;
             history = notes.clone();
             let input = ReviewInput {
                 spec: spec.clone(),
@@ -365,6 +369,52 @@ impl StepHandler for ReviewStep {
             "related_incidents": history,
         })))
     }
+}
+
+/// Incident notes for a change: keyword matches, fused with semantic ones
+/// when embeddings are configured and indexed. Memory is advisory, so any
+/// failure here only means fewer notes.
+async fn history_notes(
+    config: &attestmr_core::Config,
+    redactor: &attestmr_core::Redactor,
+    data_dir: &std::path::Path,
+    repo: &std::path::Path,
+    symbols: &[String],
+    files: &[String],
+) -> Vec<attestmr_analysis::memory::HistoryNote> {
+    use attestmr_analysis::memory::{change_query, Memory};
+    let dir = Memory::dir(data_dir, repo);
+    let Ok(memory) = Memory::open(&dir) else {
+        return Vec::new();
+    };
+    let limit = config.memory.max_notes;
+    let embedder = match attestmr_llm::embed::from_config(config, redactor) {
+        Ok(e) => e,
+        Err(e) => {
+            tracing::warn!("embeddings unavailable, using keyword search only: {e}");
+            None
+        }
+    };
+    let mut query_vec = None;
+    let mut vectors = None;
+    if let Some(embedder) = embedder {
+        if let Some(v) = Memory::load_vectors(&dir, embedder.model()) {
+            match embedder.embed(&[change_query(symbols, files)]).await {
+                Ok(mut q) if !q.is_empty() => {
+                    query_vec = Some(q.remove(0));
+                    vectors = Some(v);
+                }
+                Ok(_) => {}
+                Err(e) => {
+                    tracing::warn!("embedding the change failed, using keyword search only: {e}")
+                }
+            }
+        }
+    }
+    let semantic = vectors.as_ref().zip(query_vec.as_deref());
+    memory
+        .hybrid_notes(symbols, files, limit, semantic)
+        .unwrap_or_default()
 }
 
 #[cfg(test)]

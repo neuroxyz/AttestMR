@@ -3,6 +3,7 @@
 
 pub mod anthropic;
 pub mod cost;
+pub mod embed;
 pub mod error;
 mod http;
 pub mod hygiene;

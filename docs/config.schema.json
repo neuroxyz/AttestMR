@@ -303,6 +303,31 @@
       ],
       "type": "object"
     },
+    "EmbeddingsConfig": {
+      "additionalProperties": false,
+      "properties": {
+        "batch": {
+          "default": 64,
+          "description": "Texts per request.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "model": {
+          "description": "Embedding model, e.g. `text-embedding-3-small` or `nomic-embed-text`.",
+          "type": "string"
+        },
+        "provider": {
+          "description": "A `[providers.<name>]` entry of kind `openai_compatible`; its base URL\nand key are used. It needs no roles.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "provider",
+        "model"
+      ],
+      "type": "object"
+    },
     "FindingSeverity": {
       "enum": [
         "low",
@@ -545,6 +570,18 @@
       "additionalProperties": false,
       "description": "Incident memory: past incidents and bug fixes shown to reviewers.",
       "properties": {
+        "embeddings": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EmbeddingsConfig"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Semantic search next to the keyword index, through an OpenAI-compatible\n`/embeddings` endpoint (OpenAI, Gemini, Ollama, vLLM, ...). Indexing\nsends postmortem and commit text to that endpoint; use a local one if\nthat text must stay in-house."
+        },
         "max_fix_commits": {
           "default": 2000,
           "description": "How many bug-fix commits to index, newest first.",
@@ -1530,6 +1567,7 @@
     "memory": {
       "$ref": "#/$defs/MemoryConfig",
       "default": {
+        "embeddings": null,
         "max_fix_commits": 2000,
         "max_notes": 8,
         "postmortem_dirs": [

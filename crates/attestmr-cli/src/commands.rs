@@ -1215,3 +1215,40 @@ pub fn check(
     }
     Ok(())
 }
+
+/// Rebuilds incident memory; with `[memory.embeddings]`, also embeds every
+/// document for semantic search.
+pub async fn memory_index(ctx: &Context, repo: &Path, out: &mut impl Write) -> Result<()> {
+    use attestmr_analysis::memory::{collect_docs, embedding_text, Memory, Vectors};
+    let cfg = &ctx.config.memory;
+    let docs = collect_docs(
+        repo,
+        "HEAD",
+        &cfg.postmortem_dirs,
+        cfg.max_fix_commits,
+        None,
+    );
+    let dir = Memory::dir(&ctx.data_dir, repo);
+    Memory::rebuild(&dir, &docs)?;
+    writeln!(out, "indexed {} incident document(s)", docs.len())?;
+    let redactor = attestmr_core::Redactor::new();
+    if let Some(embedder) = attestmr_llm::embed::from_config(&ctx.config, &redactor)? {
+        let texts: Vec<String> = docs.iter().map(embedding_text).collect();
+        let vectors = embedder.embed(&texts).await?;
+        Memory::save_vectors(
+            &dir,
+            &Vectors {
+                model: embedder.model().to_owned(),
+                ids: docs.iter().map(|d| d.id.clone()).collect(),
+                vectors,
+            },
+        )?;
+        writeln!(
+            out,
+            "embedded {} document(s) with {}",
+            docs.len(),
+            embedder.model()
+        )?;
+    }
+    Ok(())
+}
