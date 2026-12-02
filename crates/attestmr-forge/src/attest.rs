@@ -200,6 +200,113 @@ pub async fn predicate(
     }))
 }
 
+/// Change-management controls this evidence speaks to. These are pointers
+/// for an auditor, not a claim of compliance.
+pub const CONTROLS: &[(&str, &str)] = &[
+    (
+        "ISO/IEC 27001:2022 A.8.32",
+        "Change management: changes are reviewed, tested and approved",
+    ),
+    ("ISO/IEC 27001:2022 A.8.25", "Secure development life cycle"),
+    (
+        "ISO/IEC 27001:2022 A.8.29",
+        "Security testing in development and acceptance",
+    ),
+    (
+        "SOC 2 CC8.1",
+        "Changes are authorised, designed, tested, approved and implemented",
+    ),
+];
+
+/// Everything an auditor asks about one change: the attestation's facts, the
+/// team's rules and how they came out, the report, and the controls served.
+pub async fn evidence(
+    store: &attestmr_core::Store,
+    data_dir: &std::path::Path,
+    run: &attestmr_core::Run,
+    config: &attestmr_core::Config,
+) -> Result<(Value, String), crate::ForgeError> {
+    let facts = predicate(store, data_dir, run, config).await?;
+    let report = crate::step::local_report(store, data_dir, run, config)
+        .await
+        .ok();
+    let outcomes = crate::step::rules_for(store, run, config)
+        .await
+        .unwrap_or_default();
+    let json = json!({
+        "facts": facts,
+        "policy_rules": outcomes,
+        "controls": CONTROLS.iter().map(|(id, what)| json!({"id": id, "about": what})).collect::<Vec<_>>(),
+    });
+    let mut md = format!("# Change evidence: run {}\n\n", run.id);
+    md.push_str(&format!(
+        "- Repository: `{}`, base `{}`\n",
+        run.repo, run.base_ref
+    ));
+    if let Some(by) = facts["spec"]["approved_by"].as_str() {
+        md.push_str(&format!(
+            "- Spec approved by: {by} (hash `{}`)\n",
+            facts["spec"]["hash"].as_str().unwrap_or("")
+        ));
+    }
+    let approvers: Vec<&str> = facts["approvals"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|a| a["by"].as_str())
+        .collect();
+    md.push_str(&format!(
+        "- Merge request approved by: {}\n",
+        if approvers.is_empty() {
+            "nobody yet".to_owned()
+        } else {
+            approvers.join(", ")
+        }
+    ));
+    if let Some(agent) = facts["authors"]["coding_agent"].as_object() {
+        md.push_str(&format!(
+            "- Written by: coding agent {} ({})\n",
+            agent.get("name").and_then(Value::as_str).unwrap_or("?"),
+            agent
+                .get("model")
+                .and_then(Value::as_str)
+                .unwrap_or("default model")
+        ));
+    }
+    md.push_str("\n## Checks\n\n");
+    for c in facts["checks"].as_array().into_iter().flatten() {
+        md.push_str(&format!(
+            "- {}: {}\n",
+            c["step"].as_str().unwrap_or(""),
+            c["status"].as_str().unwrap_or("")
+        ));
+    }
+    if !outcomes.is_empty() {
+        md.push_str("\n## Team policy\n\n");
+        for o in &outcomes {
+            md.push_str(&format!(
+                "- {}: {:?}{}\n",
+                o.rule,
+                o.state,
+                if o.detail.is_empty() {
+                    String::new()
+                } else {
+                    format!(" ({})", o.detail)
+                }
+            ));
+        }
+    }
+    md.push_str("\n## Controls this evidence supports\n\n");
+    for (id, what) in CONTROLS {
+        md.push_str(&format!("- {id}: {what}\n"));
+    }
+    if let Some(r) = report {
+        md.push_str("\n## Report\n\n");
+        md.push_str(&r.markdown);
+    }
+    Ok((json, md))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

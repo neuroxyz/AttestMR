@@ -8,6 +8,7 @@ pub mod azure;
 pub mod bitbucket;
 pub mod github;
 pub mod gitlab;
+pub mod policy_rules;
 pub mod push;
 pub mod report;
 pub mod step;

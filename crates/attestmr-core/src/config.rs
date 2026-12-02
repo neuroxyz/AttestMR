@@ -541,6 +541,36 @@ pub struct MemoryConfig {
     pub embeddings: Option<EmbeddingsConfig>,
 }
 
+/// A rule of the team's own: when its condition holds for a change, its
+/// requirements must too.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PolicyRule {
+    pub name: String,
+    /// Applies when a changed file matches one of these globs.
+    #[serde(default)]
+    pub paths: Vec<String>,
+    /// Applies when the change adds or upgrades a dependency.
+    #[serde(default)]
+    pub new_dependency: bool,
+    /// Applies when the change touches migration files.
+    #[serde(default)]
+    pub migrations: bool,
+    /// Requires this many merge request approvals.
+    #[serde(default)]
+    pub approvals: u32,
+    /// Only approvals by these users count (empty: anyone).
+    #[serde(default)]
+    pub approvers: Vec<String>,
+    /// New dependencies must have one of these licences (SPDX ids).
+    #[serde(default)]
+    pub licenses: Vec<String>,
+    /// Migrations must be reversible: no IRREVERSIBLE finding and, when
+    /// proven, a clean round trip.
+    #[serde(default)]
+    pub rollback: bool,
+}
+
 /// Database migrations: static rules always; with `database` set, new SQL
 /// migrations are also run up and down on a real database in the sandbox.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -958,6 +988,9 @@ pub struct PolicyConfig {
     pub budgets: BudgetConfig,
     #[serde(default)]
     pub migrations: MigrationPolicy,
+    /// The team's own rules, enforced on every run and exported as evidence.
+    #[serde(default)]
+    pub rules: Vec<PolicyRule>,
     /// Run everything but block nothing: no inline comments, a passing
     /// commit status that says what would have blocked, and the merge
     /// request left as a draft. For trying AttestMR out before trusting it.
@@ -1183,6 +1216,7 @@ impl Default for PolicyConfig {
             budgets: BudgetConfig::default(),
             shadow: false,
             migrations: MigrationPolicy::default(),
+            rules: Vec::new(),
             routing: default_routing(),
             spec_approvers: Vec::new(),
             required_approvers: Vec::new(),

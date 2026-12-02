@@ -68,6 +68,27 @@ async fn the_signed_record_names_approvers_and_results() {
     assert_eq!(p["results"]["review_findings"], 1);
     assert_eq!(p["checks"].as_array().unwrap().len(), 2);
 
+    let mut config = Config::default();
+    config.policy.rules.push(attestmr_core::config::PolicyRule {
+        name: "everything needs one approval".into(),
+        paths: vec!["**".into()],
+        new_dependency: false,
+        migrations: false,
+        approvals: 1,
+        approvers: vec![],
+        licenses: vec![],
+        rollback: false,
+    });
+    let (json, md) = attestmr_forge::attest::evidence(&store, data.path(), &run, &config)
+        .await
+        .unwrap();
+    assert!(
+        md.contains("Spec approved by: alice") && md.contains("Merge request approved by: bob"),
+        "{md}"
+    );
+    assert!(md.contains("ISO/IEC 27001:2022 A.8.32") && md.contains("SOC 2 CC8.1"));
+    assert!(json["controls"].as_array().unwrap().len() >= 4);
+
     let (private, public) = attestmr_forge::attest::keygen();
     let st = statement("git+/srv/invoices@attestmr/x", &"c".repeat(40), p);
     let back = verify(&sign(&st, &private).unwrap(), &public).unwrap();

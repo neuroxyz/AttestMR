@@ -36,6 +36,8 @@ pub struct ReportInput<'a> {
     pub usage: Vec<UsageRecord>,
     /// The models ran on the organisation's own servers (`privacy.air_gapped`).
     pub air_gapped: bool,
+    /// The team's `[[policy.rules]]`, evaluated on this run.
+    pub rules: Vec<crate::policy_rules::RuleOutcome>,
     /// Link to the run's event log, when a server is configured.
     pub events_url: Option<String>,
     /// Human `/attestmr dismiss` decisions, applied over the step outputs so
@@ -309,6 +311,13 @@ pub fn render(input: &ReportInput) -> Report {
             "{n} {what} finding(s) could not be read; see the event log"
         ));
     }
+    for r in input
+        .rules
+        .iter()
+        .filter(|r| r.state == crate::policy_rules::RuleState::Failed)
+    {
+        blocking.push(format!("policy rule \"{}\" fails: {}", r.rule, r.detail));
+    }
     let api_breaks: Vec<&Value> = test["api_breaks"]
         .as_array()
         .into_iter()
@@ -520,6 +529,28 @@ pub fn render(input: &ReportInput) -> Report {
         md.push('\n');
     }
 
+    let applied: Vec<&crate::policy_rules::RuleOutcome> = input
+        .rules
+        .iter()
+        .filter(|r| r.state != crate::policy_rules::RuleState::NotApplicable)
+        .collect();
+    if !applied.is_empty() {
+        md.push_str("### Team policy\n\n");
+        for r in applied {
+            let mark = match r.state {
+                crate::policy_rules::RuleState::Passed => "passes",
+                crate::policy_rules::RuleState::Pending => "pending",
+                _ => "**fails**",
+            };
+            let detail = if r.detail.is_empty() {
+                String::new()
+            } else {
+                format!(": {}", esc(&r.detail))
+            };
+            let _ = writeln!(md, "- {} {mark}{detail}", esc(&r.rule));
+        }
+        md.push('\n');
+    }
     let flaky: Vec<&str> = test["commands"]
         .as_array()
         .into_iter()

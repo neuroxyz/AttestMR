@@ -120,6 +120,15 @@ enum Command {
         #[command(subcommand)]
         command: ProofCommand,
     },
+    /// Audit evidence for a run (ISO 27001, SOC 2 change management):
+    /// approvals, checks, team policy outcomes and the signed attestation.
+    Evidence {
+        run: String,
+        #[arg(long, default_value = "evidence")]
+        out: PathBuf,
+        #[arg(long, default_value = "ATTESTMR_SIGNING_KEY")]
+        key_env: String,
+    },
     /// Signed in-toto attestations of runs: who wrote it, what checked it,
     /// who approved it.
     Attest {
@@ -629,6 +638,16 @@ async fn main() -> Result<()> {
                 context::Context::load(&cli.config, cli.data_dir.as_deref(), cli.allow_same_model)
                     .await?;
             commands::proof_run(&ctx, &run, &finding, &mut out).await
+        }
+        Command::Evidence {
+            run,
+            out: dir,
+            key_env,
+        } => {
+            let ctx =
+                context::Context::load(&cli.config, cli.data_dir.as_deref(), cli.allow_same_model)
+                    .await?;
+            commands::evidence(&ctx, &run, &dir, &key_env, &mut out).await
         }
         Command::Attest { command } => match command {
             AttestCommand::Keygen => {

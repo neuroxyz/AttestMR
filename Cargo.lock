@@ -344,6 +344,7 @@ dependencies = [
  "attestmr-testkit",
  "base64 0.22.1",
  "ed25519-dalek",
+ "globset",
  "jsonwebtoken",
  "reqwest",
  "serde",

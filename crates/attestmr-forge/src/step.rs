@@ -180,6 +180,7 @@ impl StepHandler for OpenMrStep {
             replays: replays(&ctx.store, ctx.run.id).await?,
             policy: Some(policy.clone()),
             air_gapped: s.config.privacy.air_gapped,
+            rules: rule_outcomes(&ctx.store, &ctx.run, &s.config).await?,
         });
         let shadow = s.config.policy.shadow;
         // Scanner messages and proofs can quote secrets from the code under review.
@@ -421,6 +422,7 @@ pub async fn local_report(
         dismissals: dismissals(store, run.id).await?,
         replays: replays(store, run.id).await?,
         air_gapped: config.privacy.air_gapped,
+        rules: rule_outcomes(store, run, config).await?,
         policy: attestmr_learn::current_policy(store, &run.repo, &config.policy.learn)
             .await
             .ok(),
@@ -684,4 +686,54 @@ async fn replays(
         .into_iter()
         .filter_map(|e| serde_json::from_value(e.payload).ok())
         .collect())
+}
+
+/// The team's `[[policy.rules]]` evaluated on a run.
+pub async fn rules_for(
+    store: &attestmr_core::Store,
+    run: &attestmr_core::Run,
+    config: &Config,
+) -> Result<Vec<crate::policy_rules::RuleOutcome>, StepError> {
+    rule_outcomes(store, run, config).await
+}
+
+async fn rule_outcomes(
+    store: &attestmr_core::Store,
+    run: &attestmr_core::Run,
+    config: &Config,
+) -> Result<Vec<crate::policy_rules::RuleOutcome>, StepError> {
+    if config.policy.rules.is_empty() {
+        return Ok(Vec::new());
+    }
+    let out = |k: StepKind| {
+        run.step(k)
+            .and_then(|st| st.output.clone())
+            .unwrap_or(serde_json::Value::Null)
+    };
+    let branch = out(StepKind::Code)["branch"].as_str().map(String::from);
+    let changed: Vec<String> = match &branch {
+        Some(b) => attestmr_analysis::diff::changed_files(
+            std::path::Path::new(&run.repo),
+            &run.base_ref,
+            b,
+        )
+        .map(|f| f.into_iter().map(|(_, p)| p).collect())
+        .unwrap_or_default(),
+        None => Vec::new(),
+    };
+    let approved_by: Vec<String> = store
+        .events_of_kind(run.id, crate::attest::APPROVED_EVENT)
+        .await?
+        .into_iter()
+        .filter_map(|e| e.payload["by"].as_str().map(String::from))
+        .collect();
+    Ok(crate::policy_rules::evaluate(
+        &config.policy.rules,
+        &crate::policy_rules::RuleInput {
+            changed_files: &changed,
+            security: &out(StepKind::Security),
+            test: &out(StepKind::Test),
+            approved_by: &approved_by,
+        },
+    ))
 }

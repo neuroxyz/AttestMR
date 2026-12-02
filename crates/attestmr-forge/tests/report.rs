@@ -124,6 +124,7 @@ fn blocked_report_shows_every_section() {
         dismissals: vec![],
         replays: vec![],
         air_gapped: false,
+        rules: vec![],
         policy: None,
     };
     let report = render(&input);
@@ -176,6 +177,7 @@ fn ready_report_has_no_blockers() {
         dismissals: vec![],
         replays: vec![],
         air_gapped: false,
+        rules: vec![],
         policy: None,
     });
     assert!(report.ready(), "{:?}", report.blocking);
@@ -206,6 +208,7 @@ fn unreadable_findings_block_instead_of_vanishing() {
         dismissals: vec![],
         replays: vec![],
         air_gapped: false,
+        rules: vec![],
         policy: None,
     });
     assert!(!report.ready());
@@ -253,6 +256,7 @@ fn human_dismissals_unblock_without_rerunning_anything() {
         dismissals: vec![dismiss("SEC-1a2b")],
         replays: vec![],
         air_gapped: false,
+        rules: vec![],
         policy: None,
     };
     let report = render(&input);
@@ -307,6 +311,7 @@ fn learned_muting_hides_questions_but_never_proofs() {
         dismissals: vec![],
         replays: vec![],
         air_gapped: false,
+        rules: vec![],
         policy: Some(policy),
     });
     assert_eq!(
@@ -358,6 +363,7 @@ fn a_proof_that_passes_on_the_current_head_no_longer_blocks() {
         dismissals: vec![],
         replays,
         air_gapped: false,
+        rules: vec![],
         policy: None,
     };
     assert!(!render(&input(vec![])).ready());
@@ -405,6 +411,7 @@ fn air_gapped_reports_name_the_self_hosted_models() {
         dismissals: vec![],
         replays: vec![],
         air_gapped,
+        rules: vec![],
         policy: None,
     };
     let md = render(&input(true)).markdown;
@@ -446,6 +453,7 @@ fn a_refactor_that_changes_behaviour_blocks_with_the_input() {
         dismissals: vec![],
         replays: vec![],
         air_gapped: false,
+        rules: vec![],
         policy: None,
     });
     assert!(!report.ready());
@@ -493,6 +501,7 @@ fn a_migration_that_loses_data_on_rollback_blocks() {
         dismissals: vec![],
         replays: vec![],
         air_gapped: false,
+        rules: vec![],
         policy: None,
     });
     assert!(!report.ready());
@@ -541,6 +550,7 @@ fn breaking_api_changes_block_unless_the_spec_asks_for_them() {
             dismissals: vec![],
             replays: vec![],
             air_gapped: false,
+            rules: vec![],
             policy: None,
         })
     };

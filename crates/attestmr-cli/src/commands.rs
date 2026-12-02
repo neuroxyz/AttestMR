@@ -1737,3 +1737,46 @@ pub fn attest_verify(path: &Path, public: &str, out: &mut impl Write) -> Result<
     writeln!(out, "{}", serde_json::to_string_pretty(&statement)?)?;
     Ok(())
 }
+
+/// Writes the audit evidence for a run: evidence.json, evidence.md and,
+/// when a signing key is set, the signed attestation.
+pub async fn evidence(
+    ctx: &Context,
+    id: &str,
+    dir: &Path,
+    key_env: &str,
+    out: &mut impl Write,
+) -> Result<()> {
+    let run = ctx.store.load_run(parse_id(id)?).await?;
+    let (json, md) =
+        attestmr_forge::attest::evidence(&ctx.store, &ctx.data_dir, &run, &ctx.config).await?;
+    std::fs::create_dir_all(dir)?;
+    std::fs::write(
+        dir.join("evidence.json"),
+        serde_json::to_string_pretty(&json)?,
+    )?;
+    std::fs::write(dir.join("evidence.md"), ctx.redactor.redact_str(&md))?;
+    writeln!(
+        out,
+        "wrote {} and {}",
+        dir.join("evidence.json").display(),
+        dir.join("evidence.md").display()
+    )?;
+    if std::env::var(key_env).is_ok() {
+        let mut sink = Vec::new();
+        attest(
+            ctx,
+            id,
+            key_env,
+            Some(&dir.join("attestation.intoto.json")),
+            &mut sink,
+        )
+        .await?;
+        writeln!(
+            out,
+            "wrote {}",
+            dir.join("attestation.intoto.json").display()
+        )?;
+    }
+    Ok(())
+}

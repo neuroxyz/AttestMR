@@ -897,6 +897,14 @@
           },
           "type": "array"
         },
+        "rules": {
+          "default": [],
+          "description": "The team's own rules, enforced on every run and exported as evidence.",
+          "items": {
+            "$ref": "#/$defs/PolicyRule"
+          },
+          "type": "array"
+        },
         "shadow": {
           "default": false,
           "description": "Run everything but block nothing: no inline comments, a passing\ncommit status that says what would have blocked, and the merge\nrequest left as a draft. For trying AttestMR out before trusting it.",
@@ -911,6 +919,65 @@
           "type": "array"
         }
       },
+      "type": "object"
+    },
+    "PolicyRule": {
+      "additionalProperties": false,
+      "description": "A rule of the team's own: when its condition holds for a change, its\nrequirements must too.",
+      "properties": {
+        "approvals": {
+          "default": 0,
+          "description": "Requires this many merge request approvals.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "approvers": {
+          "default": [],
+          "description": "Only approvals by these users count (empty: anyone).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "licenses": {
+          "default": [],
+          "description": "New dependencies must have one of these licences (SPDX ids).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "migrations": {
+          "default": false,
+          "description": "Applies when the change touches migration files.",
+          "type": "boolean"
+        },
+        "name": {
+          "type": "string"
+        },
+        "new_dependency": {
+          "default": false,
+          "description": "Applies when the change adds or upgrades a dependency.",
+          "type": "boolean"
+        },
+        "paths": {
+          "default": [],
+          "description": "Applies when a changed file matches one of these globs.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "rollback": {
+          "default": false,
+          "description": "Migrations must be reversible: no IRREVERSIBLE finding and, when\nproven, a clean round trip.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "name"
+      ],
       "type": "object"
     },
     "PrivacyConfig": {
@@ -1757,6 +1824,7 @@
             "reviewers": 2
           }
         ],
+        "rules": [],
         "shadow": false,
         "spec_approvers": []
       }
