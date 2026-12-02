@@ -791,7 +791,7 @@ pub fn detect(root: &Path) -> ProjectProfile {
             Language::Python | Language::Typescript | Language::Javascript
         ) {
             notes.push(format!(
-                "{}: hidden acceptance tests are written as black-box tests against the HTTP endpoints or CLI in the spec, using serve_command or cli_command.",
+                "{}: hidden acceptance tests are black-box Python tests against the HTTP endpoints in the spec, with the service started by serve_command in its own container.",
                 profile(*l).name
             ));
             break;

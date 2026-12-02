@@ -15,6 +15,22 @@ pub enum Network {
     Off,
     /// HTTPS to these hosts only, through the egress proxy. For dependency installation.
     Registries(Vec<String>),
+    /// A private network shared with one service container and nothing
+    /// else: no internet, no other containers. For black-box tests of an
+    /// application that runs in its own image.
+    Service(ServiceSpec),
+}
+
+/// A container started next to the main one, reachable from it as `alias`.
+/// It mounts the same /work and has the same limits; it is stopped when the
+/// main command ends.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ServiceSpec {
+    pub image: String,
+    pub command: Vec<String>,
+    pub env: BTreeMap<String, String>,
+    /// Host name of the service on the private network.
+    pub alias: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -132,6 +148,20 @@ impl SandboxSpec {
                 || m.container.contains(':')
             {
                 return Err(SandboxError::InvalidSpec(format!("bad mount {m:?}")));
+            }
+        }
+        if let Network::Service(svc) = &self.network {
+            let alias_ok = !svc.alias.is_empty()
+                && svc
+                    .alias
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || c == '-');
+            if svc.command.is_empty()
+                || svc.image.trim().is_empty()
+                || svc.image.starts_with('-')
+                || !alias_ok
+            {
+                return Err(SandboxError::InvalidSpec("bad service container".into()));
             }
         }
         if let Network::Registries(hosts) = &self.network {

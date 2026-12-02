@@ -110,14 +110,33 @@ impl StepHandler for HiddenTestsStep {
 
         let repo = PathBuf::from(&ctx.run.repo);
         let languages = s.config.project.languages.clone();
-        let Some(conv) =
-            tokio::task::spawn_blocking(move || conventions::detect(&repo, &languages))
-                .await
-                .map_err(failed)?
-        else {
+        let detected = tokio::task::spawn_blocking(move || conventions::detect(&repo, &languages))
+            .await
+            .map_err(failed)?;
+        // Services in other languages get black-box tests in Python against
+        // their HTTP endpoints, run with the service in its own container.
+        let black_box = detected.is_none()
+            && super::workspace::has_http(&spec.contract)
+            && s.config.project.serve_command.is_some();
+        let Some(conv) = detected.or_else(|| {
+            black_box.then(|| conventions::TestConventions {
+                language: super::model::TestLanguage::Python,
+                repo_framework: None,
+                fixture_names: Vec::new(),
+            })
+        }) else {
             return Ok(StepOutcome::Skipped {
-                reason: "no supported test language (Python or TypeScript) found".into(),
+                reason: "no supported test language, and no HTTP endpoints with a serve_command for black-box tests".into(),
             });
+        };
+        let spec = if black_box {
+            let mut s = spec.clone();
+            s.contract
+                .items
+                .retain(|i| matches!(i, crate::contract::ContractItem::HttpEndpoint { .. }));
+            s
+        } else {
+            spec
         };
 
         let author = s.providers.for_role(Role::TestAuthor)?;
@@ -206,6 +225,7 @@ impl StepHandler for HiddenTestsStep {
             "dropped": dropped,
             "language": suite.language,
             "reused_from_parent": reused,
+            "black_box": black_box,
         })))
     }
 }

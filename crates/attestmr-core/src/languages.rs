@@ -469,6 +469,32 @@ pub fn is_test_path(path: &str) -> bool {
         || p.test_prefixes.iter().any(|s| name.starts_with(s))
 }
 
+/// Environment for sandbox commands of a project in these languages.
+pub fn sandbox_env(languages: &[Language]) -> std::collections::BTreeMap<String, String> {
+    let langs: &[Language] = if languages.is_empty() {
+        &[Language::Python]
+    } else {
+        languages
+    };
+    let mut env = std::collections::BTreeMap::new();
+    for l in langs {
+        for (k, v) in profile(*l).env {
+            env.entry((*k).to_owned())
+                .or_insert_with(|| (*v).to_owned());
+        }
+    }
+    env
+}
+
+/// Languages whose hidden tests call functions directly; the others get
+/// black-box tests against the service's HTTP endpoints.
+pub fn has_function_tests(language: Language) -> bool {
+    matches!(
+        language,
+        Language::Python | Language::Typescript | Language::Javascript
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

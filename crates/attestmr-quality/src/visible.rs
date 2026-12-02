@@ -63,19 +63,7 @@ const REPORT: &str = ".pg-coverage.json";
 /// under /work, so what the install step fetched is there for the build and
 /// test steps that run in fresh containers.
 pub fn sandbox_env(project: &ProjectConfig) -> BTreeMap<String, String> {
-    let mut env = BTreeMap::new();
-    let langs: Vec<Language> = if project.languages.is_empty() {
-        vec![Language::Python]
-    } else {
-        project.languages.clone()
-    };
-    for l in langs {
-        for (k, v) in attestmr_core::languages::profile(l).env {
-            env.entry((*k).to_owned())
-                .or_insert_with(|| (*v).to_owned());
-        }
-    }
-    env
+    attestmr_core::languages::sandbox_env(&project.languages)
 }
 
 /// Default coverage command, report path and format for the project's first language.

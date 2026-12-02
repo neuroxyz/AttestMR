@@ -11,16 +11,16 @@ while detecting.
 |---|---|---|---|---|---|
 | Python | pip, Poetry, uv | Django, FastAPI, Flask | yes | full | functions, HTTP, CLI |
 | TypeScript / JavaScript | npm, pnpm, Yarn | Next.js, Nuxt, Angular, SvelteKit, Remix, NestJS, Express, React, Vue, React Native | yes | full | functions, HTTP, CLI |
-| Rust | Cargo | Actix Web, Axum, Rocket | yes | full | HTTP, CLI |
-| Go | Go modules | Gin, Echo, Fiber, Chi | yes | text rules | HTTP, CLI |
-| Java | Maven, Gradle | Spring Boot, Quarkus, Micronaut | yes | text rules | HTTP, CLI |
-| Kotlin | Gradle | Spring Boot, Ktor, Android | yes (Android: JVM unit tests) | text rules | HTTP, CLI |
-| PHP | Composer | Laravel, Symfony | yes | text rules | HTTP, CLI |
-| C# | dotnet | ASP.NET Core, .NET MAUI | yes | text rules | HTTP, CLI |
-| Swift | SwiftPM | Vapor, Xcode apps (detected) | SwiftPM packages | text rules | HTTP, CLI |
-| Dart | dart, Flutter | Flutter | yes (`flutter test`) | text rules | HTTP, CLI |
-| Ruby | Bundler | Ruby on Rails, Sinatra | yes | text rules | HTTP, CLI |
-| C / C++ | CMake, Make | — | yes | text rules | CLI |
+| Rust | Cargo | Actix Web, Axum, Rocket | yes | full | HTTP |
+| Go | Go modules | Gin, Echo, Fiber, Chi | yes | text rules | HTTP |
+| Java | Maven, Gradle | Spring Boot, Quarkus, Micronaut | yes | text rules | HTTP |
+| Kotlin | Gradle | Spring Boot, Ktor, Android | yes (Android: JVM unit tests) | text rules | HTTP |
+| PHP | Composer | Laravel, Symfony | yes | text rules | HTTP |
+| C# | dotnet | ASP.NET Core, .NET MAUI | yes | text rules | HTTP |
+| Swift | SwiftPM | Vapor, Xcode apps (detected) | SwiftPM packages | text rules | HTTP |
+| Dart | dart, Flutter | Flutter | yes (`flutter test`) | text rules | HTTP |
+| Ruby | Bundler | Ruby on Rails, Sinatra | yes | text rules | HTTP |
+| C / C++ | CMake, Make | — | yes | text rules | — |
 
 "Full" cheating detection reads the syntax tree: it pairs tests between
 versions, follows renames, and catches hard-coded outputs and special-cased
@@ -31,20 +31,16 @@ assertions that cannot fail, using each language's test markers (`@Test`,
 ...).
 
 Hidden acceptance tests for languages other than Python and TypeScript are
-black-box tests against the HTTP endpoints or CLI commands in the spec.
-They need `serve_command` or `cli_command`, which `init` fills in for Spring
-Boot, Laravel, Django, Flask, Rails, ASP.NET Core and Next.js.
-
-## Dependency checks
-
-New and changed dependencies are looked up in their registry: PyPI, npm,
-crates.io, the Go module proxy, Maven Central (Maven and Gradle), Packagist,
-NuGet, pub.dev and RubyGems. A package that does not exist, the usual sign
-of a name a model made up, blocks the merge request. Recently published and
-little-downloaded packages are flagged. Maven Central and NuGet do not
-publish first-release dates cheaply, so only existence (and NuGet's total
-downloads) is checked there. Typo checks against popular names need a
-popularity list, which ships for PyPI, npm and crates.io.
+black-box tests in Python against the HTTP endpoints in the spec. The
+project is installed and built in its own image, then started with
+`serve_command` in a second container that the tests reach as `app` over a
+private network with no internet. `init` fills in `serve_command` for Spring
+Boot, Laravel, Django, Flask, Rails, ASP.NET Core and Next.js; set it for
+other services. Requirements without an HTTP endpoint stay unverified and
+are listed as such in the report. A CLI cannot be called across containers,
+so CLI contracts get hidden tests only in Python and TypeScript repositories.
+`crates/attestmr-spec/tests/black_box_live.rs` checks this against a Go
+service: the correct branch passes and an off-by-one fails.
 
 ## What does not run in the sandbox
 

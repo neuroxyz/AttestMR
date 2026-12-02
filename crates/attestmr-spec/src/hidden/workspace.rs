@@ -142,6 +142,9 @@ pub struct RunPlan {
     pub serve_port: u16,
     /// Value of ATTESTMR_CLI.
     pub cli_command: Option<String>,
+    /// The application under test in its own container (black-box tests of
+    /// a service written in another language); it listens on `serve_port`.
+    pub service: Option<attestmr_sandbox::ServiceSpec>,
 }
 
 pub fn has_http(contract: &InterfaceContract) -> bool {
@@ -301,6 +304,7 @@ pub fn write_stubs(
             .then(|| format!("{runtime} /work/{STUB_DIR}/server.{ext} {port}")),
         serve_port: port,
         cli_command: has_cli(contract).then(|| format!("{runtime} /work/{STUB_DIR}/cli.{ext}")),
+        service: None,
     })
 }
 
@@ -393,7 +397,18 @@ pub async fn run_tests(
     if let Some(cli) = &plan.cli_command {
         script.push_str(&format!("export ATTESTMR_CLI={}\n", quote(cli)));
     }
-    if let Some(serve) = &plan.serve_command {
+    if let Some(svc) = &plan.service {
+        script.push_str(&format!(
+            "export ATTESTMR_BASE_URL=http://{}:{}\n",
+            svc.alias, plan.serve_port
+        ));
+        // A JVM or .NET service can take a minute to start; wait up to 180 s.
+        script.push_str(&format!(
+            "python -c \"import socket,time\nfor _ in range(1800):\n    try:\n        socket.create_connection(('{a}',{p}),0.2).close(); break\n    except OSError: time.sleep(0.1)\"\n",
+            a = svc.alias,
+            p = plan.serve_port
+        ));
+    } else if let Some(serve) = &plan.serve_command {
         script.push_str(&format!(
             "export ATTESTMR_BASE_URL=http://127.0.0.1:{}\n",
             plan.serve_port
@@ -417,8 +432,12 @@ pub async fn run_tests(
         TestLanguage::Python => "python -m pytest .attestmr_hidden -p no:cacheprovider -q --junitxml=/work/.pg-junit.xml\n",
         TestLanguage::TypeScript => "./node_modules/.bin/vitest run --config .attestmr_hidden/vitest.config.mjs --reporter=junit --outputFile=/work/.pg-junit.xml\n",
     });
+    let network = match &plan.service {
+        Some(svc) => Network::Service(svc.clone()),
+        None => Network::Off,
+    };
     let out = sandbox
-        .run(&spec(config, language, root, script, Network::Off))
+        .run(&spec(config, language, root, script, network))
         .await?;
     let junit = std::fs::read_to_string(root.join(JUNIT)).ok();
     Ok((out, junit))

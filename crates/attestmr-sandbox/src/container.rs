@@ -198,6 +198,59 @@ impl ContainerSandbox {
     }
 }
 
+impl ContainerSandbox {
+    /// Internal network plus the service container on it; returns the network.
+    async fn start_service(
+        &self,
+        id: &str,
+        spec: &SandboxSpec,
+        svc: &crate::spec::ServiceSpec,
+        cleanup: &mut Cleanup,
+    ) -> Result<String, SandboxError> {
+        let network = format!("pg-net-{id}");
+        // --internal: no route out; only the two containers see each other.
+        self.cli_ok(&["network", "create", "--internal", &network])
+            .await?;
+        cleanup.networks.push(network.clone());
+        let name = format!("pg-svc-{id}");
+        let mut env = svc.env.clone();
+        env.entry("HOME".into()).or_insert_with(|| "/tmp".into());
+        let mut env_file = tempfile::Builder::new().prefix("pg-env-").tempfile()?;
+        for (k, v) in &env {
+            writeln!(env_file, "{k}={v}")?;
+        }
+        env_file.flush()?;
+        let service = SandboxSpec {
+            image: svc.image.clone(),
+            command: svc.command.clone(),
+            env,
+            network: Network::Off,
+            ..spec.clone()
+        };
+        let user = runtime::container_user(&spec.workdir)?;
+        let mut args = runtime::run_args(
+            &self.runtime,
+            &service,
+            &name,
+            &user,
+            env_file.path(),
+            &network,
+        );
+        // Detached, and known on the network by its alias.
+        args.insert(1, "-d".into());
+        if let Some(i) = args.iter().position(|a| a == "--network") {
+            args.insert(i + 2, "--network-alias".into());
+            args.insert(i + 3, svc.alias.clone());
+        }
+        let refs: Vec<&str> = args.iter().map(String::as_str).collect();
+        cleanup.containers.push(name);
+        self.cli_ok(&refs).await?;
+        // The runtime reads the env file at start; it can go now.
+        drop(env_file);
+        Ok(network)
+    }
+}
+
 /// Removes containers and networks even if the run future is dropped mid-way,
 /// e.g. when the pipeline is cancelled or the process is shutting down.
 struct Cleanup {
@@ -258,6 +311,7 @@ impl Sandbox for ContainerSandbox {
                 env.insert("JAVA_TOOL_OPTIONS".into(), opts);
                 format!("pg-net-{id}")
             }
+            Network::Service(svc) => self.start_service(&id, spec, svc, &mut cleanup).await?,
         };
 
         let mut env_file = tempfile::Builder::new().prefix("pg-env-").tempfile()?;
@@ -332,10 +386,24 @@ impl Sandbox for ContainerSandbox {
             Some(r) => r.redact_str(&s),
             None => s,
         };
+        // The service's own output explains most failures of a black-box run.
+        let mut stderr = err.text;
+        if matches!(spec.network, Network::Service(_)) {
+            let logs = self
+                .cli()
+                .args(["logs", "--tail", "60", &format!("pg-svc-{id}")])
+                .output()
+                .await;
+            if let Ok(l) = logs {
+                stderr.push_str("\n--- service output ---\n");
+                stderr.push_str(&String::from_utf8_lossy(&l.stdout));
+                stderr.push_str(&String::from_utf8_lossy(&l.stderr));
+            }
+        }
         Ok(Output {
             exit_code,
             stdout: redact(out.text),
-            stderr: redact(err.text),
+            stderr: redact(stderr),
             stdout_truncated: out.truncated,
             stderr_truncated: err.truncated,
             duration,

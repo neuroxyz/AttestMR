@@ -82,7 +82,15 @@ pub async fn run_against_branch(
     }
     let tests: Vec<_> = suite.tests.iter().collect();
     write_tests(&work, suite.language, &tests)?;
+    if let Some(plan) = black_box_plan(suite, spec, project, sandbox, sandbox_config, &work).await?
+    {
+        let result = run_tests(sandbox, sandbox_config, suite.language, &work, &plan).await;
+        let _ = std::fs::remove_dir_all(work.join(HIDDEN_DIR));
+        let (out, junit) = result?;
+        return Ok(summarize(suite, spec, &tests, &out, junit));
+    }
     let plan = RunPlan {
+        service: None,
         install_commands: project.install_commands.clone(),
         serve_command: has_http(&spec.contract)
             .then(|| project.serve_command.clone())
@@ -96,8 +104,49 @@ pub async fn run_against_branch(
     // Remove the copy explicitly before anything else can look at the checkout.
     let _ = std::fs::remove_dir_all(work.join(HIDDEN_DIR));
     let (out, junit) = result?;
+    Ok(summarize(suite, spec, &tests, &out, junit))
+}
 
-    let results = outcomes(junit.as_deref(), &tests, suite.language);
+/// What the coder may learn: which requirement and criterion fail. Never the
+/// test code, its inputs, assertions or output, so the coder can't overfit.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Feedback {
+    pub requirement: String,
+    pub criterion: String,
+    pub status: String,
+}
+
+pub fn coder_feedback(run: &HiddenRun) -> Vec<Feedback> {
+    run.criteria
+        .iter()
+        .filter(|c| c.tests > 0 && !c.passed)
+        .map(|c| Feedback {
+            requirement: c.requirement.clone(),
+            criterion: c.text.clone(),
+            status: "failing".to_owned(),
+        })
+        .collect()
+}
+
+pub fn render_feedback(items: &[Feedback]) -> String {
+    let mut s = String::from("Acceptance criteria that are not met yet:\n");
+    for f in items {
+        s.push_str(&format!(
+            "- {}: {} — {}\n",
+            f.requirement, f.criterion, f.status
+        ));
+    }
+    s
+}
+
+fn summarize(
+    suite: &HiddenSuite,
+    spec: &Spec,
+    tests: &[&crate::hidden::HiddenTest],
+    out: &attestmr_sandbox::Output,
+    junit: Option<String>,
+) -> HiddenRun {
+    let results = outcomes(junit.as_deref(), tests, suite.language);
     let infrastructure_error = junit.is_none().then(|| {
         format!(
             "no test report (exit {:?}{}): {}",
@@ -136,43 +185,81 @@ pub async fn run_against_branch(
             });
         }
     }
-    Ok(HiddenRun {
+    HiddenRun {
         results,
         criteria,
         infrastructure_error,
-    })
-}
-
-/// What the coder may learn: which requirement and criterion fail. Never the
-/// test code, its inputs, assertions or output, so the coder can't overfit.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Feedback {
-    pub requirement: String,
-    pub criterion: String,
-    pub status: String,
-}
-
-pub fn coder_feedback(run: &HiddenRun) -> Vec<Feedback> {
-    run.criteria
-        .iter()
-        .filter(|c| c.tests > 0 && !c.passed)
-        .map(|c| Feedback {
-            requirement: c.requirement.clone(),
-            criterion: c.text.clone(),
-            status: "failing".to_owned(),
-        })
-        .collect()
-}
-
-pub fn render_feedback(items: &[Feedback]) -> String {
-    let mut s = String::from("Acceptance criteria that are not met yet:\n");
-    for f in items {
-        s.push_str(&format!(
-            "- {}: {} — {}\n",
-            f.requirement, f.criterion, f.status
-        ));
     }
-    s
+}
+
+/// For a service in a language without function-level hidden tests: install
+/// and build the project in its own image, then serve it as `app` next to the
+/// Python test container. `None` when this run is not black-box.
+async fn black_box_plan(
+    suite: &HiddenSuite,
+    spec: &Spec,
+    project: &ProjectConfig,
+    sandbox: &dyn Sandbox,
+    config: &SandboxConfig,
+    work: &Path,
+) -> Result<Option<RunPlan>, HiddenError> {
+    use attestmr_core::languages::{has_function_tests, sandbox_env};
+    use attestmr_sandbox::{Limits, Network, SandboxSpec, ServiceSpec};
+    let Some(lang) = project.languages.first().copied() else {
+        return Ok(None);
+    };
+    let Some(serve) = &project.serve_command else {
+        return Ok(None);
+    };
+    if has_function_tests(lang)
+        || suite.language != crate::hidden::TestLanguage::Python
+        || !has_http(&spec.contract)
+    {
+        return Ok(None);
+    }
+    let image = config
+        .images
+        .get(&lang)
+        .cloned()
+        .ok_or_else(|| HiddenError::Config(format!("no sandbox image for {lang:?}")))?;
+    let env = sandbox_env(&project.languages);
+    let step = |cmd: &str, network: Network| SandboxSpec {
+        image: image.clone(),
+        command: vec!["sh".into(), "-c".into(), cmd.to_owned()],
+        workdir: work.to_path_buf(),
+        env: env.clone(),
+        network,
+        limits: Limits::from_config(config),
+        output_limit: config.output_limit_bytes,
+        mounts: Vec::new(),
+    };
+    let cmds = project
+        .install_commands
+        .iter()
+        .map(|c| (c, Network::Registries(config.registries.clone())))
+        .chain(project.build_commands.iter().map(|c| (c, Network::Off)));
+    for (cmd, network) in cmds {
+        let out = sandbox.run(&step(cmd, network)).await?;
+        if !out.success() {
+            let tail: Vec<&str> = out.stderr.lines().rev().take(15).collect();
+            return Err(HiddenError::Config(format!(
+                "preparing the service failed at `{cmd}`: {}",
+                tail.into_iter().rev().collect::<Vec<_>>().join("\n")
+            )));
+        }
+    }
+    Ok(Some(RunPlan {
+        install_commands: Vec::new(),
+        serve_command: None,
+        serve_port: project.serve_port,
+        cli_command: None,
+        service: Some(ServiceSpec {
+            image,
+            command: vec!["sh".into(), "-c".into(), serve.clone()],
+            env,
+            alias: "app".into(),
+        }),
+    }))
 }
 
 #[cfg(test)]

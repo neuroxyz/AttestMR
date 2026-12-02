@@ -217,3 +217,36 @@ async fn invalid_specs_are_rejected_before_running() {
     s.image = "--privileged".into();
     assert!(sb.run(&s).await.is_err());
 }
+
+#[tokio::test]
+async fn a_service_is_reachable_by_its_alias_and_nothing_else_is() {
+    let Some(sb) = sandbox().await else { return };
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("index.html"), "hello from the app").unwrap();
+    let mut s = spec(
+        &dir,
+        // Wait for the service, fetch from it, then try the internet.
+        "for i in $(seq 50); do wget -q -O - http://app:8080/index.html && break; sleep 0.2; done; echo; \
+         if wget -q -T 3 -O /dev/null http://example.com; then echo INTERNET; else echo NO-INTERNET; fi",
+    );
+    // Alpine's BusyBox has no httpd applet; Python's server is in this image.
+    s.network = Network::Service(attestmr_sandbox::ServiceSpec {
+        image: "python:3.13-slim".into(),
+        command: ["python", "-m", "http.server", "8080", "-d", "/work"]
+            .map(String::from)
+            .to_vec(),
+        env: BTreeMap::new(),
+        alias: "app".into(),
+    });
+    let out = sb.run(&s).await.unwrap();
+    assert!(out.stdout.contains("hello from the app"), "{out:?}");
+    assert!(out.stdout.contains("NO-INTERNET"), "{out:?}");
+    assert!(out.stderr.contains("--- service output ---"));
+    // Nothing is left behind.
+    let rt = sb.runtime().binary.clone();
+    let left = std::process::Command::new(rt)
+        .args(["ps", "-a", "--format", "{{.Names}}"])
+        .output()
+        .unwrap();
+    assert!(!String::from_utf8_lossy(&left.stdout).contains("pg-svc-"));
+}
