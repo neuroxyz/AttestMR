@@ -3,6 +3,7 @@
 //! AttestMR never merges: no client here has a merge operation, and a test
 //! scans the sources for merge endpoints. Humans merge.
 
+pub mod attest;
 pub mod azure;
 pub mod bitbucket;
 pub mod github;

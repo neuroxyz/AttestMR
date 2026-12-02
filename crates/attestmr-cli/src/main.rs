@@ -120,6 +120,12 @@ enum Command {
         #[command(subcommand)]
         command: ProofCommand,
     },
+    /// Signed in-toto attestations of runs: who wrote it, what checked it,
+    /// who approved it.
+    Attest {
+        #[command(subcommand)]
+        command: AttestCommand,
+    },
     /// Production incidents linked to the merge requests that introduced
     /// them: flagged by AttestMR, or missed.
     Incidents {
@@ -288,6 +294,27 @@ enum SecurityCommand {
     RefreshPopular {
         #[arg(long, default_value_t = 5000)]
         limit: usize,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+enum AttestCommand {
+    /// Print a new Ed25519 key pair (keep the private one secret).
+    Keygen,
+    /// Sign the attestation of a run.
+    Create {
+        run: String,
+        /// Environment variable with the private key.
+        #[arg(long, default_value = "ATTESTMR_SIGNING_KEY")]
+        key_env: String,
+        #[arg(long)]
+        out: Option<PathBuf>,
+    },
+    /// Check an attestation's signature and print its statement.
+    Verify {
+        file: PathBuf,
+        #[arg(long)]
+        public_key: String,
     },
 }
 
@@ -603,6 +630,29 @@ async fn main() -> Result<()> {
                     .await?;
             commands::proof_run(&ctx, &run, &finding, &mut out).await
         }
+        Command::Attest { command } => match command {
+            AttestCommand::Keygen => {
+                let (private, public) = attestmr_forge::attest::keygen();
+                writeln!(out, "ATTESTMR_SIGNING_KEY={private}\npublic key: {public}")?;
+                Ok(())
+            }
+            AttestCommand::Create {
+                run,
+                key_env,
+                out: path,
+            } => {
+                let ctx = context::Context::load(
+                    &cli.config,
+                    cli.data_dir.as_deref(),
+                    cli.allow_same_model,
+                )
+                .await?;
+                commands::attest(&ctx, &run, &key_env, path.as_deref(), &mut out).await
+            }
+            AttestCommand::Verify { file, public_key } => {
+                commands::attest_verify(&file, &public_key, &mut out)
+            }
+        },
         Command::Incidents { command } => {
             let ctx =
                 context::Context::load(&cli.config, cli.data_dir.as_deref(), cli.allow_same_model)

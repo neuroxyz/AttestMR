@@ -18,6 +18,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   test and serve commands, sensitive paths and migration folders. It notes
   what the Linux sandbox cannot run (iOS apps, Android instrumented tests).
   `--no-detect` writes the plain template.
+- Signed attestations: `attestmr attest create` signs an in-toto Statement
+  (DSSE, Ed25519) of a run's authors, checks, results and approvals;
+  `attest verify` checks it. Merge request approvals are now recorded.
 - Flaky tests: a failing test command is rerun up to twice; one that then
   passes is reported as flaky and does not block.
 - Breaking API changes: OpenAPI, GraphQL and exported-symbol diffs; they

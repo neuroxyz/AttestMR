@@ -1676,3 +1676,64 @@ pub async fn incidents_sentry(
     }
     print_links(&all, out)
 }
+
+/// Writes the signed attestation (DSSE envelope with an in-toto Statement) of a run.
+pub async fn attest(
+    ctx: &Context,
+    id: &str,
+    key_env: &str,
+    out_path: Option<&Path>,
+    out: &mut impl Write,
+) -> Result<()> {
+    let id = parse_id(id)?;
+    let run = ctx.store.load_run(id).await?;
+    let branch = run
+        .step(attestmr_core::StepKind::Code)
+        .and_then(|s| s.output.as_ref())
+        .and_then(|o| o["branch"].as_str().map(String::from))
+        .context("the run has no work branch to attest")?;
+    let commit = std::process::Command::new("git")
+        .arg("-C")
+        .arg(&run.repo)
+        .args(["rev-parse", &branch])
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_owned())
+        .with_context(|| format!("cannot resolve {branch}"))?;
+    let seed = std::env::var(key_env).with_context(|| {
+        format!("{key_env} is not set; create a key with `attestmr attest keygen`")
+    })?;
+    ctx.redactor.register(seed.clone());
+    let predicate =
+        attestmr_forge::attest::predicate(&ctx.store, &ctx.data_dir, &run, &ctx.config).await?;
+    let statement = attestmr_forge::attest::statement(
+        &format!("git+{}@{branch}", run.repo),
+        &commit,
+        predicate,
+    );
+    let envelope = attestmr_forge::attest::sign(&statement, &seed)?;
+    let text = serde_json::to_string(&envelope)?;
+    match out_path {
+        Some(p) => {
+            std::fs::write(p, format!("{text}\n"))?;
+            writeln!(
+                out,
+                "wrote {} for commit {}",
+                p.display(),
+                &commit[..12.min(commit.len())]
+            )?;
+        }
+        None => writeln!(out, "{text}")?,
+    }
+    Ok(())
+}
+
+pub fn attest_verify(path: &Path, public: &str, out: &mut impl Write) -> Result<()> {
+    let text = std::fs::read_to_string(path)?;
+    let envelope: serde_json::Value = serde_json::from_str(text.trim())?;
+    let statement = attestmr_forge::attest::verify(&envelope, public)?;
+    writeln!(out, "valid signature")?;
+    writeln!(out, "{}", serde_json::to_string_pretty(&statement)?)?;
+    Ok(())
+}

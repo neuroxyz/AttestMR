@@ -20,5 +20,6 @@
   - [Bangla support](bangla.md)
 - [Security model](security.md)
   - [Air-gapped mode](air-gapped.md)
+  - [Signed attestations](attestations.md)
 - [Configuration reference](configuration.md)
 - [FAQ](faq.md)

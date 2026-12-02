@@ -231,6 +231,15 @@ impl Handler {
             } => {
                 if let Some(run) = store.run_for_mr(&forge, &project, mr).await? {
                     tracing::info!(%run, %by, "merge request approved");
+                    // Kept for the run's attestation and audit evidence.
+                    store
+                        .append_event(
+                            run,
+                            None,
+                            attestmr_forge::attest::APPROVED_EVENT,
+                            &serde_json::json!({ "by": by }),
+                        )
+                        .await?;
                     self.follow_up(
                         "publishing acceptance tests",
                         run,
