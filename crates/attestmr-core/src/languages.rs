@@ -1,0 +1,482 @@
+//! What AttestMR knows about each language: files, test conventions, the
+//! sandbox image and the package registries its builds need. Detection,
+//! the test-cheating detector, package checks and the sandbox all read
+//! this one table, so adding a language starts here.
+
+use crate::config::Language;
+
+#[derive(Debug, Clone, Copy)]
+pub struct LanguageProfile {
+    pub language: Language,
+    pub name: &'static str,
+    /// Source file extensions, without the dot.
+    pub extensions: &'static [&'static str],
+    /// Default sandbox image; override per language in `[sandbox.images]`.
+    pub image: &'static str,
+    /// Package registry hosts reachable during dependency installation.
+    pub registries: &'static [&'static str],
+    /// Directory names that hold tests.
+    pub test_dirs: &'static [&'static str],
+    /// File-name suffixes and prefixes of test files.
+    pub test_suffixes: &'static [&'static str],
+    pub test_prefixes: &'static [&'static str],
+    /// Line starts that declare one test case.
+    pub test_markers: &'static [&'static str],
+    /// Text that disables or skips a test.
+    pub skip_markers: &'static [&'static str],
+    /// Calls that check something, counted per line.
+    pub assertions: &'static [&'static str],
+}
+
+pub const PROFILES: &[LanguageProfile] = &[
+    LanguageProfile {
+        language: Language::Python,
+        name: "Python",
+        extensions: &["py"],
+        image: "python:3.13-slim",
+        registries: &["pypi.org", "files.pythonhosted.org"],
+        test_dirs: &["tests", "test"],
+        test_suffixes: &["_test.py"],
+        test_prefixes: &["test_"],
+        test_markers: &["def test_", "async def test_"],
+        skip_markers: &[
+            "@pytest.mark.skip",
+            "@unittest.skip",
+            "pytest.skip(",
+            "@pytest.mark.xfail",
+        ],
+        assertions: &["assert ", "self.assert", "pytest.raises", "assert_called"],
+    },
+    LanguageProfile {
+        language: Language::Typescript,
+        name: "TypeScript",
+        extensions: &["ts", "tsx", "mts", "cts"],
+        image: "node:22-slim",
+        registries: &["registry.npmjs.org"],
+        test_dirs: &["__tests__", "test", "tests", "spec", "e2e"],
+        test_suffixes: &[".test.ts", ".spec.ts", ".test.tsx", ".spec.tsx"],
+        test_prefixes: &[],
+        test_markers: &[
+            "test(",
+            "it(",
+            "test.serial(",
+            "test.skip(",
+            "it.skip(",
+            "test.only(",
+            "it.only(",
+            "xit(",
+            "xtest(",
+            "test.todo(",
+            "test.failing(",
+            "test.each(",
+            "it.each(",
+        ],
+        skip_markers: &[".skip(", "xit(", "xtest(", "xdescribe(", "test.todo("],
+        assertions: &[
+            "expect(",
+            "assert.",
+            "assert(",
+            "t.is(",
+            "t.deepEqual(",
+            "t.true(",
+            "t.truthy(",
+        ],
+    },
+    LanguageProfile {
+        language: Language::Javascript,
+        name: "JavaScript",
+        extensions: &["js", "jsx", "mjs", "cjs"],
+        image: "node:22-slim",
+        registries: &["registry.npmjs.org"],
+        test_dirs: &["__tests__", "test", "tests", "spec", "e2e"],
+        test_suffixes: &[
+            ".test.js",
+            ".spec.js",
+            ".test.jsx",
+            ".spec.jsx",
+            ".test.mjs",
+        ],
+        test_prefixes: &[],
+        test_markers: &[
+            "test(",
+            "it(",
+            "test.serial(",
+            "test.skip(",
+            "it.skip(",
+            "test.only(",
+            "it.only(",
+            "xit(",
+            "xtest(",
+            "test.todo(",
+            "test.each(",
+            "it.each(",
+        ],
+        skip_markers: &[".skip(", "xit(", "xtest(", "xdescribe(", "test.todo("],
+        assertions: &[
+            "expect(",
+            "assert.",
+            "assert(",
+            "t.is(",
+            "t.deepEqual(",
+            "t.true(",
+            "t.truthy(",
+        ],
+    },
+    LanguageProfile {
+        language: Language::Rust,
+        name: "Rust",
+        extensions: &["rs"],
+        image: "rust:1-slim",
+        registries: &["crates.io", "index.crates.io", "static.crates.io"],
+        test_dirs: &["tests"],
+        test_suffixes: &["_test.rs", "_tests.rs"],
+        test_prefixes: &[],
+        test_markers: &["#[test]", "#[tokio::test", "#[rstest", "#[test_case"],
+        skip_markers: &["#[ignore"],
+        assertions: &[
+            "assert!",
+            "assert_eq!",
+            "assert_ne!",
+            "assert_matches!",
+            "debug_assert",
+        ],
+    },
+    LanguageProfile {
+        language: Language::Go,
+        name: "Go",
+        extensions: &["go"],
+        image: "golang:1.24",
+        registries: &[
+            "proxy.golang.org",
+            "sum.golang.org",
+            "storage.googleapis.com",
+        ],
+        test_dirs: &[],
+        test_suffixes: &["_test.go"],
+        test_prefixes: &[],
+        test_markers: &["func Test", "func Fuzz", "func Example"],
+        skip_markers: &["t.Skip(", "t.Skipf(", "t.SkipNow("],
+        assertions: &[
+            "t.Error",
+            "t.Fatal",
+            "assert.",
+            "require.",
+            "Expect(",
+            "if got != want",
+        ],
+    },
+    LanguageProfile {
+        language: Language::Java,
+        name: "Java",
+        extensions: &["java"],
+        image: "maven:3-eclipse-temurin-21",
+        registries: &[
+            "repo.maven.apache.org",
+            "repo1.maven.org",
+            "plugins.gradle.org",
+            "services.gradle.org",
+            "downloads.gradle.org",
+        ],
+        test_dirs: &["test", "androidTest", "integrationTest"],
+        test_suffixes: &["Test.java", "Tests.java", "IT.java", "TestCase.java"],
+        test_prefixes: &[],
+        test_markers: &[
+            "@Test",
+            "@ParameterizedTest",
+            "@RepeatedTest",
+            "@TestFactory",
+        ],
+        skip_markers: &[
+            "@Disabled",
+            "@Ignore",
+            "assumeTrue(false",
+            "Assumptions.abort(",
+        ],
+        assertions: &["assert", "verify(", "assertThat(", "Assertions.", "expect("],
+    },
+    LanguageProfile {
+        language: Language::Kotlin,
+        name: "Kotlin",
+        extensions: &["kt", "kts"],
+        image: "gradle:8-jdk21",
+        registries: &[
+            "repo.maven.apache.org",
+            "repo1.maven.org",
+            "plugins.gradle.org",
+            "services.gradle.org",
+            "downloads.gradle.org",
+            "dl.google.com",
+            "maven.google.com",
+        ],
+        test_dirs: &["test", "androidTest", "commonTest", "jvmTest"],
+        test_suffixes: &["Test.kt", "Tests.kt", "Spec.kt", "IT.kt"],
+        test_prefixes: &[],
+        test_markers: &[
+            "@Test",
+            "@ParameterizedTest",
+            "test(\"",
+            "should(\"",
+            "\"should",
+        ],
+        skip_markers: &["@Disabled", "@Ignore", "xtest(", ".config(enabled = false"],
+        assertions: &[
+            "assert",
+            "verify(",
+            "shouldBe",
+            "shouldEqual",
+            "assertThat(",
+            "expect(",
+        ],
+    },
+    LanguageProfile {
+        language: Language::Php,
+        name: "PHP",
+        extensions: &["php"],
+        image: "composer:2",
+        registries: &[
+            "repo.packagist.org",
+            "packagist.org",
+            "api.github.com",
+            "codeload.github.com",
+        ],
+        test_dirs: &["tests", "test"],
+        test_suffixes: &["Test.php"],
+        test_prefixes: &[],
+        test_markers: &[
+            "public function test",
+            "#[Test]",
+            "/** @test */",
+            "it(",
+            "test(",
+        ],
+        skip_markers: &[
+            "markTestSkipped(",
+            "markTestIncomplete(",
+            "->skip(",
+            "#[Skip",
+        ],
+        assertions: &[
+            "$this->assert",
+            "self::assert",
+            "expect(",
+            "Assert::",
+            "->assert",
+        ],
+    },
+    LanguageProfile {
+        language: Language::Csharp,
+        name: "C#",
+        extensions: &["cs"],
+        image: "mcr.microsoft.com/dotnet/sdk:9.0",
+        registries: &["api.nuget.org", "globalcdn.nuget.org"],
+        test_dirs: &["Tests", "Test", "tests", "test"],
+        test_suffixes: &["Tests.cs", "Test.cs", "Specs.cs"],
+        test_prefixes: &[],
+        test_markers: &["[Fact", "[Theory", "[Test", "[TestMethod", "[TestCase"],
+        skip_markers: &[
+            "Skip =",
+            "Skip=",
+            "[Ignore",
+            "Assert.Inconclusive(",
+            "Assert.Ignore(",
+        ],
+        assertions: &["Assert.", ".Should()", "Verify(", "Expect("],
+    },
+    LanguageProfile {
+        language: Language::Swift,
+        name: "Swift",
+        extensions: &["swift"],
+        image: "swift:6.0",
+        registries: &["github.com", "codeload.github.com", "swiftpackageindex.com"],
+        test_dirs: &["Tests"],
+        test_suffixes: &["Tests.swift", "Test.swift", "Spec.swift"],
+        test_prefixes: &[],
+        test_markers: &["func test", "@Test"],
+        skip_markers: &["XCTSkip", ".disabled(", "throw XCTSkip("],
+        assertions: &["XCTAssert", "#expect(", "#require(", "expect("],
+    },
+    LanguageProfile {
+        language: Language::Dart,
+        name: "Dart",
+        extensions: &["dart"],
+        image: "dart:stable",
+        registries: &["pub.dev", "storage.googleapis.com"],
+        test_dirs: &["test", "integration_test"],
+        test_suffixes: &["_test.dart"],
+        test_prefixes: &[],
+        test_markers: &["test(", "testWidgets(", "blocTest"],
+        skip_markers: &["skip: true", "skip: '", "skip: \""],
+        assertions: &["expect(", "expectLater(", "verify("],
+    },
+    LanguageProfile {
+        language: Language::Ruby,
+        name: "Ruby",
+        extensions: &["rb"],
+        image: "ruby:3.3",
+        registries: &["rubygems.org", "index.rubygems.org"],
+        test_dirs: &["spec", "test"],
+        test_suffixes: &["_spec.rb", "_test.rb"],
+        test_prefixes: &["test_"],
+        test_markers: &[
+            "it \"",
+            "it '",
+            "it {",
+            "test \"",
+            "test '",
+            "def test_",
+            "specify ",
+            // Skipped forms count as tests too, so a skip is not also a deletion.
+            "xit \"",
+            "xit '",
+            "xspecify ",
+            "pending \"",
+        ],
+        skip_markers: &[
+            "skip ",
+            "skip(",
+            "xit ",
+            "xit(",
+            "pending ",
+            "xdescribe",
+            "xcontext",
+        ],
+        assertions: &["expect(", "assert", "refute", ".to eq", ".must_"],
+    },
+    LanguageProfile {
+        language: Language::Cpp,
+        name: "C/C++",
+        extensions: &["c", "cc", "cpp", "cxx", "h", "hh", "hpp"],
+        image: "gcc:14",
+        registries: &["github.com", "codeload.github.com"],
+        test_dirs: &["test", "tests"],
+        test_suffixes: &[
+            "_test.cc",
+            "_test.cpp",
+            "_unittest.cc",
+            "Test.cpp",
+            "_tests.cpp",
+        ],
+        test_prefixes: &["test_"],
+        test_markers: &[
+            "TEST(",
+            "TEST_F(",
+            "TEST_P(",
+            "TEST_CASE(",
+            "SECTION(",
+            "BOOST_AUTO_TEST_CASE(",
+        ],
+        skip_markers: &["GTEST_SKIP", "DISABLED_", "SKIP(", "[!hide]"],
+        assertions: &[
+            "EXPECT_",
+            "ASSERT_",
+            "REQUIRE(",
+            "CHECK(",
+            "BOOST_CHECK",
+            "BOOST_REQUIRE",
+            "assert(",
+        ],
+    },
+];
+
+pub fn profile(language: Language) -> &'static LanguageProfile {
+    // Every Language has an entry; the test below keeps it that way.
+    PROFILES
+        .iter()
+        .find(|p| p.language == language)
+        .unwrap_or(&PROFILES[0])
+}
+
+fn extension(path: &str) -> Option<&str> {
+    let name = path.rsplit('/').next().unwrap_or(path);
+    name.rsplit_once('.').map(|(_, e)| e)
+}
+
+/// The language of a source file, by extension.
+pub fn language_for_path(path: &str) -> Option<Language> {
+    let ext = extension(path)?.to_ascii_lowercase();
+    PROFILES
+        .iter()
+        .find(|p| p.extensions.contains(&ext.as_str()))
+        .map(|p| p.language)
+}
+
+/// A test file for its language's usual conventions.
+pub fn is_test_path(path: &str) -> bool {
+    let Some(lang) = language_for_path(path) else {
+        return false;
+    };
+    let p = profile(lang);
+    let name = path.rsplit('/').next().unwrap_or(path);
+    let dirs: Vec<&str> = path.split('/').collect();
+    let in_test_dir = dirs[..dirs.len().saturating_sub(1)]
+        .iter()
+        // Test projects in .NET (`Orders.Tests/`) and Gradle (`src/test/`).
+        .any(|d| {
+            p.test_dirs.contains(d)
+                || d.ends_with(".Tests")
+                || d.ends_with(".Test")
+                || d.ends_with("Tests") && lang == Language::Swift
+        });
+    in_test_dir
+        || p.test_suffixes.iter().any(|s| name.ends_with(s))
+        || p.test_prefixes.iter().any(|s| name.starts_with(s))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_language_has_a_profile_once() {
+        let all = [
+            Language::Python,
+            Language::Typescript,
+            Language::Javascript,
+            Language::Rust,
+            Language::Go,
+            Language::Java,
+            Language::Kotlin,
+            Language::Php,
+            Language::Csharp,
+            Language::Swift,
+            Language::Dart,
+            Language::Ruby,
+            Language::Cpp,
+        ];
+        for l in all {
+            assert_eq!(
+                PROFILES.iter().filter(|p| p.language == l).count(),
+                1,
+                "{l:?}"
+            );
+        }
+        assert_eq!(PROFILES.len(), all.len());
+    }
+
+    #[test]
+    fn test_files_across_languages() {
+        for (path, yes) in [
+            ("pkg/orders/service_test.go", true),
+            ("pkg/orders/service.go", false),
+            ("src/test/java/com/acme/OrderServiceTest.java", true),
+            ("src/main/java/com/acme/OrderService.java", false),
+            ("app/src/androidTest/kotlin/LoginTest.kt", true),
+            ("tests/Feature/InvoiceTest.php", true),
+            ("app/Http/Controllers/InvoiceController.php", false),
+            ("Orders.Tests/OrderServiceTests.cs", true),
+            ("Orders/OrderService.cs", false),
+            ("Tests/AppTests/LoginTests.swift", true),
+            ("Sources/App/Login.swift", false),
+            ("test/widget_test.dart", true),
+            ("lib/main.dart", false),
+            ("spec/models/user_spec.rb", true),
+            ("app/models/user.rb", false),
+            ("tests/parser_test.cc", true),
+            ("src/parser.cc", false),
+            ("src/__tests__/cart.test.tsx", true),
+            ("tests/test_api.py", true),
+        ] {
+            assert_eq!(is_test_path(path), yes, "{path}");
+        }
+    }
+}

@@ -514,13 +514,30 @@
       "type": "object"
     },
     "Language": {
-      "enum": [
-        "python",
-        "typescript",
-        "javascript",
-        "rust"
-      ],
-      "type": "string"
+      "oneOf": [
+        {
+          "enum": [
+            "python",
+            "typescript",
+            "javascript",
+            "rust",
+            "go",
+            "java",
+            "kotlin",
+            "php",
+            "csharp",
+            "swift",
+            "dart",
+            "ruby"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "cpp",
+          "description": "C and C++.",
+          "type": "string"
+        }
+      ]
     },
     "LearnPolicy": {
       "additionalProperties": false,
@@ -1271,28 +1288,25 @@
           ]
         },
         "images": {
-          "additionalProperties": false,
+          "additionalProperties": {
+            "type": "string"
+          },
           "default": {
+            "cpp": "gcc:14",
+            "csharp": "mcr.microsoft.com/dotnet/sdk:9.0",
+            "dart": "dart:stable",
+            "go": "golang:1.24",
+            "java": "maven:3-eclipse-temurin-21",
             "javascript": "node:22-slim",
+            "kotlin": "gradle:8-jdk21",
+            "php": "composer:2",
             "python": "python:3.13-slim",
+            "ruby": "ruby:3.3",
             "rust": "rust:1-slim",
+            "swift": "swift:6.0",
             "typescript": "node:22-slim"
           },
           "description": "Base image per language.",
-          "properties": {
-            "javascript": {
-              "type": "string"
-            },
-            "python": {
-              "type": "string"
-            },
-            "rust": {
-              "type": "string"
-            },
-            "typescript": {
-              "type": "string"
-            }
-          },
           "type": "object"
         },
         "memory_mb": {
@@ -1321,7 +1335,28 @@
             "registry.npmjs.org",
             "crates.io",
             "index.crates.io",
-            "static.crates.io"
+            "static.crates.io",
+            "proxy.golang.org",
+            "sum.golang.org",
+            "storage.googleapis.com",
+            "repo.maven.apache.org",
+            "repo1.maven.org",
+            "plugins.gradle.org",
+            "services.gradle.org",
+            "downloads.gradle.org",
+            "dl.google.com",
+            "maven.google.com",
+            "repo.packagist.org",
+            "packagist.org",
+            "api.github.com",
+            "codeload.github.com",
+            "api.nuget.org",
+            "globalcdn.nuget.org",
+            "github.com",
+            "swiftpackageindex.com",
+            "pub.dev",
+            "rubygems.org",
+            "index.rubygems.org"
           ],
           "description": "Hosts reachable from dependency-installation steps. Everything else stays blocked.",
           "items": {
@@ -1700,9 +1735,18 @@
         "cpus": 2.0,
         "egress_proxy_image": "ghcr.io/neuroxyz/attestmr:0.1.0",
         "images": {
+          "cpp": "gcc:14",
+          "csharp": "mcr.microsoft.com/dotnet/sdk:9.0",
+          "dart": "dart:stable",
+          "go": "golang:1.24",
+          "java": "maven:3-eclipse-temurin-21",
           "javascript": "node:22-slim",
+          "kotlin": "gradle:8-jdk21",
+          "php": "composer:2",
           "python": "python:3.13-slim",
+          "ruby": "ruby:3.3",
           "rust": "rust:1-slim",
+          "swift": "swift:6.0",
           "typescript": "node:22-slim"
         },
         "memory_mb": 4096,
@@ -1714,7 +1758,28 @@
           "registry.npmjs.org",
           "crates.io",
           "index.crates.io",
-          "static.crates.io"
+          "static.crates.io",
+          "proxy.golang.org",
+          "sum.golang.org",
+          "storage.googleapis.com",
+          "repo.maven.apache.org",
+          "repo1.maven.org",
+          "plugins.gradle.org",
+          "services.gradle.org",
+          "downloads.gradle.org",
+          "dl.google.com",
+          "maven.google.com",
+          "repo.packagist.org",
+          "packagist.org",
+          "api.github.com",
+          "codeload.github.com",
+          "api.nuget.org",
+          "globalcdn.nuget.org",
+          "github.com",
+          "swiftpackageindex.com",
+          "pub.dev",
+          "rubygems.org",
+          "index.rubygems.org"
         ],
         "runtime": "auto",
         "timeout_secs": 900,

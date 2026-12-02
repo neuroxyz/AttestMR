@@ -60,6 +60,16 @@ pub enum Language {
     Typescript,
     Javascript,
     Rust,
+    Go,
+    Java,
+    Kotlin,
+    Php,
+    Csharp,
+    Swift,
+    Dart,
+    Ruby,
+    /// C and C++.
+    Cpp,
 }
 
 /// Language used for human-facing text such as specs and summaries.
@@ -456,12 +466,10 @@ pub struct SandboxConfig {
 }
 
 fn default_images() -> BTreeMap<Language, String> {
-    BTreeMap::from([
-        (Language::Python, "python:3.13-slim".to_owned()),
-        (Language::Typescript, "node:22-slim".to_owned()),
-        (Language::Javascript, "node:22-slim".to_owned()),
-        (Language::Rust, "rust:1-slim".to_owned()),
-    ])
+    crate::languages::PROFILES
+        .iter()
+        .map(|p| (p.language, p.image.to_owned()))
+        .collect()
 }
 fn default_cpus() -> f64 {
     2.0
@@ -482,16 +490,15 @@ fn default_tmpfs_mb() -> u64 {
     1024
 }
 fn default_registries() -> Vec<String> {
-    [
-        "pypi.org",
-        "files.pythonhosted.org",
-        "registry.npmjs.org",
-        "crates.io",
-        "index.crates.io",
-        "static.crates.io",
-    ]
-    .map(str::to_owned)
-    .to_vec()
+    let mut hosts: Vec<String> = Vec::new();
+    for p in crate::languages::PROFILES {
+        for h in p.registries {
+            if !hosts.iter().any(|x| x == h) {
+                hosts.push((*h).to_owned());
+            }
+        }
+    }
+    hosts
 }
 
 impl Default for SandboxConfig {

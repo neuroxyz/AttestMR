@@ -9,6 +9,7 @@ authors.workspace = true
 repository.workspace = true
 
 [dependencies]
+attestmr-core.workspace = true
 globset.workspace = true
 ignore.workspace = true
 regex.workspace = true

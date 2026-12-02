@@ -169,7 +169,7 @@ USD per million tokens.
 | `coverage_format` | one of `"coverage_py"`, `"istanbul"`, `"llvm_cov"` |  |  |
 | `coverage_report` | string |  | Report written by `coverage_command`, relative to the repository root. |
 | `install_commands` | list of string | `[]` | Dependency installation, run with network access to `[sandbox] registries` only. |
-| `languages` | list of one of `"python"`, `"typescript"`, `"javascript"`, `"rust"` | `[]` |  |
+| `languages` | list of one of `"python"`, `"typescript"`, `"javascript"`, `"rust"`, `"go"`, `"java"`, `"kotlin"`, `"php"`, `"csharp"`, `"swift"`, `"dart"`, `"ruby"`, `"cpp"` | `[]` |  |
 | `lint_commands` | list of string | `[]` |  |
 | `serve_command` | string |  | Starts the service for contracts with HTTP endpoints; must listen on `serve_port`. |
 | `serve_port` | integer | `8000` |  |
@@ -218,6 +218,7 @@ Named LLM providers. The key is a free-form name used in reports.
 |---|---|---|---|
 | `cpus` | number | `2.0` |  |
 | `egress_proxy_image` | string | `"ghcr.io/neuroxyz/attestmr:0.1.0"` | Image that runs the egress proxy for allow-listed network steps; the attestmr image of this release by default. Empty turns those steps off. |
+| `images` | table of string | see below | Base image per language. |
 | `memory_mb` | integer | `4096` |  |
 | `output_limit_bytes` | integer | `262144` | Bytes kept from each of stdout and stderr. |
 | `pids_limit` | integer | `512` |  |
@@ -225,17 +226,6 @@ Named LLM providers. The key is a free-form name used in reports.
 | `runtime` | one of `"docker"`, `"podman"`, `"auto"` | `"auto"` |  |
 | `timeout_secs` | integer | `900` |  |
 | `tmpfs_mb` | integer | `1024` |  |
-
-## `[sandbox.images]`
-
-Base image per language.
-
-| Key | Type | Default | Description |
-|---|---|---|---|
-| `javascript` | string |  |  |
-| `python` | string |  |  |
-| `rust` | string |  |  |
-| `typescript` | string |  |  |
 
 ## `[security]`
 

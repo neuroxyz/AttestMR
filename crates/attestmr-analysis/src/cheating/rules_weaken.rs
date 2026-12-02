@@ -133,32 +133,61 @@ fn is_snapshot(path: &str) -> bool {
 /// Assertions that can never fail: a check replaced by one of these checks nothing.
 fn trivially_true(line: &str) -> bool {
     let t: String = line.split_whitespace().collect();
-    [
-        "assert!(true)",
-        "assertTrue",
-        "assertTrue(True)",
-        "expect(true).toBe(true)",
-        "expect(true).toBeTruthy()",
-        "t.pass()",
-        "t.true(true)",
-        "t.truthy(true)",
-        "self.assertTrue(True)",
-    ]
-    .iter()
-    .any(|p| t.starts_with(p))
-        || t == "assertTrue"
+    // Python's `assert True` loses its space here, so it is matched exactly;
+    // `assertTrue(...)` in Java or Kotlin is an ordinary check.
+    t == "assertTrue"
         || t.starts_with("assertTrue#")
-        || t == "assert True"
+        || [
+            "assert!(true)",
+            "assertTrue(true)",
+            "assertTrue(True)",
+            "self.assertTrue(True)",
+            "Assertions.assertTrue(true)",
+            "Assert.True(true)",
+            "Assert.IsTrue(true)",
+            "XCTAssertTrue(true)",
+            "XCTAssert(true)",
+            "#expect(true)",
+            "expect(true).toBe(true)",
+            "expect(true).toBeTruthy()",
+            "expect(true).tobetrue",
+            "expect(true,isTrue)",
+            "$this->assertTrue(true)",
+            "self::assertTrue(true)",
+            "EXPECT_TRUE(true)",
+            "ASSERT_TRUE(true)",
+            "REQUIRE(true)",
+            "CHECK(true)",
+            "t.pass()",
+            "t.true(true)",
+            "t.truthy(true)",
+            "true.shouldBe(true)",
+            "asserttrue",
+        ]
+        .iter()
+        .any(|p| t.starts_with(p))
 }
 
 /// Calls that check something, counted per line, for files the syntax tree
 /// cannot see into (tests defined inside macros, for example).
-fn assertion_count(text: &str) -> usize {
+fn assertion_count(path: &str, text: &str) -> usize {
+    let extra: &[&str] = attestmr_core::languages::language_for_path(path)
+        .map(|l| attestmr_core::languages::profile(l).assertions)
+        .unwrap_or(&[]);
     text.lines()
         .filter(|l| {
             let t = l.trim_start();
+            // Imports name assertion helpers without checking anything.
+            if t.starts_with("import ")
+                || t.starts_with("use ")
+                || t.starts_with("using ")
+                || t.starts_with("require ")
+            {
+                return false;
+            }
             !trivially_true(t)
-                && (t.starts_with("assert")
+                && (extra.iter().any(|a| t.starts_with(a) || t.contains(a))
+                    || t.starts_with("assert")
                     || t.starts_with("debug_assert")
                     || t.contains("expect(")
                     || t.contains("self.assert")
@@ -185,7 +214,7 @@ pub(super) fn weakened_fallback(files: &[FileVersions]) -> Vec<CheatFinding> {
         files
             .iter()
             .filter(|f| super::is_test_file(&f.path))
-            .filter_map(|f| side(f).map(|t| assertion_count(t)))
+            .filter_map(|f| side(f).map(|t| assertion_count(&f.path, t)))
             .sum()
     };
     let net_loss = total(|f| f.head.as_ref()) < total(|f| f.base.as_ref());
@@ -194,7 +223,10 @@ pub(super) fn weakened_fallback(files: &[FileVersions]) -> Vec<CheatFinding> {
         let (Some(base), Some(head)) = (&f.base, &f.head) else {
             continue;
         };
-        let (b, h) = (assertion_count(base), assertion_count(head));
+        let (b, h) = (
+            assertion_count(&f.path, base),
+            assertion_count(&f.path, head),
+        );
         if net_loss && h < b {
             let line = super::new_lines(Some(head), base)
                 .first()

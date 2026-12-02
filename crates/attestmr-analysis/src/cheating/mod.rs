@@ -79,6 +79,7 @@ pub fn is_test_file(path: &str) -> bool {
         || name.ends_with("_test.rs")
         || name.contains(".test.")
         || name.contains(".spec.")
+        || attestmr_core::languages::is_test_path(path)
 }
 
 pub fn detect(files: &[FileVersions], opts: &DetectOptions) -> Vec<CheatFinding> {

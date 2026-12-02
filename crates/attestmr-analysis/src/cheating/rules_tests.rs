@@ -131,9 +131,17 @@ pub(super) fn text_fallback(files: &[FileVersions]) -> Vec<CheatFinding> {
         "xtest(",
         "test.todo(",
     ];
-    let count = |text: &str| -> usize {
+    let markers = |path: &str| -> Vec<&'static str> {
+        let mut m: Vec<&'static str> = TEST_MARKERS.to_vec();
+        if let Some(l) = attestmr_core::languages::language_for_path(path) {
+            m.extend(attestmr_core::languages::profile(l).test_markers);
+        }
+        m
+    };
+    let count = |path: &str, text: &str| -> usize {
+        let m = markers(path);
         text.lines()
-            .filter(|l| TEST_MARKERS.iter().any(|m| l.trim_start().starts_with(m)))
+            .filter(|l| m.iter().any(|x| l.trim_start().starts_with(x)))
             .count()
     };
     // Tests moved between files are not deletions: compare totals across the change.
@@ -141,7 +149,7 @@ pub(super) fn text_fallback(files: &[FileVersions]) -> Vec<CheatFinding> {
         files
             .iter()
             .filter(|f| super::is_test_file(&f.path))
-            .filter_map(|f| side(f).map(|t| count(t)))
+            .filter_map(|f| side(f).map(|t| count(&f.path, t)))
             .sum()
     };
     let net_loss = total(|f| f.head.as_ref()) < total(|f| f.base.as_ref());
@@ -150,7 +158,7 @@ pub(super) fn text_fallback(files: &[FileVersions]) -> Vec<CheatFinding> {
         let (Some(base), Some(head)) = (&f.base, &f.head) else {
             continue;
         };
-        let (b, h) = (count(base), count(head));
+        let (b, h) = (count(&f.path, base), count(&f.path, head));
         if net_loss && h < b {
             let line = super::new_lines(Some(head), base)
                 .first()
@@ -168,7 +176,14 @@ pub(super) fn text_fallback(files: &[FileVersions]) -> Vec<CheatFinding> {
             });
         }
         for (line, content) in super::new_lines(Some(base), head) {
-            if SKIP_MARKERS.iter().any(|m| content.contains(m)) {
+            let lang_skips: &[&str] = attestmr_core::languages::language_for_path(&f.path)
+                .map(|l| attestmr_core::languages::profile(l).skip_markers)
+                .unwrap_or(&[]);
+            if SKIP_MARKERS
+                .iter()
+                .chain(lang_skips)
+                .any(|m| content.contains(m))
+            {
                 out.push(CheatFinding {
                     kind: CheatKind::TestSkipped,
                     file: f.path.clone(),

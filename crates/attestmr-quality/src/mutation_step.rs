@@ -89,6 +89,7 @@ fn plan(
             tool: MutationTool::CargoMutants,
             command: cargo_mutants_command(".pg-diff.patch", (timeout / 10).max(20), shard),
         }),
+        _ => None,
     })
 }
 

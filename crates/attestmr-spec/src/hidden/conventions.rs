@@ -23,7 +23,9 @@ pub fn detect(repo: &Path, languages: &[Language]) -> Option<TestConventions> {
     let configured = languages.iter().find_map(|l| match l {
         Language::Python => Some(TestLanguage::Python),
         Language::Typescript | Language::Javascript => Some(TestLanguage::TypeScript),
-        Language::Rust => None,
+        // Function-level hidden tests exist for Python and TypeScript; other
+        // languages get black-box tests against the HTTP and CLI contract.
+        _ => None,
     });
     let language = configured.or_else(|| {
         if has("pyproject.toml") || has("setup.py") || has("requirements.txt") {
