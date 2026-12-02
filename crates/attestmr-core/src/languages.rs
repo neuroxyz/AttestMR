@@ -179,6 +179,8 @@ pub const PROFILES: &[LanguageProfile] = &[
             ("GOMODCACHE", "/work/.pg-cache/go/mod"),
             ("GOCACHE", "/work/.pg-cache/go/build"),
             ("GOFLAGS", "-mod=mod"),
+            // /tmp is noexec in the sandbox; go test runs its binary from here.
+            ("GOTMPDIR", "/work"),
         ],
     },
     LanguageProfile {
@@ -379,7 +381,11 @@ pub const PROFILES: &[LanguageProfile] = &[
         language: Language::Cpp,
         name: "C/C++",
         extensions: &["c", "cc", "cpp", "cxx", "h", "hh", "hpp"],
-        image: "gcc:14",
+        // gcc:14 has no CMake; this adds it, with Ninja and GoogleTest.
+        image: concat!(
+            "ghcr.io/neuroxyz/attestmr-sandbox-cpp:",
+            env!("CARGO_PKG_VERSION")
+        ),
         registries: &["github.com", "codeload.github.com"],
         test_dirs: &["test", "tests"],
         test_suffixes: &[

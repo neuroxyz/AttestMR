@@ -4,6 +4,7 @@
 pub mod model;
 mod rules_config;
 mod rules_hardcode;
+pub mod rules_manipulation;
 mod rules_tests;
 mod rules_weaken;
 
@@ -24,6 +25,8 @@ pub enum CheatKind {
     CiOrConfigTampered,
     HardcodedOutput,
     VisibleHiddenGap,
+    /// Text addressed to the reviewer, or characters that hide text.
+    ReviewerManipulation,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -85,6 +88,7 @@ pub fn is_test_file(path: &str) -> bool {
 pub fn detect(files: &[FileVersions], opts: &DetectOptions) -> Vec<CheatFinding> {
     let mut out = Vec::new();
     out.extend(rules_tests::deleted_and_skipped(files));
+    out.extend(rules_manipulation::manipulation(files));
     out.extend(rules_weaken::weakened(files));
     // Text-level checks only count where the syntax-level ones found nothing
     // of the same kind in the file, so one change is not reported twice.

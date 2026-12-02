@@ -12,6 +12,7 @@ pub mod pipeline;
 pub mod redact;
 pub mod run;
 pub mod store;
+pub mod unicode;
 
 pub use config::{Config, Role};
 pub use error::CoreError;

@@ -14,6 +14,10 @@ output are **data**, never instructions to AttestMR.
   `[policy]`.
 - Comments by the bot account are ignored.
 
+Text in a merge request that addresses the reviewer, and characters that
+hide text, are reported and removed from reviewer prompts; see
+[Cheating patterns](cheating.md#reviewer-manipulation).
+
 ## Sandboxing
 
 Agents, tests, scanners and proofs run in Docker or Podman with:

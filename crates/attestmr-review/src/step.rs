@@ -182,6 +182,7 @@ impl StepHandler for ReviewStep {
         let mut rounds = Vec::new();
         let mut tiers: Vec<TieredFinding> = Vec::new();
         let mut history = Vec::new();
+        let mut neutralized = 0usize;
 
         for round in 0..=policy.max_fix_loops {
             let tmp = tempfile::tempdir().map_err(failed)?;
@@ -219,9 +220,17 @@ impl StepHandler for ReviewStep {
             )
             .await;
             history = notes.clone();
+            // Text in the change that talks to the reviewer is replaced before
+            // any reviewer sees it; the cheat_check step reports the original.
+            use attestmr_analysis::cheating::rules_manipulation::neutralize;
+            let (diff, n_diff) =
+                neutralize(&raw_diff(&repo, &ctx.run.base_ref, &branch).map_err(failed)?);
+            let (context, n_context) = neutralize(&context);
+            let (visible_tests, n_tests) = neutralize(&visible_tests);
+            neutralized = neutralized.max(n_diff + n_context + n_tests);
             let input = ReviewInput {
                 spec: spec.clone(),
-                diff: raw_diff(&repo, &ctx.run.base_ref, &branch).map_err(failed)?,
+                diff,
                 context,
                 visible_tests,
                 prior_findings: serde_json::json!({ "cheating": cheat["findings"], "security": security["findings"], "packages": security["packages"] }).to_string(),
@@ -367,6 +376,7 @@ impl StepHandler for ReviewStep {
             "hidden_after_fix": hidden_after_fix,
             "regression_commit": regression_commit,
             "related_incidents": history,
+            "neutralized_lines": neutralized,
         })))
     }
 }

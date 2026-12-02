@@ -18,6 +18,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   test and serve commands, sensitive paths and migration folders. It notes
   what the Linux sandbox cannot run (iOS apps, Android instrumented tests).
   `--no-detect` writes the plain template.
+- `REVIEWER_MANIPULATION`: text in a change addressed to the reviewer, and
+  invisible, direction-override or tag characters, are reported as a
+  blocking finding and replaced in reviewer prompts.
 
 - `attestmr verify` re-runs proven findings' proofs on the work branch's
   current head; a fixed defect stops blocking. The GitHub Action takes

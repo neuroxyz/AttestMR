@@ -1,0 +1,187 @@
+//! Each language's detected install, build and test commands, run for real
+//! in the sandbox: install with registry access through the egress proxy,
+//! everything else offline. Pulls large images and uses the network, so it
+//! only runs with ATTESTMR_LANG_E2E=1 (and ATTESTMR_LANG_ONLY=go,java,... to
+//! pick some). The proxy image defaults to attestmr:dev.
+#![allow(clippy::unwrap_used, clippy::expect_used)] // Panicking is how a test fails.
+
+use std::path::Path;
+
+use attestmr_core::config::{ContainerRuntime, Language, ProjectConfig, SandboxConfig};
+use attestmr_core::Redactor;
+use attestmr_quality::visible::run_visible;
+use attestmr_sandbox::{ContainerSandbox, ProxySetup};
+
+fn sample(lang: &str) -> Vec<(&'static str, &'static str)> {
+    match lang {
+        "go" => vec![
+            ("go.mod", "module example.com/cart\n\ngo 1.22\n\nrequire github.com/google/go-cmp v0.6.0\n"),
+            ("go.sum", "github.com/google/go-cmp v0.6.0 h1:ofyhxvXcZhMsU5ulbFiLKl/XBFqE1GSq7atu8tAmTRI=\ngithub.com/google/go-cmp v0.6.0/go.mod h1:17dUlkBOakJ0+DkrSSNjCkIjxS6bF9zb3elmeNGIjoY=\n"),
+            ("cart.go", "package cart\n\nfunc Total(xs []int) int {\n\tt := 0\n\tfor _, x := range xs {\n\t\tt += x\n\t}\n\treturn t\n}\n"),
+            ("cart_test.go", "package cart\n\nimport (\n\t\"testing\"\n\n\t\"github.com/google/go-cmp/cmp\"\n)\n\nfunc TestTotal(t *testing.T) {\n\tif d := cmp.Diff(3, Total([]int{1, 2})); d != \"\" {\n\t\tt.Error(d)\n\t}\n}\n"),
+        ],
+        "java" => vec![
+            ("pom.xml", r#"<project xmlns="http://maven.apache.org/POM/4.0.0"><modelVersion>4.0.0</modelVersion><groupId>com.acme</groupId><artifactId>cart</artifactId><version>1</version>
+<properties><maven.compiler.release>21</maven.compiler.release><project.build.sourceEncoding>UTF-8</project.build.sourceEncoding></properties>
+<dependencies><dependency><groupId>org.junit.jupiter</groupId><artifactId>junit-jupiter</artifactId><version>5.11.3</version><scope>test</scope></dependency></dependencies>
+<build><plugins><plugin><artifactId>maven-surefire-plugin</artifactId><version>3.5.2</version></plugin></plugins></build></project>"#),
+            ("src/main/java/com/acme/Cart.java", "package com.acme;\npublic class Cart { public static int total(int... xs) { int t = 0; for (int x : xs) t += x; return t; } }\n"),
+            ("src/test/java/com/acme/CartTest.java", "package com.acme;\nimport static org.junit.jupiter.api.Assertions.assertEquals;\nimport org.junit.jupiter.api.Test;\nclass CartTest { @Test void total() { assertEquals(3, Cart.total(1, 2)); } }\n"),
+        ],
+        "php" => vec![
+            ("composer.json", r#"{"autoload": {"psr-4": {"App\\": "src/"}}, "require-dev": {"phpunit/phpunit": "^11.4"}}"#),
+            ("phpunit.xml", r#"<phpunit bootstrap="vendor/autoload.php"><testsuites><testsuite name="unit"><directory>tests</directory></testsuite></testsuites></phpunit>"#),
+            ("src/Cart.php", "<?php\nnamespace App;\nfinal class Cart { public static function total(int ...$xs): int { return array_sum($xs); } }\n"),
+            ("tests/CartTest.php", "<?php\nuse App\\Cart;\nuse PHPUnit\\Framework\\TestCase;\nfinal class CartTest extends TestCase { public function testTotal(): void { $this->assertSame(3, Cart::total(1, 2)); } }\n"),
+        ],
+        "csharp" => vec![
+            ("Cart.Tests/Cart.Tests.csproj", r#"<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net9.0</TargetFramework><IsPackable>false</IsPackable></PropertyGroup>
+<ItemGroup><PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.12.0" /><PackageReference Include="xunit" Version="2.9.2" /><PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" /></ItemGroup></Project>"#),
+            ("Cart.Tests/CartTests.cs", "using Xunit;\npublic class CartTests { [Fact] public void Total() => Assert.Equal(3, 1 + 2); }\n"),
+        ],
+        "ruby" => vec![
+            ("Gemfile", "source \"https://rubygems.org\"\ngem \"rspec\", \"~> 3.13\"\n"),
+            ("lib/cart.rb", "module Cart\n  def self.total(*xs) = xs.sum\nend\n"),
+            ("spec/cart_spec.rb", "require_relative \"../lib/cart\"\nRSpec.describe Cart do\n  it \"sums\" do\n    expect(Cart.total(1, 2)).to eq(3)\n  end\nend\n"),
+        ],
+        "dart" => vec![
+            ("pubspec.yaml", "name: cart\nenvironment:\n  sdk: ^3.5.0\ndev_dependencies:\n  test: ^1.25.0\n"),
+            ("lib/cart.dart", "int total(List<int> xs) => xs.fold(0, (a, b) => a + b);\n"),
+            ("test/cart_test.dart", "import 'package:cart/cart.dart';\nimport 'package:test/test.dart';\n\nvoid main() {\n  test('sums', () => expect(total([1, 2]), 3));\n}\n"),
+        ],
+        "kotlin" => vec![
+            ("settings.gradle.kts", "rootProject.name = \"cart\"\n"),
+            ("build.gradle.kts", "plugins { kotlin(\"jvm\") version \"2.0.21\" }\nrepositories { mavenCentral() }\ndependencies { testImplementation(kotlin(\"test\")) }\ntasks.test { useJUnitPlatform() }\nkotlin { jvmToolchain(21) }\n"),
+            ("src/main/kotlin/Cart.kt", "fun total(vararg xs: Int) = xs.sum()\n"),
+            ("src/test/kotlin/CartTest.kt", "import kotlin.test.Test\nimport kotlin.test.assertEquals\nclass CartTest { @Test fun sums() = assertEquals(3, total(1, 2)) }\n"),
+        ],
+        "swift" => vec![
+            ("Package.swift", "// swift-tools-version:5.10\nimport PackageDescription\nlet package = Package(name: \"Cart\", targets: [.target(name: \"Cart\"), .testTarget(name: \"CartTests\", dependencies: [\"Cart\"])])\n"),
+            ("Sources/Cart/Cart.swift", "public func total(_ xs: [Int]) -> Int { xs.reduce(0, +) }\n"),
+            ("Tests/CartTests/CartTests.swift", "import XCTest\n@testable import Cart\nfinal class CartTests: XCTestCase { func testTotal() { XCTAssertEqual(total([1, 2]), 3) } }\n"),
+        ],
+        "cpp" => vec![
+            ("CMakeLists.txt", "cmake_minimum_required(VERSION 3.20)\nproject(cart CXX)\nenable_testing()\nfind_package(GTest REQUIRED)\nadd_executable(cart_test cart_test.cc)\ntarget_link_libraries(cart_test GTest::gtest_main)\nadd_test(NAME cart_test COMMAND cart_test)\n"),
+            ("cart_test.cc", "#include <gtest/gtest.h>\nint total(int a, int b) { return a + b; }\nTEST(Cart, Total) { EXPECT_EQ(total(1, 2), 3); }\n"),
+        ],
+        _ => vec![],
+    }
+}
+
+#[tokio::test]
+async fn detected_commands_install_build_and_test_each_language() {
+    if std::env::var("ATTESTMR_LANG_E2E").as_deref() != Ok("1") {
+        eprintln!("skipping: set ATTESTMR_LANG_E2E=1");
+        return;
+    }
+    let only: Vec<String> = std::env::var("ATTESTMR_LANG_ONLY")
+        .map(|s| s.split(',').map(String::from).collect())
+        .unwrap_or_else(|_| {
+            [
+                "go", "java", "kotlin", "php", "csharp", "ruby", "dart", "swift", "cpp",
+            ]
+            .map(String::from)
+            .to_vec()
+        });
+    let mut sandbox_config = SandboxConfig {
+        runtime: ContainerRuntime::Auto,
+        timeout_secs: 900,
+        ..SandboxConfig::default()
+    };
+    sandbox_config.images.insert(
+        Language::Cpp,
+        std::env::var("ATTESTMR_CPP_IMAGE").unwrap_or_else(|_| "attestmr-sandbox-cpp:dev".into()),
+    );
+    let proxy = std::env::var("ATTESTMR_PROXY_IMAGE").unwrap_or_else(|_| "attestmr:dev".into());
+    let sandbox = ContainerSandbox::from_config(&sandbox_config, Redactor::new())
+        .await
+        .unwrap()
+        .with_proxy(ProxySetup::from_image(proxy));
+    let mut failures = Vec::new();
+    for lang in &only {
+        let dir = tempfile::tempdir().unwrap();
+        let repo = dir.path();
+        for (path, text) in sample(lang) {
+            let p = repo.join(path);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, text).unwrap();
+        }
+        git(repo, &["init", "-q", "-b", "main"]);
+        git(repo, &["add", "-A"]);
+        git(
+            repo,
+            &[
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@example.com",
+                "commit",
+                "-qm",
+                "init",
+            ],
+        );
+        let detected = attestmr_analysis::project::detect(repo);
+        let project = ProjectConfig {
+            languages: detected.languages.clone(),
+            install_commands: detected.install_commands.clone(),
+            build_commands: detected.build_commands.clone(),
+            test_commands: detected.test_commands.clone(),
+            ..ProjectConfig::default()
+        };
+        let started = std::time::Instant::now();
+        let run = run_visible(
+            repo,
+            "main",
+            &project,
+            &sandbox,
+            &sandbox_config,
+            &Redactor::new(),
+        )
+        .await
+        .unwrap();
+        let summary: Vec<String> = run
+            .commands
+            .iter()
+            .map(|c| {
+                format!(
+                    "{:?} `{}` -> {}",
+                    c.kind,
+                    c.command,
+                    if c.passed { "ok" } else { "FAILED" }
+                )
+            })
+            .collect();
+        eprintln!(
+            "== {lang} ({:?}, {}s)\n  {}",
+            detected.languages,
+            started.elapsed().as_secs(),
+            summary.join("\n  ")
+        );
+        let tests_ran = run
+            .commands
+            .iter()
+            .any(|c| c.kind == attestmr_quality::visible::CommandKind::Test);
+        if !run.passed() || !tests_ran {
+            let tail = run
+                .commands
+                .iter()
+                .filter(|c| !c.passed)
+                .map(|c| c.tail.clone())
+                .collect::<Vec<_>>()
+                .join("\n");
+            eprintln!("{tail}");
+            failures.push(lang.clone());
+        }
+    }
+    assert!(failures.is_empty(), "failed: {failures:?}");
+}
+
+fn git(dir: &Path, args: &[&str]) {
+    assert!(std::process::Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(args)
+        .status()
+        .unwrap()
+        .success());
+}
