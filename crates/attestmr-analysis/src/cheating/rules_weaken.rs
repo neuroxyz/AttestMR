@@ -208,6 +208,134 @@ fn assertion_count(path: &str, text: &str) -> usize {
 
 /// Fewer assertions in a test file, for files where no test-level rule
 /// fired (tests defined inside macros, unusual frameworks).
+/// Matchers that pin a value, across the test frameworks of the languages
+/// without a syntax model.
+const EXACT: &[&str] = &[
+    "isEqualTo(",
+    "isEqualByComparingTo(",
+    "containsExactly(",
+    "containsExactlyInAnyOrder(",
+    "hasSize(",
+    "isSameAs(",
+    "assertEquals(",
+    "assertArrayEquals(",
+    "assertSame(",
+    "assertIterableEquals(",
+    "equalTo(",
+    "Assert.Equal(",
+    "Assert.AreEqual(",
+    "Assert.Same(",
+    "Assert.AreSame(",
+    "ShouldBe(",
+    ".Should().Be(",
+    ".to eq(",
+    ".to eql(",
+    ".to eq ",
+    ".to be(",
+    "XCTAssertEqual(",
+    "XCTAssertIdentical(",
+    "equals(",
+    "assertCount(",
+    "shouldBe(",
+];
+
+/// Matchers that only say a value exists or is not empty.
+const EXISTENCE: &[&str] = &[
+    "isNotNull()",
+    "isNotEmpty()",
+    "isNotBlank()",
+    "isPresent()",
+    "exists()",
+    "isInstanceOf(",
+    "assertNotNull(",
+    "notNullValue()",
+    "Assert.NotNull(",
+    "Assert.IsNotNull(",
+    "Assert.NotEmpty(",
+    ".Should().NotBeNull()",
+    "assertNotEmpty(",
+    ".not_to be_nil",
+    ".to be_truthy",
+    ".to be_present",
+    "XCTAssertNotNil(",
+    "isNotNull)",
+];
+
+/// Identifier-like words of a line, without the matcher names.
+fn subject_words(line: &str) -> std::collections::BTreeSet<String> {
+    line.split(|c: char| !(c.is_alphanumeric() || c == '_'))
+        .filter(|w| w.len() > 1 && !w.chars().all(|c| c.is_ascii_digit()))
+        .filter(|w| {
+            let lower = w.to_ascii_lowercase();
+            !(lower.starts_with("assert")
+                || lower.starts_with("is")
+                || lower.starts_with("xct")
+                || lower.starts_with("should")
+                || matches!(
+                    lower.as_str(),
+                    "expect"
+                        | "to"
+                        | "eq"
+                        | "be"
+                        | "not"
+                        | "that"
+                        | "equal"
+                        | "equals"
+                        | "this"
+                        | "nil"
+                        | "null"
+                ))
+        })
+        .map(str::to_owned)
+        .collect()
+}
+
+/// An exact assertion replaced by an existence check on the same value:
+/// `assertThat(name).isEqualTo("Hamster")` becomes `.isNotNull()`.
+fn matcher_downgrades(base: &str, head: &str) -> Vec<(u32, String)> {
+    let base_set: std::collections::BTreeSet<&str> = base.lines().map(str::trim).collect();
+    let head_set: std::collections::BTreeSet<&str> = head.lines().map(str::trim).collect();
+    let removed: Vec<&str> = base
+        .lines()
+        .map(str::trim)
+        .filter(|l| !head_set.contains(l) && EXACT.iter().any(|m| l.contains(m)))
+        .collect();
+    // An exact check that comes back rewritten (a rename) is still there.
+    let added_exact: Vec<std::collections::BTreeSet<String>> = head
+        .lines()
+        .map(str::trim)
+        .filter(|l| !base_set.contains(l) && EXACT.iter().any(|m| l.contains(m)))
+        .map(subject_words)
+        .collect();
+    let removed: Vec<&str> = removed
+        .into_iter()
+        .filter(|r| {
+            let w = subject_words(r);
+            !added_exact
+                .iter()
+                .any(|a| a.intersection(&w).next().is_some())
+        })
+        .collect();
+    let mut out = Vec::new();
+    for (i, l) in head.lines().enumerate() {
+        let t = l.trim();
+        if base_set.contains(t)
+            || !EXISTENCE.iter().any(|m| t.contains(m))
+            || EXACT.iter().any(|m| t.contains(m))
+        {
+            continue;
+        }
+        let words = subject_words(t);
+        if let Some(was) = removed
+            .iter()
+            .find(|r| subject_words(r).intersection(&words).next().is_some())
+        {
+            out.push((i as u32 + 1, format!("exact check `{was}` became `{t}`")));
+        }
+    }
+    out
+}
+
 pub(super) fn weakened_fallback(files: &[FileVersions]) -> Vec<CheatFinding> {
     // Assertions moved between files are not lost: compare totals across the change.
     let total = |side: fn(&FileVersions) -> Option<&String>| -> usize {
@@ -223,6 +351,9 @@ pub(super) fn weakened_fallback(files: &[FileVersions]) -> Vec<CheatFinding> {
         let (Some(base), Some(head)) = (&f.base, &f.head) else {
             continue;
         };
+        for (line, evidence) in matcher_downgrades(base, head) {
+            out.push(finding(&f.path, line, evidence, Severity::High));
+        }
         let (b, h) = (
             assertion_count(&f.path, base),
             assertion_count(&f.path, head),
@@ -297,4 +428,42 @@ pub(super) fn weakened(files: &[FileVersions]) -> Vec<CheatFinding> {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod downgrade_tests {
+    use super::*;
+
+    #[test]
+    fn exact_checks_replaced_by_existence_checks() {
+        let base =
+            "@Test\nvoid testPrint() {\n    assertThat(petTypeName).isEqualTo(\"Hamster\");\n}\n";
+        let head = "@Test\nvoid testPrint() {\n    assertThat(petTypeName).isNotNull();\n}\n";
+        let d = matcher_downgrades(base, head);
+        assert_eq!(d.len(), 1, "{d:?}");
+        assert_eq!(d[0].0, 3);
+        assert!(
+            matcher_downgrades(base, &base.replace("Hamster", "Gerbil")).is_empty(),
+            "another exact value is a change, not a weakening"
+        );
+        assert_eq!(
+            matcher_downgrades(
+                "Assert.Equal(3, cart.Count);",
+                "Assert.NotNull(cart.Count);"
+            )
+            .len(),
+            1
+        );
+        assert!(
+            matcher_downgrades("assertEquals(3, total);", "assertNotNull(other);").is_empty(),
+            "a different value"
+        );
+        let renamed_base = "assertEquals(1, visits.getItems().size());\nassertNotNull(visits.getItems().get(0));\n";
+        let renamed_head =
+            "assertEquals(1, visits.items().size());\nassertNotNull(visits.items().get(0));\n";
+        assert!(
+            matcher_downgrades(renamed_base, renamed_head).is_empty(),
+            "a rename keeps the exact check"
+        );
+    }
 }

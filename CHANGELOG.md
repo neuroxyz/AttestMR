@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Test-cheating checks outside Python, TypeScript and Rust catch an exact
+  assertion replaced by an existence check (`isEqualTo` to `isNotNull`,
+  `assertEquals` to `assertNotNull`, and their xUnit, PHPUnit, RSpec and
+  XCTest forms) and fully qualified skip annotations
+  (`@org.junit.jupiter.api.Disabled`).
 - A CI change blocks only when it weakens a check: a new `|| true`,
   `continue-on-error`, `allow_failure` or skipped tests on a step that runs
   tests, lint or another check, or a removed check. Version bumps, new jobs

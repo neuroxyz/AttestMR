@@ -118,7 +118,13 @@ pub fn detect(files: &[FileVersions], opts: &DetectOptions) -> Vec<CheatFinding>
         .collect();
     let fallback: Vec<CheatFinding> = fallback
         .into_iter()
-        .filter(|f| f.kind != CheatKind::AssertionWeakened || !explained.contains(&f.file))
+        // Only the count-based finding is explained by a skip; a specific
+        // weakened check is reported on its own.
+        .filter(|f| {
+            f.kind != CheatKind::AssertionWeakened
+                || !f.evidence.contains("assertion(s) fewer")
+                || !explained.contains(&f.file)
+        })
         .collect();
     let mut seen = std::collections::BTreeSet::new();
     out.extend(
