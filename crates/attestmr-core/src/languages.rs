@@ -26,6 +26,10 @@ pub struct LanguageProfile {
     pub skip_markers: &'static [&'static str],
     /// Calls that check something, counted per line.
     pub assertions: &'static [&'static str],
+    /// Environment for sandbox commands. Every command runs in a fresh
+    /// container, so package caches live under /work, where the install
+    /// step leaves them for the build and test steps.
+    pub env: &'static [(&'static str, &'static str)],
 }
 
 pub const PROFILES: &[LanguageProfile] = &[
@@ -46,6 +50,10 @@ pub const PROFILES: &[LanguageProfile] = &[
             "@pytest.mark.xfail",
         ],
         assertions: &["assert ", "self.assert", "pytest.raises", "assert_called"],
+        env: &[
+            ("PYTHONPATH", "/work/.pg-deps:/work:/work/src"),
+            ("PIP_DISABLE_PIP_VERSION_CHECK", "1"),
+        ],
     },
     LanguageProfile {
         language: Language::Typescript,
@@ -81,6 +89,7 @@ pub const PROFILES: &[LanguageProfile] = &[
             "t.true(",
             "t.truthy(",
         ],
+        env: &[("npm_config_cache", "/work/.pg-cache/npm")],
     },
     LanguageProfile {
         language: Language::Javascript,
@@ -121,6 +130,7 @@ pub const PROFILES: &[LanguageProfile] = &[
             "t.true(",
             "t.truthy(",
         ],
+        env: &[("npm_config_cache", "/work/.pg-cache/npm")],
     },
     LanguageProfile {
         language: Language::Rust,
@@ -140,6 +150,7 @@ pub const PROFILES: &[LanguageProfile] = &[
             "assert_matches!",
             "debug_assert",
         ],
+        env: &[("CARGO_HOME", "/work/.pg-cache/cargo")],
     },
     LanguageProfile {
         language: Language::Go,
@@ -163,6 +174,11 @@ pub const PROFILES: &[LanguageProfile] = &[
             "require.",
             "Expect(",
             "if got != want",
+        ],
+        env: &[
+            ("GOMODCACHE", "/work/.pg-cache/go/mod"),
+            ("GOCACHE", "/work/.pg-cache/go/build"),
+            ("GOFLAGS", "-mod=mod"),
         ],
     },
     LanguageProfile {
@@ -193,6 +209,10 @@ pub const PROFILES: &[LanguageProfile] = &[
             "Assumptions.abort(",
         ],
         assertions: &["assert", "verify(", "assertThat(", "Assertions.", "expect("],
+        env: &[
+            ("MAVEN_OPTS", "-Dmaven.repo.local=/work/.pg-cache/m2"),
+            ("GRADLE_USER_HOME", "/work/.pg-cache/gradle"),
+        ],
     },
     LanguageProfile {
         language: Language::Kotlin,
@@ -226,6 +246,10 @@ pub const PROFILES: &[LanguageProfile] = &[
             "shouldEqual",
             "assertThat(",
             "expect(",
+        ],
+        env: &[
+            ("MAVEN_OPTS", "-Dmaven.repo.local=/work/.pg-cache/m2"),
+            ("GRADLE_USER_HOME", "/work/.pg-cache/gradle"),
         ],
     },
     LanguageProfile {
@@ -262,6 +286,7 @@ pub const PROFILES: &[LanguageProfile] = &[
             "Assert::",
             "->assert",
         ],
+        env: &[("COMPOSER_HOME", "/work/.pg-cache/composer")],
     },
     LanguageProfile {
         language: Language::Csharp,
@@ -281,6 +306,11 @@ pub const PROFILES: &[LanguageProfile] = &[
             "Assert.Ignore(",
         ],
         assertions: &["Assert.", ".Should()", "Verify(", "Expect("],
+        env: &[
+            ("NUGET_PACKAGES", "/work/.pg-cache/nuget"),
+            ("DOTNET_CLI_TELEMETRY_OPTOUT", "1"),
+            ("DOTNET_NOLOGO", "1"),
+        ],
     },
     LanguageProfile {
         language: Language::Swift,
@@ -294,6 +324,7 @@ pub const PROFILES: &[LanguageProfile] = &[
         test_markers: &["func test", "@Test"],
         skip_markers: &["XCTSkip", ".disabled(", "throw XCTSkip("],
         assertions: &["XCTAssert", "#expect(", "#require(", "expect("],
+        env: &[],
     },
     LanguageProfile {
         language: Language::Dart,
@@ -307,6 +338,7 @@ pub const PROFILES: &[LanguageProfile] = &[
         test_markers: &["test(", "testWidgets(", "blocTest"],
         skip_markers: &["skip: true", "skip: '", "skip: \""],
         assertions: &["expect(", "expectLater(", "verify("],
+        env: &[("PUB_CACHE", "/work/.pg-cache/pub")],
     },
     LanguageProfile {
         language: Language::Ruby,
@@ -341,6 +373,7 @@ pub const PROFILES: &[LanguageProfile] = &[
             "xcontext",
         ],
         assertions: &["expect(", "assert", "refute", ".to eq", ".must_"],
+        env: &[("BUNDLE_PATH", "/work/.pg-cache/bundle")],
     },
     LanguageProfile {
         language: Language::Cpp,
@@ -375,6 +408,7 @@ pub const PROFILES: &[LanguageProfile] = &[
             "BOOST_REQUIRE",
             "assert(",
         ],
+        env: &[],
     },
 ];
 

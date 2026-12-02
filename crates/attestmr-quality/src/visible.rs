@@ -59,6 +59,25 @@ impl VisibleRun {
 
 const REPORT: &str = ".pg-coverage.json";
 
+/// Environment for the project's commands: each language's package caches
+/// under /work, so what the install step fetched is there for the build and
+/// test steps that run in fresh containers.
+pub fn sandbox_env(project: &ProjectConfig) -> BTreeMap<String, String> {
+    let mut env = BTreeMap::new();
+    let langs: Vec<Language> = if project.languages.is_empty() {
+        vec![Language::Python]
+    } else {
+        project.languages.clone()
+    };
+    for l in langs {
+        for (k, v) in attestmr_core::languages::profile(l).env {
+            env.entry((*k).to_owned())
+                .or_insert_with(|| (*v).to_owned());
+        }
+    }
+    env
+}
+
 /// Default coverage command, report path and format for the project's first language.
 pub fn coverage_plan(project: &ProjectConfig) -> Option<(String, String, CoverageFormat)> {
     if let Some(cmd) = &project.coverage_command {
@@ -160,11 +179,7 @@ pub async fn run_visible(
     let work = tmp.path().join("work");
     clone_branch(repo, branch, &work).await?;
     let image = image(config, project)?;
-    let mut env = BTreeMap::new();
-    env.insert(
-        "PYTHONPATH".to_owned(),
-        "/work/.pg-deps:/work:/work/src".to_owned(),
-    );
+    let env = sandbox_env(project);
     let spec = |cmd: &str, network: Network| SandboxSpec {
         image: image.clone(),
         command: vec!["sh".into(), "-c".into(), cmd.to_owned()],

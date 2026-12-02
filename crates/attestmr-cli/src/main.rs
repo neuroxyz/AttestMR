@@ -34,6 +34,12 @@ enum Command {
         /// Overwrite an existing file.
         #[arg(long)]
         force: bool,
+        /// The repository to detect languages, frameworks and commands in.
+        #[arg(long, default_value = ".")]
+        repo: PathBuf,
+        /// Write the plain template without looking at the repository.
+        #[arg(long)]
+        no_detect: bool,
     },
     /// Inspect and continue runs.
     Run {
@@ -373,7 +379,16 @@ async fn main() -> Result<()> {
     let mut out = std::io::stdout().lock();
     match cli.command {
         Command::SandboxProxy { .. } | Command::Serve { .. } | Command::CiEvent { .. } => Ok(()),
-        Command::Init { force } => commands::init(&cli.config, force, &mut out),
+        Command::Init {
+            force,
+            repo,
+            no_detect,
+        } => commands::init(
+            &cli.config,
+            force,
+            (!no_detect).then_some(repo.as_path()),
+            &mut out,
+        ),
         Command::Seal {
             command: SealCommand::Keygen,
         } => commands::seal_keygen(&mut out),

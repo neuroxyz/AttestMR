@@ -1,0 +1,249 @@
+//! Project detection across languages and frameworks, on small sample repositories.
+#![allow(clippy::unwrap_used, clippy::expect_used)] // Panicking is how a test fails.
+
+use attestmr_analysis::project::{detect, ProjectProfile};
+use attestmr_core::config::Language;
+
+fn repo(files: &[(&str, &str)]) -> (tempfile::TempDir, ProjectProfile) {
+    let dir = tempfile::tempdir().unwrap();
+    for (path, text) in files {
+        let p = dir.path().join(path);
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(p, text).unwrap();
+    }
+    let profile = detect(dir.path());
+    (dir, profile)
+}
+
+fn names(p: &ProjectProfile) -> Vec<&str> {
+    p.frameworks.iter().map(|f| f.name).collect()
+}
+
+const CODE: &str = "x = 1\n";
+
+#[test]
+fn spring_boot_with_maven() {
+    let (_d, p) = repo(&[
+        ("pom.xml", "<project><parent><artifactId>spring-boot-starter-parent</artifactId></parent></project>"),
+        ("mvnw", "#!/bin/sh"),
+        ("src/main/java/com/acme/App.java", "class App { void main() { } }\n".repeat(20).as_str()),
+        ("src/test/java/com/acme/AppTest.java", "class AppTest {}"),
+        ("src/main/resources/db/migration/V1__init.sql", "create table t (id int);"),
+        ("src/main/java/com/acme/auth/Login.java", "class Login {}"),
+    ]);
+    assert_eq!(p.languages, vec![Language::Java]);
+    assert_eq!(names(&p), vec!["Spring Boot"]);
+    assert_eq!(p.build_tools, vec!["maven"]);
+    assert_eq!(p.test_commands, vec!["sh mvnw -B -o test"]);
+    assert!(p
+        .serve_command
+        .as_deref()
+        .unwrap()
+        .contains("spring-boot:run"));
+    assert_eq!(p.migrations, vec!["src/main/resources/db/migration"]);
+    assert!(p.sensitive.contains(&"**/auth/**".to_owned()));
+}
+
+#[test]
+fn laravel() {
+    let (_d, p) = repo(&[
+        (
+            "composer.json",
+            r#"{"require": {"laravel/framework": "^11.0"}}"#,
+        ),
+        ("artisan", "#!/usr/bin/env php"),
+        (
+            "app/Http/Controllers/InvoiceController.php",
+            &"<?php class InvoiceController {}\n".repeat(30),
+        ),
+        (
+            "database/migrations/2024_01_01_create_invoices.php",
+            "<?php",
+        ),
+        ("tests/Feature/InvoiceTest.php", "<?php"),
+    ]);
+    assert_eq!(p.languages, vec![Language::Php]);
+    assert_eq!(names(&p), vec!["Laravel"]);
+    assert_eq!(p.test_commands, vec!["php artisan test"]);
+    assert_eq!(p.migrations, vec!["database/migrations"]);
+}
+
+#[test]
+fn nextjs_with_pnpm_and_its_scripts() {
+    let (_d, p) = repo(&[
+        (
+            "package.json",
+            r#"{"scripts": {"build": "next build", "test": "vitest run", "lint": "next lint", "start": "next start"}, "dependencies": {"next": "15.0.0", "react": "19.0.0"}}"#,
+        ),
+        ("pnpm-lock.yaml", ""),
+        (
+            "app/page.tsx",
+            &"export default function Page() { return null }\n".repeat(30),
+        ),
+        ("next.config.mjs", "export default {}"),
+        (
+            "prisma/migrations/20240101_init/migration.sql",
+            "create table t ();",
+        ),
+    ]);
+    assert_eq!(p.languages, vec![Language::Typescript]);
+    assert_eq!(names(&p), vec!["Next.js"], "React is implied by Next.js");
+    assert_eq!(
+        p.install_commands,
+        vec!["corepack pnpm install --frozen-lockfile"]
+    );
+    assert_eq!(p.build_commands, vec!["corepack pnpm build"]);
+    assert_eq!(p.test_commands, vec!["corepack pnpm test"]);
+    assert_eq!(p.migrations, vec!["prisma/migrations"]);
+}
+
+#[test]
+fn python_web_frameworks() {
+    let (_d, p) = repo(&[
+        ("requirements.txt", "fastapi==0.115\nuvicorn\n"),
+        ("app/main.py", &CODE.repeat(50)),
+        ("alembic/versions/0001_init.py", CODE),
+        ("openapi.yaml", "openapi: 3.1.0"),
+    ]);
+    assert_eq!(names(&p), vec!["FastAPI"]);
+    assert_eq!(
+        p.install_commands,
+        vec!["pip install --quiet --target /work/.pg-deps -r requirements.txt pytest"]
+    );
+    assert_eq!(p.api_specs, vec!["openapi.yaml"]);
+    assert_eq!(p.migrations, vec!["alembic/versions"]);
+
+    let (_d, p) = repo(&[
+        ("requirements.txt", "Django>=5\n"),
+        ("manage.py", CODE),
+        ("shop/models.py", &CODE.repeat(40)),
+        ("shop/migrations/0001_initial.py", CODE),
+    ]);
+    assert_eq!(names(&p), vec!["Django"]);
+    assert_eq!(p.test_commands, vec!["python manage.py test"]);
+
+    let (_d, p) = repo(&[
+        (
+            "pyproject.toml",
+            "[project]\ndependencies = [\"flask>=3\"]\n",
+        ),
+        ("app.py", &CODE.repeat(20)),
+    ]);
+    assert_eq!(names(&p), vec!["Flask"]);
+}
+
+#[test]
+fn go_dotnet_ruby_rust() {
+    let (_d, p) = repo(&[
+        (
+            "go.mod",
+            "module acme\nrequire github.com/gin-gonic/gin v1.10.0\n",
+        ),
+        ("main.go", &"package main\n".repeat(30)),
+        ("main_test.go", "package main"),
+    ]);
+    assert_eq!(
+        (p.languages.clone(), names(&p)),
+        (vec![Language::Go], vec!["Gin"])
+    );
+    assert_eq!(p.test_commands, vec!["go test ./..."]);
+
+    let (_d, p) = repo(&[
+        (
+            "Api/Api.csproj",
+            r#"<Project Sdk="Microsoft.NET.Sdk.Web"></Project>"#,
+        ),
+        ("Api/Program.cs", &"var x = 1;\n".repeat(30)),
+        ("Api/Migrations/20240101_Init.cs", "class Init {}"),
+    ]);
+    assert_eq!(
+        (p.languages.clone(), names(&p)),
+        (vec![Language::Csharp], vec!["ASP.NET Core"])
+    );
+    assert_eq!(p.test_commands, vec!["dotnet test --no-restore"]);
+    assert_eq!(p.migrations, vec!["Api/Migrations"]);
+
+    let (_d, p) = repo(&[
+        (
+            "Gemfile",
+            "source 'https://rubygems.org'\ngem 'rails', '~> 7.1'\ngem 'rspec-rails'\n",
+        ),
+        ("app/models/user.rb", &"class User; end\n".repeat(30)),
+        (
+            "db/migrate/20240101_create_users.rb",
+            "class CreateUsers; end",
+        ),
+        ("spec/models/user_spec.rb", ""),
+    ]);
+    assert_eq!(names(&p), vec!["Ruby on Rails"]);
+    assert_eq!(p.test_commands, vec!["bundle exec rspec"]);
+    assert_eq!(p.migrations, vec!["db/migrate"]);
+
+    let (_d, p) = repo(&[
+        ("Cargo.toml", "[dependencies]\naxum = \"0.8\"\n"),
+        ("src/main.rs", &"fn main() {}\n".repeat(30)),
+    ]);
+    assert_eq!(
+        (p.languages.clone(), names(&p)),
+        (vec![Language::Rust], vec!["Axum"])
+    );
+}
+
+#[test]
+fn mobile_projects_say_what_cannot_run() {
+    let (_d, p) = repo(&[
+        (
+            "pubspec.yaml",
+            "name: app\ndependencies:\n  flutter:\n    sdk: flutter\n",
+        ),
+        ("lib/main.dart", &"void main() {}\n".repeat(30)),
+        ("test/widget_test.dart", ""),
+    ]);
+    assert_eq!(names(&p), vec!["Flutter"]);
+    assert_eq!(p.test_commands, vec!["flutter test"]);
+    assert!(p.notes.iter().any(|n| n.contains("Flutter")));
+
+    let (_d, p) = repo(&[
+        ("App.xcodeproj/project.pbxproj", "// !$*UTF8*$!"),
+        ("App/ContentView.swift", &"import SwiftUI\n".repeat(30)),
+    ]);
+    assert_eq!(names(&p), vec!["iOS/macOS app (Xcode)"]);
+    assert!(p.test_commands.is_empty());
+    assert!(p.notes.iter().any(|n| n.contains("macOS runner")));
+
+    let (_d, p) = repo(&[
+        ("settings.gradle.kts", "include(\":app\")"),
+        ("gradlew", "#!/bin/sh"),
+        (
+            "app/build.gradle.kts",
+            "plugins { id(\"com.android.application\") }",
+        ),
+        ("app/src/main/AndroidManifest.xml", "<manifest/>"),
+        (
+            "app/src/main/java/com/acme/MainActivity.kt",
+            &"class MainActivity\n".repeat(30),
+        ),
+    ]);
+    assert_eq!(names(&p), vec!["Android"]);
+    assert_eq!(
+        p.test_commands,
+        vec!["sh gradlew --no-daemon --offline testDebugUnitTest"]
+    );
+    assert!(p.notes.iter().any(|n| n.contains("emulator")));
+}
+
+#[test]
+fn vendored_code_and_small_tooling_do_not_count_as_languages() {
+    let (_d, p) = repo(&[
+        ("go.mod", "module acme\n"),
+        ("main.go", &"package main\n".repeat(200)),
+        (
+            "node_modules/left-pad/index.js",
+            &"module.exports = 1\n".repeat(500),
+        ),
+        ("scripts/release.py", CODE),
+        (".github/CODEOWNERS", "* @acme/core"),
+    ]);
+    assert_eq!(p.languages, vec![Language::Go]);
+    assert_eq!(p.codeowners.as_deref(), Some(".github/CODEOWNERS"));
+}

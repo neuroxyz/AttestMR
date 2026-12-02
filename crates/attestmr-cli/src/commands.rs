@@ -9,20 +9,171 @@ use time::format_description::well_known::Rfc3339;
 
 use crate::context::Context;
 
-pub fn init(path: &Path, force: bool, out: &mut impl Write) -> Result<()> {
+pub fn init(path: &Path, force: bool, detect: Option<&Path>, out: &mut impl Write) -> Result<()> {
     if path.exists() && !force {
         bail!(
             "{} already exists; pass --force to overwrite it",
             path.display()
         );
     }
-    std::fs::write(path, CONFIG_TEMPLATE).with_context(|| format!("writing {}", path.display()))?;
+    let text = match detect {
+        Some(repo) => {
+            let profile = attestmr_analysis::project::detect(repo);
+            print_profile(&profile, out)?;
+            config_for(&profile)
+        }
+        None => CONFIG_TEMPLATE.to_owned(),
+    };
+    // A generated file must load; better to fail here than at the first run.
+    attestmr_core::Config::from_toml(&text).context("the generated configuration does not load")?;
+    std::fs::write(path, text).with_context(|| format!("writing {}", path.display()))?;
     writeln!(
         out,
-        "Wrote {}. Set the provider models and API key variables, then commit it.",
+        "Wrote {}. Check the commands above, set the provider models and API key variables, then commit it.",
         path.display()
     )?;
     Ok(())
+}
+
+fn print_profile(
+    p: &attestmr_analysis::project::ProjectProfile,
+    out: &mut impl Write,
+) -> Result<()> {
+    let langs: Vec<&str> = p
+        .languages
+        .iter()
+        .map(|l| attestmr_core::languages::profile(*l).name)
+        .collect();
+    writeln!(
+        out,
+        "languages:  {}",
+        if langs.is_empty() {
+            "none found".into()
+        } else {
+            langs.join(", ")
+        }
+    )?;
+    if !p.frameworks.is_empty() {
+        let fws: Vec<String> = p.frameworks.iter().map(|f| f.name.to_owned()).collect();
+        writeln!(out, "frameworks: {}", fws.join(", "))?;
+    }
+    if !p.build_tools.is_empty() {
+        writeln!(out, "build:      {}", p.build_tools.join(", "))?;
+    }
+    for (what, cmds) in [("install", &p.install_commands), ("test", &p.test_commands)] {
+        for c in cmds.iter() {
+            writeln!(out, "{what:<11} {c}")?;
+        }
+    }
+    if let Some(s) = &p.serve_command {
+        writeln!(out, "serve:      {s}")?;
+    }
+    if !p.migrations.is_empty() {
+        writeln!(out, "migrations: {}", p.migrations.join(", "))?;
+    }
+    if let Some(c) = &p.codeowners {
+        writeln!(out, "owners:     {c}")?;
+    }
+    for n in &p.notes {
+        writeln!(out, "note: {n}")?;
+    }
+    Ok(())
+}
+
+/// A TOML string: JSON's quoting and escapes are valid TOML basic strings.
+fn toml_str(s: &str) -> String {
+    serde_json::Value::String(s.to_owned()).to_string()
+}
+
+fn toml_list(items: &[String]) -> String {
+    let quoted: Vec<String> = items.iter().map(|i| toml_str(i)).collect();
+    format!("[{}]", quoted.join(", "))
+}
+
+/// The commented template with the detected project filled in.
+fn config_for(p: &attestmr_analysis::project::ProjectProfile) -> String {
+    let langs: Vec<String> = p
+        .languages
+        .iter()
+        .map(|l| {
+            serde_json::to_value(l)
+                .ok()
+                .and_then(|v| v.as_str().map(String::from))
+                .unwrap_or_default()
+        })
+        .collect();
+    let mut project = String::from("[project]\n");
+    let fws: Vec<&str> = p.frameworks.iter().map(|f| f.name).collect();
+    project.push_str(&format!(
+        "# Detected by `attestmr init`{}. Check the commands before the first run.\n",
+        if fws.is_empty() {
+            String::new()
+        } else {
+            format!(": {}", fws.join(", "))
+        }
+    ));
+    for n in &p.notes {
+        for line in textwrap_comment(n) {
+            project.push_str(&line);
+        }
+    }
+    project.push_str(&format!("languages = {}\n", toml_list(&langs)));
+    project.push_str("# Commands run inside the sandbox from the repository root.\n");
+    project.push_str(&format!(
+        "test_commands = {}\n",
+        toml_list(&p.test_commands)
+    ));
+    project.push_str(&format!(
+        "build_commands = {}\n",
+        toml_list(&p.build_commands)
+    ));
+    project.push_str(&format!(
+        "lint_commands = {}\n",
+        toml_list(&p.lint_commands)
+    ));
+    project.push_str("# Run with network access to [sandbox] registries only.\n");
+    project.push_str(&format!(
+        "install_commands = {}\n",
+        toml_list(&p.install_commands)
+    ));
+    project.push_str("# For contracts with CLI commands or HTTP endpoints:\n");
+    project.push_str("# cli_command = \"...\"\n");
+    match (&p.serve_command, p.serve_port) {
+        (Some(s), Some(port)) => {
+            project.push_str(&format!(
+                "serve_command = {}\nserve_port = {port}\n",
+                toml_str(s)
+            ));
+        }
+        _ => project.push_str("# serve_command = \"...\"\n# serve_port = 8000\n"),
+    }
+    let mut text = CONFIG_TEMPLATE.to_owned();
+    if let (Some(a), Some(b)) = (
+        text.find("[project]\n"),
+        text.find("# Language for specs and summaries"),
+    ) {
+        text.replace_range(a..b, &project);
+    }
+    let old = "sensitive = [\"**/auth/**\", \"**/payments/**\", \"**/migrations/**\"]";
+    if !p.sensitive.is_empty() {
+        text = text.replace(old, &format!("sensitive = {}", toml_list(&p.sensitive)));
+    }
+    text
+}
+
+fn textwrap_comment(text: &str) -> Vec<String> {
+    let mut lines = Vec::new();
+    let mut line = String::from("#");
+    for word in text.split_whitespace() {
+        if line.len() + word.len() > 76 {
+            lines.push(format!("{line}\n"));
+            line = String::from("#");
+        }
+        line.push(' ');
+        line.push_str(word);
+    }
+    lines.push(format!("{line}\n"));
+    lines
 }
 
 fn parse_id(id: &str) -> Result<RunId> {

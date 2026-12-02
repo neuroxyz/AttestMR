@@ -1297,7 +1297,13 @@ pub struct StorageConfig {
 
 impl Config {
     pub fn from_toml(text: &str) -> Result<Self, CoreError> {
-        let config: Config = toml::from_str(text).map_err(|e| CoreError::Config(e.to_string()))?;
+        let mut config: Config =
+            toml::from_str(text).map_err(|e| CoreError::Config(e.to_string()))?;
+        // Images set in the file override the defaults one language at a
+        // time; languages left out keep their default image.
+        for (lang, image) in default_images() {
+            config.sandbox.images.entry(lang).or_insert(image);
+        }
         config.validate()?;
         Ok(config)
     }
@@ -1439,6 +1445,13 @@ impl Config {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn configured_images_override_defaults_per_language() {
+        let c = Config::from_toml("[sandbox.images]\npython = \"my/python:1\"\n").unwrap();
+        assert_eq!(c.sandbox.images[&Language::Python], "my/python:1");
+        assert_eq!(c.sandbox.images[&Language::Go], "golang:1.24");
+    }
+
     #[test]
     fn egress_image_defaults_to_this_release_and_empty_turns_it_off() {
         let image = format!("ghcr.io/neuroxyz/attestmr:{}", env!("CARGO_PKG_VERSION"));

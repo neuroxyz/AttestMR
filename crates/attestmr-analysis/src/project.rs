@@ -1,0 +1,791 @@
+//! What a repository is made of: languages, build tools, frameworks, the
+//! commands that install, build and test it, and the paths that deserve
+//! extra care. `attestmr init` writes a working configuration from this, so a
+//! team sees value before spending an afternoon on setup.
+//!
+//! Detection reads files only; it never runs anything from the repository.
+
+use std::collections::BTreeMap;
+use std::path::Path;
+
+use attestmr_core::config::Language;
+use attestmr_core::languages::{language_for_path, profile};
+use serde::Serialize;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Framework {
+    pub name: &'static str,
+    pub language: Language,
+    /// The file and text that gave it away.
+    pub evidence: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct ProjectProfile {
+    /// Most source code first.
+    pub languages: Vec<Language>,
+    pub build_tools: Vec<&'static str>,
+    pub frameworks: Vec<Framework>,
+    pub install_commands: Vec<String>,
+    pub build_commands: Vec<String>,
+    pub test_commands: Vec<String>,
+    pub lint_commands: Vec<String>,
+    /// Starts the service on `serve_port`, when the framework makes that plain.
+    pub serve_command: Option<String>,
+    pub serve_port: Option<u16>,
+    pub sensitive: Vec<String>,
+    /// Folders with database migrations.
+    pub migrations: Vec<String>,
+    /// OpenAPI, GraphQL and protobuf files that describe an API.
+    pub api_specs: Vec<String>,
+    pub codeowners: Option<String>,
+    /// Things the person should know, e.g. what cannot run in the sandbox.
+    pub notes: Vec<String>,
+}
+
+/// Directories that are never the project's own source.
+const SKIP_DIRS: &[&str] = &[
+    "node_modules",
+    "vendor",
+    "target",
+    "build",
+    "dist",
+    ".git",
+    ".venv",
+    "venv",
+    "__pycache__",
+    ".gradle",
+    ".idea",
+    "Pods",
+    "DerivedData",
+    ".dart_tool",
+    "bin",
+    "obj",
+    ".next",
+    ".nuxt",
+    "coverage",
+    ".pg-cache",
+    ".pg-deps",
+];
+
+/// Caps keep detection fast on monorepos.
+const MAX_FILES: usize = 20_000;
+const MAX_DEPTH: usize = 8;
+
+struct Repo<'a> {
+    root: &'a Path,
+    /// Repository-relative paths, `/`-separated.
+    files: Vec<String>,
+}
+
+impl Repo<'_> {
+    fn read(&self, rel: &str) -> String {
+        std::fs::read_to_string(self.root.join(rel)).unwrap_or_default()
+    }
+    fn has(&self, rel: &str) -> bool {
+        self.files.iter().any(|f| f == rel)
+    }
+    /// Files with this name anywhere (manifests of subprojects too).
+    fn named(&self, name: &str) -> Vec<&String> {
+        self.files
+            .iter()
+            .filter(|f| f.rsplit('/').next() == Some(name))
+            .collect()
+    }
+    fn ending(&self, suffix: &str) -> Vec<&String> {
+        self.files.iter().filter(|f| f.ends_with(suffix)).collect()
+    }
+    /// The first manifest (by shallowest path) whose text contains `needle`.
+    fn find_in(&self, names: &[&str], needle: &str) -> Option<String> {
+        let mut candidates: Vec<&String> = names.iter().flat_map(|n| self.named(n)).collect();
+        candidates.sort_by_key(|p| p.matches('/').count());
+        candidates
+            .into_iter()
+            .find(|p| {
+                self.read(p)
+                    .to_ascii_lowercase()
+                    .contains(&needle.to_ascii_lowercase())
+            })
+            .map(|p| format!("{p} mentions {needle}"))
+    }
+}
+
+fn list_files(root: &Path) -> Vec<String> {
+    let mut out = Vec::new();
+    let walker = ignore::WalkBuilder::new(root)
+        .hidden(false)
+        .max_depth(Some(MAX_DEPTH))
+        .filter_entry(|e| {
+            let name = e.file_name().to_string_lossy();
+            !(e.file_type().is_some_and(|t| t.is_dir()) && SKIP_DIRS.contains(&name.as_ref()))
+        })
+        .build();
+    for entry in walker.flatten() {
+        if out.len() >= MAX_FILES {
+            break;
+        }
+        let path = entry.path();
+        // Xcode projects are directories; keep them as entries.
+        if entry.file_type().is_some_and(|t| t.is_dir())
+            && !path.extension().is_some_and(|e| e == "xcodeproj")
+        {
+            continue;
+        }
+        if let Ok(rel) = path.strip_prefix(root) {
+            let rel = rel.to_string_lossy().replace('\\', "/");
+            if !rel.is_empty() {
+                out.push(rel);
+            }
+        }
+    }
+    out.sort();
+    out
+}
+
+fn rank_languages(repo: &Repo) -> Vec<Language> {
+    let mut bytes: BTreeMap<Language, u64> = BTreeMap::new();
+    for f in &repo.files {
+        if let Some(l) = language_for_path(f) {
+            let size = std::fs::metadata(repo.root.join(f))
+                .map(|m| m.len())
+                .unwrap_or(0);
+            *bytes.entry(l).or_default() += size.max(1);
+        }
+    }
+    // Plain JavaScript next to TypeScript is usually configuration.
+    if bytes.contains_key(&Language::Typescript) {
+        if let Some(js) = bytes.get(&Language::Javascript).copied() {
+            if js < bytes[&Language::Typescript] {
+                bytes.remove(&Language::Javascript);
+            }
+        }
+    }
+    let total: u64 = bytes.values().sum();
+    let mut langs: Vec<(Language, u64)> = bytes
+        .into_iter()
+        // Below 3% it is tooling or a vendored snippet, not a language of the project.
+        .filter(|(_, b)| total == 0 || *b * 100 >= total * 3)
+        .collect();
+    langs.sort_by_key(|(_, b)| std::cmp::Reverse(*b));
+    langs.into_iter().map(|(l, _)| l).collect()
+}
+
+/// (framework, language, manifest names, text in the manifest)
+const FRAMEWORKS: &[(&str, Language, &[&str], &str)] = &[
+    (
+        "Django",
+        Language::Python,
+        &[
+            "requirements.txt",
+            "pyproject.toml",
+            "setup.py",
+            "Pipfile",
+            "manage.py",
+        ],
+        "django",
+    ),
+    (
+        "FastAPI",
+        Language::Python,
+        &["requirements.txt", "pyproject.toml", "setup.py", "Pipfile"],
+        "fastapi",
+    ),
+    (
+        "Flask",
+        Language::Python,
+        &["requirements.txt", "pyproject.toml", "setup.py", "Pipfile"],
+        "flask",
+    ),
+    (
+        "Next.js",
+        Language::Typescript,
+        &["package.json"],
+        "\"next\"",
+    ),
+    ("Nuxt", Language::Typescript, &["package.json"], "\"nuxt\""),
+    (
+        "Angular",
+        Language::Typescript,
+        &["package.json"],
+        "\"@angular/core\"",
+    ),
+    (
+        "SvelteKit",
+        Language::Typescript,
+        &["package.json"],
+        "\"@sveltejs/kit\"",
+    ),
+    (
+        "Remix",
+        Language::Typescript,
+        &["package.json"],
+        "\"@remix-run/",
+    ),
+    (
+        "NestJS",
+        Language::Typescript,
+        &["package.json"],
+        "\"@nestjs/core\"",
+    ),
+    (
+        "Express",
+        Language::Javascript,
+        &["package.json"],
+        "\"express\"",
+    ),
+    (
+        "React",
+        Language::Typescript,
+        &["package.json"],
+        "\"react\"",
+    ),
+    ("Vue", Language::Typescript, &["package.json"], "\"vue\""),
+    (
+        "React Native",
+        Language::Typescript,
+        &["package.json"],
+        "\"react-native\"",
+    ),
+    (
+        "Spring Boot",
+        Language::Java,
+        &["pom.xml", "build.gradle", "build.gradle.kts"],
+        "spring-boot",
+    ),
+    (
+        "Quarkus",
+        Language::Java,
+        &["pom.xml", "build.gradle", "build.gradle.kts"],
+        "io.quarkus",
+    ),
+    (
+        "Micronaut",
+        Language::Java,
+        &["pom.xml", "build.gradle", "build.gradle.kts"],
+        "io.micronaut",
+    ),
+    (
+        "Android",
+        Language::Kotlin,
+        &["build.gradle", "build.gradle.kts"],
+        "com.android.application",
+    ),
+    (
+        "Android library",
+        Language::Kotlin,
+        &["build.gradle", "build.gradle.kts"],
+        "com.android.library",
+    ),
+    (
+        "Ktor",
+        Language::Kotlin,
+        &["build.gradle", "build.gradle.kts"],
+        "io.ktor",
+    ),
+    (
+        "Laravel",
+        Language::Php,
+        &["composer.json"],
+        "laravel/framework",
+    ),
+    (
+        "Symfony",
+        Language::Php,
+        &["composer.json"],
+        "symfony/framework-bundle",
+    ),
+    (
+        "ASP.NET Core",
+        Language::Csharp,
+        &[],
+        "Microsoft.NET.Sdk.Web",
+    ),
+    (".NET MAUI", Language::Csharp, &[], "Microsoft.Maui"),
+    ("Vapor", Language::Swift, &["Package.swift"], "vapor/vapor"),
+    ("Flutter", Language::Dart, &["pubspec.yaml"], "sdk: flutter"),
+    (
+        "Ruby on Rails",
+        Language::Ruby,
+        &["Gemfile"],
+        "gem \"rails\"",
+    ),
+    ("Ruby on Rails", Language::Ruby, &["Gemfile"], "gem 'rails'"),
+    ("Sinatra", Language::Ruby, &["Gemfile"], "sinatra"),
+    ("Gin", Language::Go, &["go.mod"], "gin-gonic/gin"),
+    ("Echo", Language::Go, &["go.mod"], "labstack/echo"),
+    ("Fiber", Language::Go, &["go.mod"], "gofiber/fiber"),
+    ("Chi", Language::Go, &["go.mod"], "go-chi/chi"),
+    ("Actix Web", Language::Rust, &["Cargo.toml"], "actix-web"),
+    ("Axum", Language::Rust, &["Cargo.toml"], "axum"),
+    ("Rocket", Language::Rust, &["Cargo.toml"], "rocket"),
+];
+
+fn frameworks(repo: &Repo) -> Vec<Framework> {
+    let mut out: Vec<Framework> = Vec::new();
+    let mut add = |name: &'static str, language: Language, evidence: String| {
+        if !out.iter().any(|f| f.name == name) {
+            out.push(Framework {
+                name,
+                language,
+                evidence,
+            });
+        }
+    };
+    for (name, lang, manifests, needle) in FRAMEWORKS {
+        let manifests: Vec<&str> = if manifests.is_empty() {
+            // .NET: the project files have varying names.
+            repo.ending(".csproj")
+                .into_iter()
+                .map(String::as_str)
+                .collect()
+        } else {
+            manifests.to_vec()
+        };
+        let hit = if manifests.iter().any(|m| m.ends_with(".csproj")) {
+            manifests
+                .iter()
+                .find(|p| repo.read(p).contains(needle))
+                .map(|p| format!("{p} mentions {needle}"))
+        } else {
+            repo.find_in(&manifests, needle)
+        };
+        if let Some(evidence) = hit {
+            add(name, *lang, evidence);
+        }
+    }
+    if repo.has("manage.py") {
+        add("Django", Language::Python, "manage.py".into());
+    }
+    if repo.has("artisan") && repo.has("composer.json") {
+        add("Laravel", Language::Php, "artisan".into());
+    }
+    if let Some(m) = repo.named("AndroidManifest.xml").first() {
+        add("Android", Language::Kotlin, (*m).clone());
+    }
+    if let Some(x) = repo.files.iter().find(|f| f.ends_with(".xcodeproj")) {
+        add("iOS/macOS app (Xcode)", Language::Swift, x.clone());
+    }
+    for name in ["next.config.js", "next.config.mjs", "next.config.ts"] {
+        if repo.has(name) {
+            add("Next.js", Language::Typescript, name.into());
+        }
+    }
+    // A meta-framework implies its base; list only the more specific one.
+    let names: Vec<&str> = out.iter().map(|f| f.name).collect();
+    let implied: &[(&str, &str)] = &[
+        ("Next.js", "React"),
+        ("Remix", "React"),
+        ("Nuxt", "Vue"),
+        ("Android", "Android library"),
+    ];
+    let drop: Vec<&str> = implied
+        .iter()
+        .filter(|(a, _)| names.contains(a))
+        .map(|(_, b)| *b)
+        .collect();
+    out.retain(|f| !drop.contains(&f.name));
+    out
+}
+
+fn has_framework(fws: &[Framework], name: &str) -> bool {
+    fws.iter().any(|f| f.name == name)
+}
+
+#[derive(Default)]
+struct Commands {
+    tools: Vec<&'static str>,
+    install: Vec<String>,
+    build: Vec<String>,
+    test: Vec<String>,
+    lint: Vec<String>,
+    serve: Option<(String, u16)>,
+    notes: Vec<String>,
+}
+
+fn package_scripts(repo: &Repo) -> BTreeMap<String, String> {
+    serde_json::from_str::<serde_json::Value>(&repo.read("package.json"))
+        .ok()
+        .and_then(|v| v.get("scripts").cloned())
+        .and_then(|s| serde_json::from_value(s).ok())
+        .unwrap_or_default()
+}
+
+fn commands_for(language: Language, repo: &Repo, fws: &[Framework], c: &mut Commands) {
+    match language {
+        Language::Python => {
+            let mut deps: Vec<String> = Vec::new();
+            if repo.has("requirements.txt") {
+                deps.push("-r requirements.txt".into());
+            }
+            for extra in [
+                "requirements-dev.txt",
+                "requirements/dev.txt",
+                "requirements-test.txt",
+                "dev-requirements.txt",
+            ] {
+                if repo.has(extra) {
+                    deps.push(format!("-r {extra}"));
+                }
+            }
+            if deps.is_empty() && (repo.has("pyproject.toml") || repo.has("setup.py")) {
+                deps.push(".".into());
+            }
+            deps.push("pytest".into());
+            c.tools.push(if repo.has("poetry.lock") {
+                "poetry"
+            } else if repo.has("uv.lock") {
+                "uv"
+            } else {
+                "pip"
+            });
+            c.install.push(format!(
+                "pip install --quiet --target /work/.pg-deps {}",
+                deps.join(" ")
+            ));
+            if has_framework(fws, "Django")
+                && repo.has("manage.py")
+                && !repo.read("pyproject.toml").contains("pytest-django")
+            {
+                c.test.push("python manage.py test".into());
+                c.serve = Some((
+                    "python manage.py runserver 0.0.0.0:8000 --noreload".into(),
+                    8000,
+                ));
+            } else {
+                c.test
+                    .push("python -m pytest -q -p no:cacheprovider".into());
+            }
+            if has_framework(fws, "Flask") && c.serve.is_none() {
+                c.serve = Some((
+                    "python -m flask run --host 0.0.0.0 --port 8000".into(),
+                    8000,
+                ));
+            }
+            if repo.read("pyproject.toml").contains("[tool.ruff") {
+                c.lint.push("python -m ruff check .".into());
+            }
+        }
+        Language::Typescript | Language::Javascript => {
+            if !repo.has("package.json") {
+                return;
+            }
+            let (tool, install, run) = if repo.has("pnpm-lock.yaml") {
+                (
+                    "pnpm",
+                    "corepack pnpm install --frozen-lockfile",
+                    "corepack pnpm",
+                )
+            } else if repo.has("yarn.lock") {
+                (
+                    "yarn",
+                    "corepack yarn install --frozen-lockfile",
+                    "corepack yarn",
+                )
+            } else if repo.has("package-lock.json") {
+                ("npm", "npm ci --no-audit --no-fund", "npm run")
+            } else {
+                ("npm", "npm install --no-audit --no-fund", "npm run")
+            };
+            if !c.tools.contains(&tool) {
+                c.tools.push(tool);
+                c.install.push(install.into());
+                let scripts = package_scripts(repo);
+                if scripts.contains_key("build") {
+                    c.build.push(format!("{run} build"));
+                }
+                if scripts
+                    .get("test")
+                    .is_some_and(|t| !t.contains("no test specified"))
+                {
+                    c.test.push(format!("{run} test"));
+                }
+                if scripts.contains_key("lint") {
+                    c.lint.push(format!("{run} lint"));
+                }
+                if has_framework(fws, "Next.js") && scripts.contains_key("start") {
+                    c.serve = Some((format!("{run} start -- -p 3000"), 3000));
+                }
+            }
+        }
+        Language::Rust => {
+            c.tools.push("cargo");
+            c.install.push("cargo fetch --locked || cargo fetch".into());
+            c.build.push("cargo build --offline --all-targets".into());
+            c.test.push("cargo test --offline".into());
+            c.lint.push("cargo clippy --offline --all-targets".into());
+        }
+        Language::Go => {
+            c.tools.push("go");
+            c.install.push("go mod download".into());
+            c.build.push("go build ./...".into());
+            c.test.push("go test ./...".into());
+            c.lint.push("go vet ./...".into());
+        }
+        Language::Java | Language::Kotlin => {
+            if c.tools.contains(&"maven") || c.tools.contains(&"gradle") {
+                return;
+            }
+            let gradle = repo.has("build.gradle")
+                || repo.has("build.gradle.kts")
+                || repo.has("settings.gradle")
+                || repo.has("settings.gradle.kts");
+            if repo.has("pom.xml") && !gradle {
+                c.tools.push("maven");
+                let mvn = if repo.has("mvnw") { "sh mvnw" } else { "mvn" };
+                c.install.push(format!("{mvn} -B -q dependency:go-offline"));
+                c.test.push(format!("{mvn} -B -o test"));
+                if has_framework(fws, "Spring Boot") {
+                    c.serve = Some((format!("{mvn} -B -o spring-boot:run -Dspring-boot.run.arguments=--server.port=8080"), 8080));
+                }
+            } else if gradle {
+                c.tools.push("gradle");
+                let gw = if repo.has("gradlew") {
+                    "sh gradlew"
+                } else {
+                    "gradle"
+                };
+                c.install.push(format!("{gw} --no-daemon -q dependencies"));
+                if has_framework(fws, "Android") || has_framework(fws, "Android library") {
+                    c.test
+                        .push(format!("{gw} --no-daemon --offline testDebugUnitTest"));
+                    c.notes.push("Android: unit tests run on the JVM in the sandbox; instrumented tests (androidTest) need an emulator and are not run. The image needs the Android SDK; set [sandbox.images] kotlin to one that has it.".into());
+                } else {
+                    c.test.push(format!("{gw} --no-daemon --offline test"));
+                }
+                if has_framework(fws, "Spring Boot") {
+                    c.serve = Some((
+                        format!("{gw} --no-daemon --offline bootRun --args=--server.port=8080"),
+                        8080,
+                    ));
+                }
+            }
+        }
+        Language::Php => {
+            c.tools.push("composer");
+            c.install
+                .push("composer install --no-interaction --no-progress --prefer-dist".into());
+            if has_framework(fws, "Laravel") {
+                c.test.push("php artisan test".into());
+                c.serve = Some(("php artisan serve --host 0.0.0.0 --port 8000".into(), 8000));
+            } else if repo.has("vendor/bin/pest")
+                || repo.read("composer.json").contains("pestphp/pest")
+            {
+                c.test.push("vendor/bin/pest".into());
+            } else {
+                c.test.push("vendor/bin/phpunit".into());
+            }
+        }
+        Language::Csharp => {
+            c.tools.push("dotnet");
+            c.install.push("dotnet restore".into());
+            c.build.push("dotnet build --no-restore".into());
+            c.test.push("dotnet test --no-restore".into());
+            if has_framework(fws, "ASP.NET Core") {
+                c.serve = Some((
+                    "dotnet run --no-restore --urls http://0.0.0.0:8080".into(),
+                    8080,
+                ));
+            }
+            if has_framework(fws, ".NET MAUI") {
+                c.notes.push(".NET MAUI: mobile targets need platform SDKs; only the shared libraries and their tests run in the sandbox.".into());
+            }
+        }
+        Language::Swift => {
+            if repo.has("Package.swift") {
+                c.tools.push("swiftpm");
+                c.install.push("swift package resolve".into());
+                c.build.push("swift build".into());
+                c.test.push("swift test".into());
+            }
+            if fws.iter().any(|f| f.name.starts_with("iOS")) {
+                c.notes.push("iOS/macOS app: Xcode builds and simulator tests need a macOS runner, and AttestMR's sandbox runs Linux containers. Swift packages (Package.swift) are built and tested; the app target is reviewed but not run.".into());
+            }
+        }
+        Language::Dart => {
+            if has_framework(fws, "Flutter") {
+                c.tools.push("flutter");
+                c.install.push("flutter pub get".into());
+                c.test.push("flutter test".into());
+                c.lint.push("flutter analyze".into());
+                c.notes.push("Flutter: widget and unit tests run in the sandbox (set [sandbox.images] dart to a Flutter image, e.g. ghcr.io/cirruslabs/flutter:stable); integration tests on devices are not run.".into());
+            } else {
+                c.tools.push("dart");
+                c.install.push("dart pub get".into());
+                c.test.push("dart test".into());
+                c.lint.push("dart analyze".into());
+            }
+        }
+        Language::Ruby => {
+            c.tools.push("bundler");
+            c.install.push("bundle install --jobs 4".into());
+            let rspec = repo.files.iter().any(|f| f.starts_with("spec/"))
+                || repo.read("Gemfile").contains("rspec");
+            if rspec {
+                c.test.push("bundle exec rspec".into());
+            } else if has_framework(fws, "Ruby on Rails") {
+                c.test.push("bin/rails test".into());
+            } else {
+                c.test.push("bundle exec rake test".into());
+            }
+            if has_framework(fws, "Ruby on Rails") {
+                c.serve = Some(("bin/rails server -b 0.0.0.0 -p 3000".into(), 3000));
+            }
+        }
+        Language::Cpp => {
+            if repo.has("CMakeLists.txt") {
+                c.tools.push("cmake");
+                c.build
+                    .push("cmake -S . -B build && cmake --build build -j".into());
+                c.test
+                    .push("ctest --test-dir build --output-on-failure".into());
+            } else if repo.has("Makefile") {
+                c.tools.push("make");
+                c.build.push("make".into());
+                c.test.push("make test".into());
+            }
+        }
+    }
+}
+
+const SENSITIVE_WORDS: &[&str] = &[
+    "auth",
+    "login",
+    "session",
+    "payment",
+    "payments",
+    "billing",
+    "checkout",
+    "security",
+    "crypto",
+    "permissions",
+    "admin",
+];
+
+fn sensitive_paths(repo: &Repo, migrations: &[String]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let mut push = |g: String| {
+        if !out.contains(&g) {
+            out.push(g);
+        }
+    };
+    for f in &repo.files {
+        for dir in f.split('/').rev().skip(1) {
+            let d = dir.to_ascii_lowercase();
+            if SENSITIVE_WORDS.contains(&d.as_str()) {
+                push(format!("**/{dir}/**"));
+            }
+        }
+    }
+    for m in migrations {
+        push(format!("{m}/**"));
+    }
+    for (path, glob) in [
+        (".github/workflows", ".github/workflows/**"),
+        (".gitlab-ci.yml", ".gitlab-ci.yml"),
+        ("Dockerfile", "**/Dockerfile"),
+        ("terraform", "**/*.tf"),
+    ] {
+        if repo.files.iter().any(|f| {
+            f.starts_with(path) || f.ends_with(path) || (path == "terraform" && f.ends_with(".tf"))
+        }) {
+            push(glob.into());
+        }
+    }
+    out
+}
+
+fn migrations(repo: &Repo) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for f in &repo.files {
+        let dir = f.rsplit_once('/').map(|(d, _)| d).unwrap_or("");
+        // Prisma keeps each migration in its own folder.
+        let dir = match dir.find("prisma/migrations/") {
+            Some(i) => &dir[..i + "prisma/migrations".len()],
+            None => dir,
+        };
+        let is_migration_dir = dir.ends_with("migrations")
+            || dir.ends_with("db/migrate")
+            || dir.ends_with("database/migrations")
+            || dir.ends_with("db/migration")
+            || dir.ends_with("prisma/migrations")
+            || dir.contains("/Migrations")
+            || dir.ends_with("alembic/versions");
+        // Prisma keeps each migration in its own folder.
+        let dir = if dir.contains("prisma/migrations/") {
+            "prisma/migrations"
+        } else {
+            dir
+        };
+        if is_migration_dir && !out.iter().any(|d| d == dir) {
+            out.push(dir.to_owned());
+        }
+    }
+    out
+}
+
+fn api_specs(repo: &Repo) -> Vec<String> {
+    repo.files
+        .iter()
+        .filter(|f| {
+            let name = f.rsplit('/').next().unwrap_or(f).to_ascii_lowercase();
+            ((name.starts_with("openapi") || name.starts_with("swagger"))
+                && (name.ends_with(".yaml") || name.ends_with(".yml") || name.ends_with(".json")))
+                || name.ends_with(".graphql")
+                || name.ends_with(".graphqls")
+                || name.ends_with(".proto")
+        })
+        .cloned()
+        .collect()
+}
+
+pub fn detect(root: &Path) -> ProjectProfile {
+    let repo = Repo {
+        root,
+        files: list_files(root),
+    };
+    let languages = rank_languages(&repo);
+    let fws = frameworks(&repo);
+    let mut c = Commands::default();
+    for l in &languages {
+        commands_for(*l, &repo, &fws, &mut c);
+    }
+    let migrations = migrations(&repo);
+    let codeowners = [
+        "CODEOWNERS",
+        ".github/CODEOWNERS",
+        "docs/CODEOWNERS",
+        ".gitlab/CODEOWNERS",
+    ]
+    .into_iter()
+    .find(|p| repo.has(p))
+    .map(String::from);
+    let mut notes = c.notes;
+    for l in &languages {
+        if !matches!(
+            l,
+            Language::Python | Language::Typescript | Language::Javascript
+        ) {
+            notes.push(format!(
+                "{}: hidden acceptance tests are written as black-box tests against the HTTP endpoints or CLI in the spec, using serve_command or cli_command.",
+                profile(*l).name
+            ));
+            break;
+        }
+    }
+    ProjectProfile {
+        languages,
+        build_tools: c.tools,
+        frameworks: fws,
+        install_commands: c.install,
+        build_commands: c.build,
+        test_commands: c.test,
+        lint_commands: c.lint,
+        serve_command: c.serve.as_ref().map(|s| s.0.clone()),
+        serve_port: c.serve.map(|s| s.1),
+        sensitive: sensitive_paths(&repo, &migrations),
+        migrations,
+        api_specs: api_specs(&repo),
+        codeowners,
+        notes,
+    }
+}

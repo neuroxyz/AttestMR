@@ -212,3 +212,39 @@ fn check_passes_the_honest_demo_branch_and_blocks_the_cheating_one() {
     assert!(text.contains("became range check"), "{text}");
     assert!(stderr(&cheating).contains("blocking test-cheating"));
 }
+
+#[test]
+fn init_detects_the_project_and_writes_a_loadable_config() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(
+        dir.path().join("go.mod"),
+        "module acme\nrequire github.com/gin-gonic/gin v1.10.0\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.path().join("main.go"),
+        "package main\n\nfunc main() {}\n".repeat(10),
+    )
+    .unwrap();
+    let out = attestmr(dir.path(), &["init"]);
+    assert!(out.status.success(), "{}", stderr(&out));
+    assert!(stdout(&out).contains("frameworks: Gin"), "{}", stdout(&out));
+    let config = Config::load(&dir.path().join("attestmr.toml")).unwrap();
+    assert_eq!(
+        config.project.languages,
+        vec![attestmr_core::config::Language::Go]
+    );
+    assert_eq!(config.project.test_commands, vec!["go test ./..."]);
+    assert_eq!(
+        config.sandbox.images[&attestmr_core::config::Language::Go],
+        "golang:1.24"
+    );
+
+    let plain = attestmr(dir.path(), &["init", "--force", "--no-detect"]);
+    assert!(plain.status.success());
+    let text = std::fs::read_to_string(dir.path().join("attestmr.toml")).unwrap();
+    assert!(
+        text.contains("languages = [\"python\"]"),
+        "the plain template"
+    );
+}
