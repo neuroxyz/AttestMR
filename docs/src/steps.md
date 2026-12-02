@@ -27,3 +27,13 @@ permanent acceptance suite. This happens once per run;
 Steps can be turned off where it makes sense, for example
 `[policy.hidden_tests] enabled = false` or `[policy.mutation] enabled =
 false`. The report says what did not run.
+
+## Flaky tests
+
+When one of the repository's test commands fails, the `test` step runs it
+again, up to twice, with nothing changed. If a rerun passes, the command is
+marked flaky: it does not block the merge request, and the report names it
+so someone can fix or quarantine the test. A command that keeps failing is
+a real failure. Hidden acceptance tests and proofs already run several
+times, and inconsistent results there mean the test is rejected, not that
+the code is wrong.

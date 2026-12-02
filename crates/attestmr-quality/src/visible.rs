@@ -31,7 +31,14 @@ pub struct CommandResult {
     pub passed: bool,
     /// Last lines of output, redacted.
     pub tail: String,
+    /// Failed, then passed on a rerun with nothing changed: a flaky test,
+    /// which is reported but does not block.
+    #[serde(default)]
+    pub flaky: bool,
 }
+
+/// Reruns of a failing test command before it counts as a real failure.
+pub const FLAKY_RERUNS: usize = 2;
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct VisibleRun {
@@ -200,7 +207,19 @@ pub async fn run_visible(
             Network::Off
         };
         let out = sandbox.run(&spec(cmd, network)).await?;
-        let passed = out.success();
+        let mut passed = out.success();
+        let mut flaky = false;
+        // A test command that fails, then passes unchanged, is flaky: one such
+        // test must not make every merge request look broken.
+        if kind == CommandKind::Test && !passed && !out.timed_out {
+            for _ in 0..FLAKY_RERUNS {
+                if sandbox.run(&spec(cmd, Network::Off)).await?.success() {
+                    passed = true;
+                    flaky = true;
+                    break;
+                }
+            }
+        }
         run.commands.push(CommandResult {
             kind,
             command: cmd.clone(),
@@ -208,6 +227,7 @@ pub async fn run_visible(
             timed_out: out.timed_out,
             passed,
             tail: tail(&out.stdout, &out.stderr, redactor),
+            flaky,
         });
         if kind == CommandKind::Install && !passed {
             // Nothing else can run meaningfully without dependencies.
@@ -224,6 +244,7 @@ pub async fn run_visible(
             timed_out: out.timed_out,
             passed: out.success(),
             tail: tail(&out.stdout, &out.stderr, redactor),
+            flaky: false,
         });
         match std::fs::read_to_string(work.join(&report)) {
             Ok(json) => match parse(format, &json) {

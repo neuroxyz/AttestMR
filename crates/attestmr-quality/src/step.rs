@@ -152,7 +152,7 @@ impl StepHandler for TestStep {
             "branch": branch,
             "passed": visible.passed(),
             "tests_passed": visible.tests_passed(),
-            "commands": visible.commands.iter().map(|c| serde_json::json!({"kind": c.kind, "command": c.command, "passed": c.passed, "exit": c.exit})).collect::<Vec<_>>(),
+            "commands": visible.commands.iter().map(|c| serde_json::json!({"kind": c.kind, "command": c.command, "passed": c.passed, "exit": c.exit, "flaky": c.flaky})).collect::<Vec<_>>(),
             "changed_line_coverage": coverage.as_ref().map(|c| serde_json::json!({"ratio": c.ratio(), "covered": c.covered, "total": c.total, "uncovered": c.uncovered})),
             "coverage_error": visible.coverage_error,
             "add_tests_attempts": added_tests,

@@ -520,6 +520,20 @@ pub fn render(input: &ReportInput) -> Report {
         md.push('\n');
     }
 
+    let flaky: Vec<&str> = test["commands"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|c| c["flaky"] == Value::Bool(true))
+        .filter_map(|c| c["command"].as_str())
+        .collect();
+    if !flaky.is_empty() {
+        let _ = writeln!(
+            md,
+            "> **Flaky tests.** {} failed and then passed on a rerun with nothing changed. They do not block this merge request; fix or quarantine them.\n",
+            flaky.iter().map(|c| code(c)).collect::<Vec<_>>().join(", ")
+        );
+    }
     if !api_breaks.is_empty() {
         md.push_str("### Breaking API changes\n\nExisting callers break on these. ");
         md.push_str(if test["breaking_requested"] == Value::Bool(true) {
