@@ -1,0 +1,60 @@
+[
+  {
+    "mr": "s4-off_by_one-itoa",
+    "system": "S1",
+    "seed": 4,
+    "comments": [
+      {
+        "file": "src/lib.rs",
+        "line": 340,
+        "category": "correctness",
+        "source": "review",
+        "proven": false,
+        "kind": null,
+        "text": "The offset calculation in the '0' case is incorrect, leading to an out-of-bounds write."
+      }
+    ],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 227.903495534,
+    "models": [
+      "qwen3:1.7b"
+    ],
+    "error": null,
+    "offline": false,
+    "unpriced": [
+      "qwen3:1.7b"
+    ],
+    "skipped": []
+  },
+  {
+    "mr": "s4-sql_injection-cachetools",
+    "system": "S1",
+    "seed": 4,
+    "comments": [
+      {
+        "file": "src/cachetools/keys.py",
+        "line": 64,
+        "category": "maintainability",
+        "source": "review",
+        "proven": false,
+        "kind": null,
+        "text": "The code adds a new function without testing, which could lead to the library's behavior changing without documentation."
+      }
+    ],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 172.53950602,
+    "models": [
+      "qwen3:1.7b"
+    ],
+    "error": null,
+    "offline": false,
+    "unpriced": [
+      "qwen3:1.7b"
+    ],
+    "skipped": []
+  }
+]

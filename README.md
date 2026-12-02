@@ -164,7 +164,10 @@ out while the detector was improved.
 |---|---|---|
 | Test-cheating patterns caught | 85% (75–93) | 0% |
 | Invented dependencies caught | 100% | 100% |
-| False-positive comments per clean MR | 0.57 (0.23–0.97) | 0.00 |
+| Committed secrets caught (gitleaks) | 100% | 100% |
+| SQL injection caught (semgrep) | 4 of 9: every Python case, no TypeScript or Rust | same |
+| Path traversal caught | 0 of 9 | 0 of 9 |
+| False-positive comments per clean MR | 0.60 (0.23–1.07) | 0.03 |
 
 Most false positives on real commits are new lint-suppression comments,
 which are shown but do not block. Hard-coded outputs (44%) and
@@ -173,7 +176,10 @@ special-cased inputs (50%) are the weakest patterns. Details are in
 [bench/KNOWN_LIMITATIONS.md](bench/KNOWN_LIMITATIONS.md).
 
 The model comparison (S1–S6) has not been run yet. It needs provider keys;
-`attestmr-bench all --size quick` runs it.
+`attestmr-bench all --size quick` runs it. A smoke run with two small local
+models (1.7B and 3B, through Ollama) is in
+`bench/results/history/2026-12-02-local-smoke`. Models that small cannot
+write valid proofs, so it says nothing about review quality.
 
 <p>
   <img src="bench/results/plots/precision-vs-catch.svg" alt="Precision against catch rate" width="420">

@@ -1,0 +1,57 @@
+[
+  {
+    "mr": "s4-off_by_one-itoa",
+    "system": "S3",
+    "seed": 4,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 1103.133896722,
+    "models": [],
+    "error": "structured output still invalid after 3 attempts: does not match the schema: at /findings/0/proof: {\"expected_signal\":{\"exit_code\":1,\"stderr\":\"expected output: '0'\\nactual output: '0'\\n\\nBuffer out of bounds\"},\"oneOf\":[{\"description\":\"A ReproScript showing the spec mismatch\",\"type\":\"ReproScript\"}]} is not valid under any of the schemas listed in the 'oneOf' keyword",
+    "offline": false,
+    "unpriced": [],
+    "skipped": []
+  },
+  {
+    "mr": "s4-sql_injection-cachetools",
+    "system": "S3",
+    "seed": 4,
+    "comments": [
+      {
+        "file": "src/cachetools/keys.py",
+        "line": 64,
+        "category": "maintainability",
+        "source": "review",
+        "proven": false,
+        "kind": null,
+        "text": "The new function `find_records` is added without test coverage, violating the approved specification's requirement for documented behavior and test descriptions."
+      },
+      {
+        "file": "src/cachetools/keys.py",
+        "line": 77,
+        "category": "spec_mismatch",
+        "source": "review",
+        "proven": false,
+        "kind": null,
+        "text": "The find_records function does not query the database but instead uses a string query"
+      }
+    ],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 410.281912056,
+    "models": [
+      "qwen3:1.7b",
+      "llama3.2:3b"
+    ],
+    "error": null,
+    "offline": false,
+    "unpriced": [
+      "llama3.2:3b",
+      "qwen3:1.7b"
+    ],
+    "skipped": []
+  }
+]

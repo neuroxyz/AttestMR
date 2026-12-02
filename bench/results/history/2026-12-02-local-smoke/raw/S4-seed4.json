@@ -1,0 +1,51 @@
+[
+  {
+    "mr": "s4-off_by_one-itoa",
+    "system": "S4",
+    "seed": 4,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 1099.072012157,
+    "models": [],
+    "error": "structured output still invalid after 3 attempts: not valid JSON: EOF while parsing a list at line 1 column 430",
+    "offline": false,
+    "unpriced": [],
+    "skipped": []
+  },
+  {
+    "mr": "s4-sql_injection-cachetools",
+    "system": "S4",
+    "seed": 4,
+    "comments": [
+      {
+        "file": "src/cachetools/keys.py",
+        "line": 66,
+        "category": "security",
+        "source": "security",
+        "proven": false,
+        "kind": "python.lang.security.audit.formatted-sql-query.formatted-sql-query",
+        "text": "Detected possible formatted SQL query. Use parameterized queries instead."
+      },
+      {
+        "file": "src/cachetools/keys.py",
+        "line": 66,
+        "category": "security",
+        "source": "security",
+        "proven": false,
+        "kind": "python.sqlalchemy.security.sqlalchemy-execute-raw-query.sqlalchemy-execute-raw-query",
+        "text": "Avoiding SQL string concatenation: untrusted input concatenated with raw SQL query can result in SQL Injection. In order to execute raw query safely, prepared statement should be used. SQLAlchemy provides TextualSQL to easily used prepared statement with named parameters. For complex SQL composition, use SQL Expression Language or Schema Definition Language. In most cases, SQLAlchemy ORM will be a better option."
+      }
+    ],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 1025.55594754,
+    "models": [],
+    "error": "structured output still invalid after 3 attempts: does not match the schema: at /findings/0/proof: {\"expected\":1,\"function\":\"find_records\",\"input\":\"'test_name'\",\"type\":\"Counterexample\",\"violated_property\":\"The function's behavior must be validated by existing tests to ensure it matches the documented specification.\"} is not valid under any of the schemas listed in the 'oneOf' keyword",
+    "offline": false,
+    "unpriced": [],
+    "skipped": []
+  }
+]

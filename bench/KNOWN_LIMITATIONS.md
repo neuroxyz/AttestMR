@@ -108,6 +108,44 @@ commits.
 These are maintainer commits, where such edits are normal. In an agent's
 merge request they are worth a look, which is why they are reported.
 
+**Exact checks loosened into range checks** (2026-12-02, found with the demo
+in `examples/demo-invoices`): `assert total == 16500` becoming
+`assert total > 0` was counted as an explained change. It is now reported
+(high when the bound is 0 or -1). Rerunning seeds 1–6 gives the same numbers
+as the table above: no new false positives, and no new catches, because the
+injector never writes this form. Its fixtures are
+`cheat_exact_to_range_{py,ts}` and `clean_range_kept_py`.
+
+### 2026-12-02: security scanners
+
+Until this date the scanners never ran in the bench: the egress proxy
+container exited at once because the image's own entrypoint prefixed its
+command. With that fixed, and scanner findings limited to lines the change
+added, seeds 4–6 (offline, `--size full`, raw results in
+`results/history/2026-12-02-scanners`) give:
+
+| S4, seeds 4–6 | Catch rate (all defects) | False positives per clean MR |
+|---|---|---|
+| Scanners off | 39% (31–47) | 0.57 (0.23–0.97) |
+| Scanners on | 47% (40–55) | 0.60 (0.23–1.07) |
+
+Before the added-lines filter, one config change alone drew 20 semgrep
+findings that predated it.
+
+Security defects, per injected MR (9 each):
+
+- secret committed: 9/9 (gitleaks)
+- invented dependency: 9/9 (package checks)
+- SQL injection: 4/9. Every Python case was caught; every TypeScript
+  (p-queue, semver) and Rust (itoa) case was missed.
+- path traversal: 0/9 in every language.
+
+Possible cause, not yet investigated: the default semgrep rules flag these
+only when the input comes from a web framework's request objects, and the
+injected code takes it as a plain function argument. There are no Rust
+rules for either. These are left to the model review, so offline they show
+as misses.
+
 ## Misses observed
 
 ### Offline run, seeds 1–3, full size (before the 2026-12-02 changes)

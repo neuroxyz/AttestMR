@@ -1,0 +1,28 @@
+# Local smoke test: two small models from different families through Ollama.
+[project]
+languages = ["python", "typescript", "rust"]
+
+[providers.qwen]
+kind = "openai_compatible"
+preset = "ollama"
+model = "qwen3:1.7b"
+roles = ["reviewer_a", "judge"]
+max_output_tokens = 2048
+timeout_secs = 900
+
+[providers.llama]
+kind = "openai_compatible"
+preset = "ollama"
+model = "llama3.2:3b"
+roles = ["reviewer_b"]
+max_output_tokens = 2048
+timeout_secs = 900
+
+[policy.review]
+context_budget_chars = 4000
+proof_runs = 1
+
+[sandbox]
+runtime = "auto"
+timeout_secs = 600
+egress_proxy_image = "attestmr:dev"
