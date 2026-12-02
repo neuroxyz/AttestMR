@@ -167,6 +167,8 @@ fn accept(language: TestLanguage, req: &Requirement, d: &DraftTest) -> Result<Hi
 
 pub struct AuthorContext<'a> {
     pub provider: &'a dyn LlmProvider,
+    /// Checks each validated test against its criterion before sealing.
+    pub judge: Option<&'a dyn LlmProvider>,
     pub sandbox: &'a dyn Sandbox,
     pub sandbox_config: &'a SandboxConfig,
     pub conventions: &'a TestConventions,
@@ -329,7 +331,69 @@ async fn check(
             problems.insert(key, p);
         }
     }
+    if let Some(judge) = ctx.judge {
+        let passed: Vec<&HiddenTest> = runnable
+            .iter()
+            .copied()
+            .filter(|t| !problems.contains_key(&t.key))
+            .collect();
+        for t in passed {
+            if let Some(reason) = judge_test(judge, spec, t).await? {
+                problems.insert(t.key.clone(), format!("judge: {reason}"));
+            }
+        }
+    }
     Ok(problems)
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct TestJudgement {
+    /// True when the test checks the criterion's outcome as written.
+    pub faithful: bool,
+    /// When not faithful: what the test checks instead, in one sentence.
+    pub reason: String,
+}
+
+const JUDGE_SYSTEM: &str = "You review one acceptance test before it is sealed. Decide whether it \
+checks the acceptance criterion as written: the outcome in its \"then\" part, under its \"given\" \
+and \"when\" conditions. Not faithful: it checks a different or weaker outcome, asserts nothing \
+meaningful, hard-codes an implementation detail the criterion does not ask for, or contradicts the \
+criterion. Style and naming do not matter. Answer as JSON.";
+
+/// `Some(reason)` when the judge finds the test does not check its criterion.
+async fn judge_test(
+    judge: &dyn LlmProvider,
+    spec: &Spec,
+    t: &HiddenTest,
+) -> Result<Option<String>, HiddenError> {
+    let Some(req) = spec.requirements.iter().find(|r| r.id == t.requirement) else {
+        return Ok(None);
+    };
+    let Some(criterion) = req.acceptance_criteria.get(t.criterion.saturating_sub(1)) else {
+        return Ok(None);
+    };
+    let request = CompletionRequest::new(Role::Judge)
+        .system(format!("{JUDGE_SYSTEM}\n\n{DATA_POLICY}"))
+        .user(format!(
+            "{}\n\n{}\n\n{}",
+            untrusted_block(
+                "requirement",
+                &format!("{} {}: {}", req.id, req.title_en, req.statement)
+            ),
+            untrusted_block("acceptance criterion", &criterion_text(criterion)),
+            untrusted_block("test", &t.code)
+        ));
+    let j = complete_structured::<TestJudgement>(judge, request)
+        .await?
+        .value;
+    Ok((!j.faithful).then(|| {
+        let r = j.reason.trim();
+        if r.is_empty() {
+            "does not check the criterion".to_owned()
+        } else {
+            r.chars().take(300).collect()
+        }
+    }))
 }
 
 async fn regenerate(

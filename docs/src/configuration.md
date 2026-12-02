@@ -95,6 +95,7 @@ Optional tighter limits for single steps.
 |---|---|---|---|
 | `allow_same_model` | boolean | `false` | Allow the test author to be the same model as the coder. Weakens the exam: a model tends to share blind spots with itself. |
 | `enabled` | boolean | `true` | Write and run hidden acceptance tests. Turning this off removes the strongest check on whether requirements are met; it exists for ablation studies and repositories without a supported test framework. |
+| `judge_tests` | boolean | `true` | Before sealing, have the `judge` model check that each test checks what its criterion says. Unfaithful tests are rewritten once, then dropped. Needs a provider with the judge role; skipped without one. |
 | `max_retries` | integer | `2` | Coder attempts after the first when hidden tests fail. |
 | `publish_after_approval` | boolean | `false` | After a human approves the MR, propose a follow-up commit adding the hidden tests to the repository as a permanent acceptance suite. |
 | `seal_key_env` | string | `"ATTESTMR_SEAL_KEY"` | Environment variable holding the age identity that seals hidden tests. |

@@ -127,6 +127,23 @@ impl StepHandler for HiddenTestsStep {
             ctx.ledger.clone(),
             StepKind::HiddenTests,
         );
+        // The judge should differ from the author, or it grades its own work.
+        let judge = if policy.judge_tests {
+            s.providers
+                .for_role(Role::Judge)
+                .ok()
+                .filter(|j| j.model() != author.model())
+        } else {
+            None
+        };
+        let judge_metered = judge.as_ref().map(|j| {
+            MeteredProvider::new(
+                j.as_ref(),
+                s.providers.pricing(j.model()),
+                ctx.ledger.clone(),
+                StepKind::HiddenTests,
+            )
+        });
         // A follow-up run for an edited spec keeps the parent's tests for
         // requirements that did not change; only the rest are written anew.
         let (to_author, mut tests, mut unverified, reused) =
@@ -142,6 +159,9 @@ impl StepHandler for HiddenTestsStep {
                 &to_author,
                 &AuthorContext {
                     provider: &metered,
+                    judge: judge_metered
+                        .as_ref()
+                        .map(|j| j as &dyn attestmr_llm::LlmProvider),
                     sandbox: s.sandbox.as_ref(),
                     sandbox_config: &s.config.sandbox,
                     conventions: &conv,

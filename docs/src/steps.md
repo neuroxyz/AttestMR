@@ -4,7 +4,7 @@
 |---|---|---|
 | `ingest` | Parses documents and extracts requirements, an interface contract and non-goals. Records contradictions, open questions and flagged injection attempts. | — |
 | `spec_approval` | Waits for an approver. The approved spec is hashed and frozen. | not approved |
-| `hidden_tests` | A model other than the coder writes tests from the spec. Each must fail against a stub. Survivors are sealed with age. | — |
+| `hidden_tests` | A model other than the coder writes tests from the spec. Each must fail against a stub, and the judge model (when it differs from the author) must agree it checks its criterion. Survivors are sealed with age. | — |
 | `code` | Runs the configured agent in a sandbox on its own worktree, then applies guardrails. Retries with limited feedback if hidden tests fail. | hidden tests fail |
 | `test` | Runs the repository's own test, lint and type-check commands, and measures coverage of changed lines. Asks the agent for tests if coverage is low. | tests fail |
 | `cheat_check` | Compares base and head with tree-sitter for [cheating patterns](cheating.md). | a high-severity finding |

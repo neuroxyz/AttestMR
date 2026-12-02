@@ -151,6 +151,8 @@ max_retries = 2
 allow_same_model = false
 # Environment variable with the age key (from `attestmr seal keygen`).
 seal_key_env = "ATTESTMR_SEAL_KEY"
+# The judge model checks each test against its criterion before sealing.
+judge_tests = true
 
 # Risk-based routing (data, not code): the rule with the highest min_score at or
 # below the change's risk score (0-100) applies. "codeowners" requests the owners

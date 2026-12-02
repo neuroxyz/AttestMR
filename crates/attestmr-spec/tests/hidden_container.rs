@@ -146,6 +146,7 @@ async fn real_pytest_drops_a_tautological_test() {
         &spec,
         &AuthorContext {
             provider: &llm,
+            judge: None,
             sandbox: &sb,
             sandbox_config: &config,
             conventions: &conv,

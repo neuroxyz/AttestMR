@@ -423,6 +423,11 @@
           "description": "Write and run hidden acceptance tests. Turning this off removes the\nstrongest check on whether requirements are met; it exists for\nablation studies and repositories without a supported test framework.",
           "type": "boolean"
         },
+        "judge_tests": {
+          "default": true,
+          "description": "Before sealing, have the `judge` model check that each test checks\nwhat its criterion says. Unfaithful tests are rewritten once, then\ndropped. Needs a provider with the judge role; skipped without one.",
+          "type": "boolean"
+        },
         "max_retries": {
           "default": 2,
           "description": "Coder attempts after the first when hidden tests fail.",
@@ -709,6 +714,7 @@
           "default": {
             "allow_same_model": false,
             "enabled": true,
+            "judge_tests": true,
             "max_retries": 2,
             "publish_after_approval": false,
             "seal_key_env": "ATTESTMR_SEAL_KEY"
@@ -1539,6 +1545,7 @@
         "hidden_tests": {
           "allow_same_model": false,
           "enabled": true,
+          "judge_tests": true,
           "max_retries": 2,
           "publish_after_approval": false,
           "seal_key_env": "ATTESTMR_SEAL_KEY"

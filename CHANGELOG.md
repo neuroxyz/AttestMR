@@ -14,6 +14,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `command: verify`.
 - `attestmr spec update` starts a follow-up run for edited documents, writes
   `SPEC_DIFF.md`, and reuses hidden tests of unchanged requirements.
+- A judge gate on hidden tests: before sealing, the judge model checks that
+  each test checks its criterion; unfaithful tests are rewritten once, then
+  dropped (`policy.hidden_tests.judge_tests`).
 - `attestmr-bench run --only/--limit` to pick merge requests.
 
 ### Fixed

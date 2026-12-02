@@ -1107,10 +1107,19 @@ pub struct HiddenTestPolicy {
     /// Environment variable holding the age identity that seals hidden tests.
     #[serde(default = "default_seal_key_env")]
     pub seal_key_env: String,
+    /// Before sealing, have the `judge` model check that each test checks
+    /// what its criterion says. Unfaithful tests are rewritten once, then
+    /// dropped. Needs a provider with the judge role; skipped without one.
+    #[serde(default = "yes")]
+    pub judge_tests: bool,
 }
 
 fn default_hidden_retries() -> u32 {
     2
+}
+
+fn yes() -> bool {
+    true
 }
 
 fn default_seal_key_env() -> String {
@@ -1125,6 +1134,7 @@ impl Default for HiddenTestPolicy {
             allow_same_model: false,
             publish_after_approval: false,
             seal_key_env: default_seal_key_env(),
+            judge_tests: true,
         }
     }
 }

@@ -42,6 +42,7 @@ async fn tautological_test_is_regenerated_once_then_dropped() {
         &spec,
         &AuthorContext {
             provider: &llm,
+            judge: None,
             sandbox: &sandbox,
             sandbox_config: &SandboxConfig::default(),
             conventions: &conv,
@@ -115,6 +116,7 @@ async fn lint_and_import_problems_are_fixed_by_regeneration() {
         &spec,
         &AuthorContext {
             provider: &llm,
+            judge: None,
             sandbox: &sandbox,
             sandbox_config: &SandboxConfig::default(),
             conventions: &conv,
@@ -152,6 +154,7 @@ async fn badly_tagged_tests_are_dropped_and_the_author_sees_no_source_code() {
         &spec,
         &AuthorContext {
             provider: &llm,
+            judge: None,
             sandbox: &sandbox,
             sandbox_config: &SandboxConfig::default(),
             conventions: &conv,
@@ -177,4 +180,77 @@ async fn badly_tagged_tests_are_dropped_and_the_author_sees_no_source_code() {
         !text.contains("def submit_request(employee_id, days):\n"),
         "no implementation source"
     );
+}
+
+#[tokio::test]
+async fn the_judge_sends_unfaithful_tests_back_and_drops_repeat_offenders() {
+    let mut spec = common::spec();
+    spec.requirements[0].acceptance_criteria.truncate(1);
+    let author = FakeLlm::new("author-model");
+    let judge = FakeLlm::new("judge-model");
+    author.on_role(
+        Role::TestAuthor,
+        &json!({"tests": [common::draft(1, "starts_pending", &common::good_test())]}).to_string(),
+    );
+    author.on_role(
+        Role::TestAuthor,
+        &json!({"tests": [common::draft(1, "starts_pending", &common::good_test())]}).to_string(),
+    );
+    let unfaithful =
+        json!({"faithful": false, "reason": "checks the id, not the pending status"}).to_string();
+    judge.on_role(Role::Judge, &unfaithful);
+    judge.on_role(
+        Role::Judge,
+        &json!({"faithful": true, "reason": ""}).to_string(),
+    );
+    let sandbox = FakeSandbox::new();
+    common::fake_pytest(&sandbox);
+    let conv = conventions();
+    let ctx = AuthorContext {
+        provider: &author,
+        judge: Some(&judge),
+        sandbox: &sandbox,
+        sandbox_config: &SandboxConfig::default(),
+        conventions: &conv,
+    };
+    let out = author_suite(&spec, &ctx).await.unwrap();
+    assert_eq!(out.tests.len(), 1, "{:?}", out.dropped);
+    assert_eq!(
+        judge.calls().len(),
+        2,
+        "judged, then judged again after the rewrite"
+    );
+    assert!(author.calls()[1].messages[0]
+        .content
+        .contains("checks the id, not the pending status"));
+    let judged = &judge.calls()[0].messages[0].content;
+    assert!(
+        judged.contains("REQ-001") && judged.contains("def test_"),
+        "the judge sees the criterion and the test"
+    );
+
+    // Still unfaithful after the rewrite: dropped, and the criterion is unverified.
+    let author = FakeLlm::new("author-model");
+    let judge = FakeLlm::new("judge-model");
+    for _ in 0..2 {
+        author.on_role(
+            Role::TestAuthor,
+            &json!({"tests": [common::draft(1, "starts_pending", &common::good_test())]})
+                .to_string(),
+        );
+        judge.on_role(Role::Judge, &unfaithful);
+    }
+    let ctx = AuthorContext {
+        provider: &author,
+        judge: Some(&judge),
+        ..ctx
+    };
+    let out = author_suite(&spec, &ctx).await.unwrap();
+    assert!(out.tests.is_empty());
+    assert!(
+        out.dropped[0].reason.contains("judge: checks the id"),
+        "{}",
+        out.dropped[0].reason
+    );
+    assert_eq!(out.unverified.len(), 1);
 }
