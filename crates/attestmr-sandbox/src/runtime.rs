@@ -169,6 +169,59 @@ pub fn run_args(
     args
 }
 
+/// Arguments for a third-party service (`ServiceKind::Dependency`): its
+/// own entrypoint and account, a writable container filesystem, no mounts,
+/// the main container's limits and only account-switching capabilities.
+pub fn dependency_args(
+    spec: &SandboxSpec,
+    svc: &crate::spec::ServiceSpec,
+    name: &str,
+    env_file: &Path,
+    network: &str,
+) -> Vec<String> {
+    let l = &spec.limits;
+    let mut args: Vec<String> = vec![
+        "run".into(),
+        "-d".into(),
+        "--rm".into(),
+        "--name".into(),
+        name.into(),
+        "--network".into(),
+        network.into(),
+        "--network-alias".into(),
+        svc.alias.clone(),
+        "--cpus".into(),
+        format!("{}", l.cpus),
+        "--memory".into(),
+        format!("{}m", l.memory_mb),
+        "--memory-swap".into(),
+        format!("{}m", l.memory_mb),
+        "--pids-limit".into(),
+        l.pids.to_string(),
+        "--tmpfs".into(),
+        format!("/tmp:rw,nosuid,nodev,size={}m", l.tmpfs_mb),
+        "--cap-drop".into(),
+        "ALL".into(),
+    ];
+    for cap in ["CHOWN", "SETUID", "SETGID", "FOWNER", "DAC_OVERRIDE"] {
+        args.push("--cap-add".into());
+        args.push(cap.into());
+    }
+    args.extend([
+        "--security-opt".into(),
+        "no-new-privileges".into(),
+        "--env-file".into(),
+        env_file.display().to_string(),
+    ]);
+    if let Some(u) = &svc.user {
+        args.push("--user".into());
+        args.push(u.clone());
+    }
+    args.push(svc.image.clone());
+    args.extend(svc.command.iter().cloned());
+    args
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -246,5 +299,56 @@ mod tests {
         };
         let args = run_args(&rt, &spec, "n", "1000:1000", Path::new("/e"), "none");
         assert!(args.contains(&"--userns=keep-id".to_owned()));
+    }
+
+    #[test]
+    fn dependencies_get_no_mounts_and_few_capabilities() {
+        let spec = SandboxSpec {
+            image: "app".into(),
+            command: vec!["true".into()],
+            workdir: "/home/u/repo".into(),
+            env: BTreeMap::new(),
+            network: Network::Off,
+            limits: Limits {
+                cpus: 2.0,
+                memory_mb: 1024,
+                pids: 256,
+                timeout: Duration::from_secs(60),
+                tmpfs_mb: 64,
+            },
+            output_limit: 1000,
+            mounts: vec![],
+        };
+        let svc = crate::spec::ServiceSpec {
+            image: "postgres:16".into(),
+            command: vec![],
+            env: BTreeMap::new(),
+            alias: "db".into(),
+            user: None,
+            kind: crate::spec::ServiceKind::Dependency,
+            ready: None,
+        };
+        let args = dependency_args(&spec, &svc, "pg-svc-x-1", Path::new("/tmp/env"), "pg-net-x");
+        let joined = args.join(" ");
+        assert!(
+            !joined.contains("--mount") && !joined.contains("/home/u/repo"),
+            "{joined}"
+        );
+        assert!(joined.contains("--cap-drop ALL") && joined.contains("no-new-privileges"));
+        let added: Vec<&String> = args
+            .windows(2)
+            .filter(|w| w[0] == "--cap-add")
+            .map(|w| &w[1])
+            .collect();
+        assert_eq!(
+            added,
+            ["CHOWN", "SETUID", "SETGID", "FOWNER", "DAC_OVERRIDE"]
+        );
+        assert!(joined.contains("--memory 1024m") && joined.contains("--network pg-net-x"));
+        assert_eq!(
+            args.last().map(String::as_str),
+            Some("postgres:16"),
+            "the image's own command"
+        );
     }
 }

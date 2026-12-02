@@ -19,6 +19,35 @@ pub enum Network {
     /// else: no internet, no other containers. For black-box tests of an
     /// application that runs in its own image.
     Service(ServiceSpec),
+    /// The same with several containers: the application and the databases,
+    /// caches and brokers it needs.
+    Services(Vec<ServiceSpec>),
+}
+
+impl Network {
+    /// The containers started next to the main one.
+    pub fn services(&self) -> Vec<&ServiceSpec> {
+        match self {
+            Network::Service(s) => vec![s],
+            Network::Services(v) => v.iter().collect(),
+            _ => Vec::new(),
+        }
+    }
+}
+
+/// How a service container is confined.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum ServiceKind {
+    /// Code under test (the project's own image): same confinement as the
+    /// main container, with /work mounted.
+    #[default]
+    App,
+    /// A third-party image the team configured on the base branch (a
+    /// database, cache or broker). It runs its own entrypoint as its own
+    /// account with a writable container filesystem, which such images
+    /// need to initialise, but gets no repository mount, no internet and
+    /// only the capabilities needed to switch accounts.
+    Dependency,
 }
 
 /// A container started next to the main one, reachable from it as `alias`.
@@ -34,6 +63,10 @@ pub struct ServiceSpec {
     /// Account to run as; the owner of /work when unset. A database image
     /// runs as its own account, which its tools require.
     pub user: Option<String>,
+    pub kind: ServiceKind,
+    /// Run inside the service until it succeeds before the main command
+    /// starts, e.g. `pg_isready -U postgres`.
+    pub ready: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -153,18 +186,23 @@ impl SandboxSpec {
                 return Err(SandboxError::InvalidSpec(format!("bad mount {m:?}")));
             }
         }
-        if let Network::Service(svc) = &self.network {
+        let services = self.network.services();
+        let mut aliases = std::collections::BTreeSet::new();
+        for svc in &services {
             let alias_ok = !svc.alias.is_empty()
                 && svc
                     .alias
                     .chars()
-                    .all(|c| c.is_ascii_alphanumeric() || c == '-');
-            if svc.command.is_empty()
-                || svc.image.trim().is_empty()
-                || svc.image.starts_with('-')
-                || !alias_ok
+                    .all(|c| c.is_ascii_alphanumeric() || c == '-')
+                && aliases.insert(svc.alias.as_str());
+            // A dependency may use its image's own command; an app may not.
+            let command_ok = !svc.command.is_empty() || svc.kind == ServiceKind::Dependency;
+            if !command_ok || svc.image.trim().is_empty() || svc.image.starts_with('-') || !alias_ok
             {
-                return Err(SandboxError::InvalidSpec("bad service container".into()));
+                return Err(SandboxError::InvalidSpec(format!(
+                    "bad service container `{}`",
+                    svc.alias
+                )));
             }
         }
         if let Network::Registries(hosts) = &self.network {

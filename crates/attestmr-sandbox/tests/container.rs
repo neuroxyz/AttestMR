@@ -238,11 +238,13 @@ async fn a_service_is_reachable_by_its_alias_and_nothing_else_is() {
         env: BTreeMap::new(),
         alias: "app".into(),
         user: None,
+        kind: Default::default(),
+        ready: None,
     });
     let out = sb.run(&s).await.unwrap();
     assert!(out.stdout.contains("hello from the app"), "{out:?}");
     assert!(out.stdout.contains("NO-INTERNET"), "{out:?}");
-    assert!(out.stderr.contains("--- service output ---"));
+    assert!(out.stderr.contains("--- app output ---"));
     // Nothing is left behind.
     let rt = sb.runtime().binary.clone();
     let left = std::process::Command::new(rt)
@@ -250,4 +252,41 @@ async fn a_service_is_reachable_by_its_alias_and_nothing_else_is() {
         .output()
         .unwrap();
     assert!(!String::from_utf8_lossy(&left.stdout).contains("pg-svc-"));
+}
+
+#[tokio::test]
+async fn stock_database_and_cache_images_start_next_to_the_tests() {
+    use attestmr_sandbox::{ServiceKind, ServiceSpec};
+    let Some(sb) = sandbox().await else { return };
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("secret.txt"), "repository content").unwrap();
+    // Python's standard library is enough to speak to both over TCP.
+    let mut s = spec(
+        &dir,
+        "python - <<'PY'\nimport socket\nfor host, port, msg in [('db', 5432, None), ('cache', 6379, b'PING\\r\\n')]:\n    c = socket.create_connection((host, port), 5)\n    if msg:\n        c.sendall(msg); print(host, c.recv(16).decode().strip())\n    else:\n        print(host, 'open')\nPY",
+    );
+    s.image = "python:3.13-slim".into();
+    s.network = Network::Services(vec![
+        ServiceSpec {
+            image: "postgres:16-alpine".into(),
+            command: vec![],
+            env: BTreeMap::from([("POSTGRES_PASSWORD".into(), "test".into())]),
+            alias: "db".into(),
+            user: None,
+            kind: ServiceKind::Dependency,
+            ready: Some("pg_isready -U postgres -h 127.0.0.1".into()),
+        },
+        ServiceSpec {
+            image: "redis:7-alpine".into(),
+            command: vec![],
+            env: BTreeMap::new(),
+            alias: "cache".into(),
+            user: None,
+            kind: ServiceKind::Dependency,
+            ready: Some("redis-cli ping".into()),
+        },
+    ]);
+    let out = sb.run(&s).await.unwrap();
+    assert!(out.stdout.contains("db open"), "{out:?}");
+    assert!(out.stdout.contains("cache +PONG"), "{out:?}");
 }

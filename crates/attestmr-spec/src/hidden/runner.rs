@@ -269,6 +269,8 @@ async fn black_box_plan(
             env,
             alias: "app".into(),
             user: None,
+            kind: Default::default(),
+            ready: None,
         }),
     }))
 }

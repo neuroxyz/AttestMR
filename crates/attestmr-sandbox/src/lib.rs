@@ -15,7 +15,7 @@ use async_trait::async_trait;
 
 pub use container::{ContainerSandbox, ProxySetup};
 pub use error::SandboxError;
-pub use spec::{Limits, Mount, Network, Output, SandboxSpec, ServiceSpec, WORKDIR};
+pub use spec::{Limits, Mount, Network, Output, SandboxSpec, ServiceKind, ServiceSpec, WORKDIR};
 
 #[async_trait]
 pub trait Sandbox: Send + Sync {

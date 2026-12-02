@@ -386,6 +386,8 @@ impl Engine {
             env: Default::default(),
             alias: "db".into(),
             user: Some(user.into()),
+            kind: Default::default(),
+            ready: None,
         })
     }
 }
