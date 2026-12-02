@@ -92,6 +92,9 @@ pub async fn run_against_branch(
     let plan = RunPlan {
         service: None,
         cli_bridge: false,
+        dependencies: attestmr_sandbox::services::resolve(project, None)
+            .map_err(HiddenError::Config)?,
+        env: project.env.clone(),
         install_commands: project.install_commands.clone(),
         serve_command: has_http(&spec.contract)
             .then(|| project.serve_command.clone())
@@ -223,7 +226,8 @@ async fn black_box_plan(
         .get(&lang)
         .cloned()
         .ok_or_else(|| HiddenError::Config(format!("no sandbox image for {lang:?}")))?;
-    let env = sandbox_env(&project.languages);
+    let mut env = sandbox_env(&project.languages);
+    env.extend(project.env.clone());
     let step = |cmd: &str, network: Network| SandboxSpec {
         image: image.clone(),
         command: vec!["sh".into(), "-c".into(), cmd.to_owned()],
@@ -263,6 +267,9 @@ async fn black_box_plan(
         serve_port: project.serve_port,
         cli_command: None,
         cli_bridge: cli,
+        dependencies: attestmr_sandbox::services::resolve(project, None)
+            .map_err(HiddenError::Config)?,
+        env: project.env.clone(),
         service: Some(ServiceSpec {
             image,
             command: vec!["sh".into(), "-c".into(), command],

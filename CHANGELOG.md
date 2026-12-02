@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Databases, caches and brokers run next to the tests, from `[project]
+  services` or a Compose file: for the project's tests, mutation testing,
+  hidden tests and API calls. They start before the application and are
+  polled until ready.
+- A run uses the base branch's `attestmr.toml` and Compose file, so a
+  merge request cannot switch checks off or change images for its own
+  check.
+- Go builds keep GOPATH under the work directory, which new module
+  checksums need.
 - Go, Java, Kotlin, PHP, C#, Swift, Dart, Ruby and C/C++: default images,
   registries, package caches and test conventions, used by the cheating
   detector's text rules.

@@ -73,7 +73,33 @@ const REPORT: &str = ".pg-coverage.json";
 /// under /work, so what the install step fetched is there for the build and
 /// test steps that run in fresh containers.
 pub fn sandbox_env(project: &ProjectConfig) -> BTreeMap<String, String> {
-    attestmr_core::languages::sandbox_env(&project.languages)
+    let mut env = attestmr_core::languages::sandbox_env(&project.languages);
+    env.extend(project.env.clone());
+    env
+}
+
+/// The services the project's tests need, with the Compose file read from
+/// `base`: a merge request cannot change what runs during its own check.
+pub fn project_services(
+    repo: &Path,
+    base: &str,
+    project: &ProjectConfig,
+) -> Result<Vec<attestmr_sandbox::ServiceSpec>, QualityError> {
+    let compose = project
+        .compose_file
+        .as_deref()
+        .and_then(|f| attestmr_analysis::diff::file_at(repo, base, f));
+    attestmr_sandbox::services::resolve(project, compose.as_deref()).map_err(QualityError::Config)
+}
+
+/// Network for commands that run tests: none, or a private one with the
+/// project's services.
+pub fn test_network(services: &[attestmr_sandbox::ServiceSpec]) -> Network {
+    if services.is_empty() {
+        Network::Off
+    } else {
+        Network::Services(services.to_vec())
+    }
 }
 
 /// Default coverage command, report path and format for the project's first language.
@@ -172,6 +198,7 @@ pub async fn run_visible(
     sandbox: &dyn Sandbox,
     config: &SandboxConfig,
     redactor: &Redactor,
+    services: &[attestmr_sandbox::ServiceSpec],
 ) -> Result<VisibleRun, QualityError> {
     let tmp = tempfile::tempdir()?;
     let work = tmp.path().join("work");
@@ -204,10 +231,10 @@ pub async fn run_visible(
         .chain(project.lint_commands.iter().map(|c| (CommandKind::Lint, c)))
         .collect();
     for (kind, cmd) in plan {
-        let network = if kind == CommandKind::Install {
-            Network::Registries(config.registries.clone())
-        } else {
-            Network::Off
+        let network = match kind {
+            CommandKind::Install => Network::Registries(config.registries.clone()),
+            CommandKind::Test => test_network(services),
+            _ => Network::Off,
         };
         let out = sandbox.run(&spec(cmd, network)).await?;
         let mut passed = out.success();
@@ -223,7 +250,7 @@ pub async fn run_visible(
             };
             let mut runs = vec![Some(names(&out))];
             for _ in 0..FLAKY_RERUNS {
-                let again = sandbox.run(&spec(cmd, Network::Off)).await?;
+                let again = sandbox.run(&spec(cmd, test_network(services))).await?;
                 if again.success() {
                     runs.push(None);
                     break;
@@ -254,7 +281,7 @@ pub async fn run_visible(
     }
 
     if let Some((cmd, report, format)) = coverage_plan(project) {
-        let out = sandbox.run(&spec(&cmd, Network::Off)).await?;
+        let out = sandbox.run(&spec(&cmd, test_network(services))).await?;
         run.commands.push(CommandResult {
             kind: CommandKind::Coverage,
             command: cmd,

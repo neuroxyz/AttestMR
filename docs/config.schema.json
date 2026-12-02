@@ -1076,6 +1076,14 @@
             "null"
           ]
         },
+        "compose_file": {
+          "default": null,
+          "description": "Also take services from this Compose file (entries with an `image`;\nthe ones built from the repository are the application itself).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "coverage_command": {
           "default": null,
           "description": "Runs the tests with coverage. Defaults per language: coverage.py, c8, cargo-llvm-cov.",
@@ -1102,6 +1110,14 @@
             "string",
             "null"
           ]
+        },
+        "env": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {},
+          "description": "Environment for test, serve and proof commands, e.g. pointing the\napplication at a service: `SPRING_DATASOURCE_URL =\n\"jdbc:postgresql://db:5432/app\"`.",
+          "type": "object"
         },
         "install_commands": {
           "default": [],
@@ -1139,6 +1155,14 @@
           "maximum": 65535,
           "minimum": 0,
           "type": "integer"
+        },
+        "services": {
+          "default": [],
+          "description": "Databases, caches and brokers the tests, the service and proofs\nneed. Each runs from its own image on a private network, reachable\nby `name`. Read from the base branch, so a merge request cannot\nchange what runs during its own check.",
+          "items": {
+            "$ref": "#/$defs/ServiceConfig"
+          },
+          "type": "array"
         },
         "team_language": {
           "$ref": "#/$defs/TeamLanguage",
@@ -1681,6 +1705,47 @@
       },
       "type": "object"
     },
+    "ServiceConfig": {
+      "additionalProperties": false,
+      "description": "A database, cache or broker started next to the tests.",
+      "properties": {
+        "command": {
+          "default": [],
+          "description": "Overrides the image's own command.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "env": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {},
+          "type": "object"
+        },
+        "image": {
+          "type": "string"
+        },
+        "name": {
+          "description": "Host name on the private network, e.g. `db`.",
+          "type": "string"
+        },
+        "ready": {
+          "default": null,
+          "description": "Shell command run inside the service until it succeeds. Known images\n(postgres, mysql, mariadb, redis, mongo, rabbitmq, elasticsearch)\nhave one by default.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "name",
+        "image"
+      ],
+      "type": "object"
+    },
     "StorageConfig": {
       "additionalProperties": false,
       "properties": {
@@ -1921,14 +1986,17 @@
       "default": {
         "build_commands": [],
         "cli_command": null,
+        "compose_file": null,
         "coverage_command": null,
         "coverage_format": null,
         "coverage_report": null,
+        "env": {},
         "install_commands": [],
         "languages": [],
         "lint_commands": [],
         "serve_command": null,
         "serve_port": 8000,
+        "services": [],
         "team_language": "en",
         "test_commands": []
       }

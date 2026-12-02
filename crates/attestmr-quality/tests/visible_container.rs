@@ -87,6 +87,7 @@ async fn coverage_py_measures_changed_lines() {
         &sb,
         &config,
         &Redactor::new(),
+        &[],
     )
     .await
     .unwrap();

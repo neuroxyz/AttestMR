@@ -9,6 +9,7 @@ pub mod container;
 pub mod egress;
 pub mod error;
 pub mod runtime;
+pub mod services;
 pub mod spec;
 
 use async_trait::async_trait;

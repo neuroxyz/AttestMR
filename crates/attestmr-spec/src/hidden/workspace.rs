@@ -156,6 +156,10 @@ pub struct RunPlan {
     pub service: Option<attestmr_sandbox::ServiceSpec>,
     /// The service also runs the CLI bridge.
     pub cli_bridge: bool,
+    /// Databases, caches and brokers on the same private network.
+    pub dependencies: Vec<attestmr_sandbox::ServiceSpec>,
+    /// `[project] env`, exported before the service and the tests start.
+    pub env: std::collections::BTreeMap<String, String>,
 }
 
 pub fn has_http(contract: &InterfaceContract) -> bool {
@@ -317,6 +321,7 @@ pub fn write_stubs(
         cli_command: has_cli(contract).then(|| format!("{runtime} /work/{STUB_DIR}/cli.{ext}")),
         service: None,
         cli_bridge: false,
+        ..RunPlan::default()
     })
 }
 
@@ -406,6 +411,11 @@ pub async fn run_tests(
     }
 
     let mut script = String::from("export PYTHONPATH=/work/.pg-deps:/work:/work/src\n");
+    for (k, v) in &plan.env {
+        if k.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
+            script.push_str(&format!("export {k}={}\n", quote(v)));
+        }
+    }
     if let Some(cli) = &plan.cli_command {
         script.push_str(&format!("export ATTESTMR_CLI={}\n", quote(cli)));
     }
@@ -460,9 +470,16 @@ pub async fn run_tests(
         TestLanguage::Python => "python -m pytest .attestmr_hidden -p no:cacheprovider -q --junitxml=/work/.pg-junit.xml\n",
         TestLanguage::TypeScript => "./node_modules/.bin/vitest run --config .attestmr_hidden/vitest.config.mjs --reporter=junit --outputFile=/work/.pg-junit.xml\n",
     });
-    let network = match &plan.service {
-        Some(svc) => Network::Service(svc.clone()),
-        None => Network::Off,
+    let containers: Vec<attestmr_sandbox::ServiceSpec> = plan
+        .service
+        .iter()
+        .cloned()
+        .chain(plan.dependencies.iter().cloned())
+        .collect();
+    let network = if containers.is_empty() {
+        Network::Off
+    } else {
+        Network::Services(containers)
     };
     let out = sandbox
         .run(&spec(config, language, root, script, network))

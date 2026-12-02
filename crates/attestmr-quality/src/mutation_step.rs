@@ -137,9 +137,12 @@ fn summary(report: &MutationReport) -> serde_json::Value {
 }
 
 /// The built-in mutator: install and build once, check the tests pass
-/// unmutated, then run them once per mutant with the network off.
+/// unmutated, then run them once per mutant with the network off (or on a
+/// private network with the project's services).
+#[allow(clippy::too_many_arguments)]
 async fn builtin(
     s: &CodeServices,
+    services: &[attestmr_sandbox::ServiceSpec],
     language: Language,
     image: &str,
     work: &Path,
@@ -154,7 +157,7 @@ async fn builtin(
             serde_json::json!({"tool": MutationTool::Builtin, "error": "no test_commands configured"}),
         );
     }
-    let env = attestmr_core::languages::sandbox_env(&project.languages);
+    let env = crate::visible::sandbox_env(project);
     let run = |cmd: String, network: Network| {
         let spec = SandboxSpec {
             image: image.to_owned(),
@@ -192,7 +195,7 @@ async fn builtin(
         }
     }
     let tests = project.test_commands.join(" && ");
-    if !run(tests.clone(), Network::Off)
+    if !run(tests.clone(), crate::visible::test_network(services))
         .await
         .map_err(failed)?
         .success()
@@ -230,7 +233,7 @@ async fn builtin(
         let path = work.join(&c.file);
         let original = std::fs::read_to_string(&path).map_err(failed)?;
         std::fs::write(&path, &c.mutated).map_err(failed)?;
-        let out = run(tests.clone(), Network::Off).await;
+        let out = run(tests.clone(), crate::visible::test_network(services)).await;
         std::fs::write(&path, original).map_err(failed)?;
         let out = out.map_err(failed)?;
         let text = format!("{}\n{}", out.stdout, out.stderr);
@@ -271,6 +274,9 @@ impl StepHandler for MutationStep {
         };
         let repo = PathBuf::from(&ctx.run.repo);
         let branch = work_branch(ctx)?;
+        let services =
+            crate::visible::project_services(&repo, &ctx.run.base_ref, &s.config.project)
+                .map_err(failed)?;
         let all = changed_lines(&repo, &ctx.run.base_ref, &branch).map_err(failed)?;
         let mut source = all.clone();
         source.files.retain(|f, _| !is_test_path(f));
@@ -310,6 +316,7 @@ impl StepHandler for MutationStep {
                 if which == Suite::Visible {
                     let r = builtin(
                         s,
+                        &services,
                         language,
                         &image,
                         &work,
@@ -354,7 +361,7 @@ impl StepHandler for MutationStep {
                         "/work/.pg-deps:/work:/work/src".to_owned(),
                     )]
                     .into(),
-                    network: Network::Off,
+                    network: crate::visible::test_network(&services),
                     limits: Limits {
                         timeout: Duration::from_secs(policy.timeout_secs),
                         ..Limits::from_config(&s.config.sandbox)

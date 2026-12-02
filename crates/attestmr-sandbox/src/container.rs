@@ -217,94 +217,103 @@ impl ContainerSandbox {
         self.cli_ok(&["network", "create", "--internal", &network])
             .await?;
         cleanup.networks.push(network.clone());
-        for (i, svc) in services.iter().enumerate() {
-            let name = service_name(id, i);
-            let mut env = svc.env.clone();
-            if svc.kind == ServiceKind::App {
-                env.entry("HOME".into()).or_insert_with(|| "/tmp".into());
-            }
-            let mut env_file = tempfile::Builder::new().prefix("pg-env-").tempfile()?;
-            for (k, v) in &env {
-                writeln!(env_file, "{k}={v}")?;
-            }
-            env_file.flush()?;
-            let args = match svc.kind {
-                ServiceKind::Dependency => {
-                    runtime::dependency_args(spec, svc, &name, env_file.path(), &network)
+        // Dependencies first, and ready, before the application starts: a
+        // service that checks its database at startup exits otherwise.
+        for phase in [ServiceKind::Dependency, ServiceKind::App] {
+            for (i, svc) in services.iter().enumerate() {
+                if svc.kind != phase {
+                    continue;
                 }
-                ServiceKind::App => {
-                    let service = SandboxSpec {
-                        image: svc.image.clone(),
-                        command: svc.command.clone(),
-                        env,
-                        network: Network::Off,
-                        ..spec.clone()
-                    };
-                    let user = match &svc.user {
-                        Some(u) => u.clone(),
-                        None => runtime::container_user(&spec.workdir)?,
-                    };
-                    let mut args = runtime::run_args(
-                        &self.runtime,
-                        &service,
-                        &name,
-                        &user,
-                        env_file.path(),
-                        &network,
-                    );
-                    // Detached, and known on the network by its alias.
-                    args.insert(1, "-d".into());
-                    if let Some(i) = args.iter().position(|a| a == "--network") {
-                        args.insert(i + 2, "--network-alias".into());
-                        args.insert(i + 3, svc.alias.clone());
+                let name = service_name(id, i);
+                let mut env = svc.env.clone();
+                if svc.kind == ServiceKind::App {
+                    env.entry("HOME".into()).or_insert_with(|| "/tmp".into());
+                }
+                let mut env_file = tempfile::Builder::new().prefix("pg-env-").tempfile()?;
+                for (k, v) in &env {
+                    writeln!(env_file, "{k}={v}")?;
+                }
+                env_file.flush()?;
+                let args = match svc.kind {
+                    ServiceKind::Dependency => {
+                        runtime::dependency_args(spec, svc, &name, env_file.path(), &network)
                     }
-                    args
-                }
-            };
-            let refs: Vec<&str> = args.iter().map(String::as_str).collect();
-            cleanup.containers.push(name);
-            self.cli_ok(&refs).await?;
-            // The runtime reads the env file at start; it can go now.
-            drop(env_file);
-        }
-        // Dependencies must accept connections before the tests start, or
-        // the first test fails for a reason that has nothing to do with it.
-        for (i, svc) in services.iter().enumerate() {
-            let Some(ready) = &svc.ready else { continue };
-            let name = service_name(id, i);
-            let deadline = Instant::now() + Duration::from_secs(180);
-            loop {
-                let ok = self
-                    .cli()
-                    .args(["exec", &name, "sh", "-c", ready])
-                    .output()
-                    .await
-                    .is_ok_and(|o| o.status.success());
-                if ok {
-                    break;
-                }
-                if Instant::now() > deadline {
-                    let logs = self
+                    ServiceKind::App => {
+                        let service = SandboxSpec {
+                            image: svc.image.clone(),
+                            command: svc.command.clone(),
+                            env,
+                            network: Network::Off,
+                            ..spec.clone()
+                        };
+                        let user = match &svc.user {
+                            Some(u) => u.clone(),
+                            None => runtime::container_user(&spec.workdir)?,
+                        };
+                        let mut args = runtime::run_args(
+                            &self.runtime,
+                            &service,
+                            &name,
+                            &user,
+                            env_file.path(),
+                            &network,
+                        );
+                        // Detached, and known on the network by its alias.
+                        args.insert(1, "-d".into());
+                        if let Some(i) = args.iter().position(|a| a == "--network") {
+                            args.insert(i + 2, "--network-alias".into());
+                            args.insert(i + 3, svc.alias.clone());
+                        }
+                        args
+                    }
+                };
+                let refs: Vec<&str> = args.iter().map(String::as_str).collect();
+                cleanup.containers.push(name);
+                self.cli_ok(&refs).await?;
+                // The runtime reads the env file at start; it can go now.
+                drop(env_file);
+            }
+            // Each must accept connections before what depends on it starts, or
+            // the first test fails for a reason that has nothing to do with it.
+            for (i, svc) in services.iter().enumerate() {
+                let Some(ready) = svc.ready.as_ref().filter(|_| svc.kind == phase) else {
+                    continue;
+                };
+                let name = service_name(id, i);
+                let deadline = Instant::now() + Duration::from_secs(180);
+                loop {
+                    let ok = self
                         .cli()
-                        .args(["logs", "--tail", "30", &name])
+                        .args(["exec", &name, "sh", "-c", ready])
                         .output()
-                        .await;
-                    let tail = logs
-                        .map(|l| {
-                            format!(
-                                "{}{}",
-                                String::from_utf8_lossy(&l.stdout),
-                                String::from_utf8_lossy(&l.stderr)
-                            )
-                        })
-                        .unwrap_or_default();
-                    return Err(SandboxError::InvalidSpec(format!(
-                        "service `{}` did not become ready within 180 s: {}",
-                        svc.alias,
-                        tail.lines().rev().take(8).collect::<Vec<_>>().join(" | ")
-                    )));
+                        .await
+                        .is_ok_and(|o| o.status.success());
+                    if ok {
+                        break;
+                    }
+                    if Instant::now() > deadline {
+                        let logs = self
+                            .cli()
+                            .args(["logs", "--tail", "30", &name])
+                            .output()
+                            .await;
+                        let tail = logs
+                            .map(|l| {
+                                format!(
+                                    "{}{}",
+                                    String::from_utf8_lossy(&l.stdout),
+                                    String::from_utf8_lossy(&l.stderr)
+                                )
+                            })
+                            .unwrap_or_default();
+                        return Err(SandboxError::InvalidSpec(format!(
+                            "service `{}` did not become ready within 180 s: {}",
+                            svc.alias,
+                            tail.lines().rev().take(8).collect::<Vec<_>>().join(" | ")
+                        )));
+                    }
+                    tokio::time::sleep(Duration::from_millis(500)).await;
                 }
-                tokio::time::sleep(Duration::from_millis(500)).await;
             }
         }
         Ok(network)

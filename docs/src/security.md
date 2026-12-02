@@ -28,6 +28,15 @@ hashed on the same line. They also go to the reviewers as leads, who prove
 a real leak with a test, for example one that captures log output; a proven
 leak blocks like any proven finding. `attestmr check` lists the flows too.
 
+## Configuration comes from the base branch
+
+A run uses the `attestmr.toml` and Compose file of its base branch. A merge
+request that edits them, for example to switch a check off, to drop its
+tests or to run another service image, gets its changes applied only after
+it is merged; the run says so. For trying out an edited configuration
+locally, `ATTESTMR_CONFIG_FROM_WORKTREE=1` uses the checkout's version. It
+is ignored when `CI` is set.
+
 ## Sandboxing
 
 Agents, tests, scanners and proofs run in Docker or Podman with:

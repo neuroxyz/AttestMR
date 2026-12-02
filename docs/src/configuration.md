@@ -205,14 +205,17 @@ For organisations that cannot send code outside their network.
 |---|---|---|---|
 | `build_commands` | list of string | `[]` |  |
 | `cli_command` | string |  | How to invoke the project's CLI, for contracts with CLI commands (e.g. "python -m orders.cli"). |
+| `compose_file` | string |  | Also take services from this Compose file (entries with an `image`; the ones built from the repository are the application itself). |
 | `coverage_command` | string |  | Runs the tests with coverage. Defaults per language: coverage.py, c8, cargo-llvm-cov. |
 | `coverage_format` | one of `"coverage_py"`, `"istanbul"`, `"llvm_cov"` |  |  |
 | `coverage_report` | string |  | Report written by `coverage_command`, relative to the repository root. |
+| `env` | table of string |  | Environment for test, serve and proof commands, e.g. pointing the application at a service: `SPRING_DATASOURCE_URL = "jdbc:postgresql://db:5432/app"`. |
 | `install_commands` | list of string | `[]` | Dependency installation, run with network access to `[sandbox] registries` only. |
 | `languages` | list of one of `"python"`, `"typescript"`, `"javascript"`, `"rust"`, `"go"`, `"java"`, `"kotlin"`, `"php"`, `"csharp"`, `"swift"`, `"dart"`, `"ruby"`, `"cpp"` | `[]` |  |
 | `lint_commands` | list of string | `[]` |  |
 | `serve_command` | string |  | Starts the service for contracts with HTTP endpoints; must listen on `serve_port`. |
 | `serve_port` | integer | `8000` |  |
+| `services` | list of table | `[]` | Databases, caches and brokers the tests, the service and proofs need. Each runs from its own image on a private network, reachable by `name`. Read from the base branch, so a merge request cannot change what runs during its own check. |
 | `team_language` | one of `"en"`, `"bn"` | `"en"` | Language used for human-facing text such as specs and summaries. |
 | `test_commands` | list of string | `[]` | Shell commands run inside the sandbox, from the repository root. |
 

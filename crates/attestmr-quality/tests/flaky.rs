@@ -59,6 +59,7 @@ async fn run_with(fail_times: usize) -> attestmr_quality::visible::CommandResult
         &sandbox,
         &SandboxConfig::default(),
         &Redactor::new(),
+        &[],
     )
     .await
     .unwrap();
@@ -97,6 +98,7 @@ async fn run_outputs(outputs: Vec<&'static str>) -> attestmr_quality::visible::C
         &sandbox,
         &SandboxConfig::default(),
         &Redactor::new(),
+        &[],
     )
     .await
     .unwrap();

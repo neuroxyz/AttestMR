@@ -480,6 +480,8 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "attestmr-core",
+ "serde_json",
+ "serde_norway",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",

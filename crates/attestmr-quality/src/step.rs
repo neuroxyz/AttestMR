@@ -48,6 +48,9 @@ impl StepHandler for TestStep {
         let policy = &s.config.policy.quality;
 
         let measure = || async {
+            let services =
+                crate::visible::project_services(&repo, &ctx.run.base_ref, &s.config.project)
+                    .map_err(failed)?;
             let visible: VisibleRun = run_visible(
                 &repo,
                 &branch,
@@ -55,6 +58,7 @@ impl StepHandler for TestStep {
                 s.sandbox.as_ref(),
                 &s.config.sandbox,
                 &s.redactor,
+                &services,
             )
             .await
             .map_err(failed)?;

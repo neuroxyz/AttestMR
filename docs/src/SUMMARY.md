@@ -13,6 +13,7 @@
   - [Learning from verdicts](learning.md)
 - [Setup](setup.md)
   - [Languages and frameworks](languages.md)
+  - [Databases, caches and brokers](services.md)
   - [Forges](forges.md)
   - [CI and webhooks](ci.md)
   - [Worker adapters](workers.md)

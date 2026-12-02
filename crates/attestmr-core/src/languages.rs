@@ -176,6 +176,8 @@ pub const PROFILES: &[LanguageProfile] = &[
             "if got != want",
         ],
         env: &[
+            // The checksum database cache lives under GOPATH; the image's /go is read-only.
+            ("GOPATH", "/work/.pg-cache/go"),
             ("GOMODCACHE", "/work/.pg-cache/go/mod"),
             ("GOCACHE", "/work/.pg-cache/go/build"),
             ("GOFLAGS", "-mod=mod"),

@@ -116,6 +116,40 @@ pub struct ProjectConfig {
     pub coverage_format: Option<CoverageFormat>,
     #[serde(default)]
     pub team_language: TeamLanguage,
+    /// Databases, caches and brokers the tests, the service and proofs
+    /// need. Each runs from its own image on a private network, reachable
+    /// by `name`. Read from the base branch, so a merge request cannot
+    /// change what runs during its own check.
+    #[serde(default)]
+    pub services: Vec<ServiceConfig>,
+    /// Also take services from this Compose file (entries with an `image`;
+    /// the ones built from the repository are the application itself).
+    #[serde(default)]
+    pub compose_file: Option<String>,
+    /// Environment for test, serve and proof commands, e.g. pointing the
+    /// application at a service: `SPRING_DATASOURCE_URL =
+    /// "jdbc:postgresql://db:5432/app"`.
+    #[serde(default)]
+    pub env: BTreeMap<String, String>,
+}
+
+/// A database, cache or broker started next to the tests.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ServiceConfig {
+    /// Host name on the private network, e.g. `db`.
+    pub name: String,
+    pub image: String,
+    #[serde(default)]
+    pub env: BTreeMap<String, String>,
+    /// Overrides the image's own command.
+    #[serde(default)]
+    pub command: Vec<String>,
+    /// Shell command run inside the service until it succeeds. Known images
+    /// (postgres, mysql, mariadb, redis, mongo, rabbitmq, elasticsearch)
+    /// have one by default.
+    #[serde(default)]
+    pub ready: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -148,6 +182,9 @@ impl Default for ProjectConfig {
             coverage_report: None,
             coverage_format: None,
             team_language: TeamLanguage::default(),
+            services: Vec::new(),
+            compose_file: None,
+            env: BTreeMap::new(),
         }
     }
 }

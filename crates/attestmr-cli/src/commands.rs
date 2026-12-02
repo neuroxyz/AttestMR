@@ -240,6 +240,8 @@ fn print_run(run: &Run, out: &mut impl Write) -> Result<()> {
 
 pub async fn resume(ctx: &Context, id: &str, yes: bool, out: &mut impl Write) -> Result<()> {
     check_budget(ctx, parse_id(id)?, yes, out).await?;
+    let run = ctx.store.load_run(parse_id(id)?).await?;
+    let ctx = &ctx.for_run(Path::new(&run.repo), &run.base_ref, out)?;
     let services = ctx.services().await?;
     let pipeline = ctx.pipeline(&services);
     match pipeline.resume(parse_id(id)?).await {
@@ -403,11 +405,12 @@ pub async fn ingest(
             bail!("{} is not a file", f.display());
         }
     }
-    let services = ctx.services().await?;
-    let pipeline = ctx.pipeline(&services);
     let base = base
         .or_else(|| current_branch(&repo))
         .unwrap_or_else(|| "main".into());
+    let ctx = &ctx.for_run(&repo, &base, out)?;
+    let services = ctx.services().await?;
+    let pipeline = ctx.pipeline(&services);
     let run = ctx
         .store
         .create_run(attestmr_core::NewRun::new(repo.display().to_string(), base))
@@ -464,6 +467,7 @@ pub async fn spec_approve(
     let id = parse_id(id)?;
     let run = ctx.store.load_run(id).await?;
     let actor = local_actor(actor, Path::new(&run.repo));
+    let ctx = &ctx.for_run(Path::new(&run.repo), &run.base_ref, out)?;
     let services = ctx.services().await?;
     let pipeline = ctx.pipeline(&services);
     let run = attestmr_ingest::approve_spec(
@@ -496,6 +500,7 @@ pub async fn spec_answer(
     let id = parse_id(id)?;
     let run = ctx.store.load_run(id).await?;
     let actor = local_actor(actor, Path::new(&run.repo));
+    let ctx = &ctx.for_run(Path::new(&run.repo), &run.base_ref, out)?;
     let services = ctx.services().await?;
     let pipeline = ctx.pipeline(&services);
     let spec = attestmr_ingest::steps::answer(
@@ -527,6 +532,8 @@ pub async fn comment(
         writeln!(out, "no /attestmr commands found")?;
         return Ok(());
     }
+    let run = ctx.store.load_run(id).await?;
+    let ctx = &ctx.for_run(Path::new(&run.repo), &run.base_ref, out)?;
     let services = ctx.services().await?;
     let pipeline = ctx.pipeline(&services);
     for parsed in commands {

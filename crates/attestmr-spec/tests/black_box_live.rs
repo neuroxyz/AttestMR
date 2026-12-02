@@ -324,3 +324,169 @@ async fn hidden_tests_run_a_go_cli_in_its_own_container() {
     .unwrap();
     assert!(!bad.all_passed(), "{:?}", bad.results);
 }
+
+const DB_MAIN: &str = r#"package main
+
+import (
+	"database/sql"
+	"fmt"
+	"net/http"
+	"os"
+	"strconv"
+
+	_ "github.com/lib/pq"
+)
+
+func main() {
+	db, err := sql.Open("postgres", os.Getenv("DATABASE_URL"))
+	if err != nil {
+		panic(err)
+	}
+	if err := db.Ping(); err != nil {
+		fmt.Fprintln(os.Stderr, "no database:", err)
+		os.Exit(1)
+	}
+	if _, err := db.Exec("CREATE TABLE IF NOT EXISTS orders (id serial PRIMARY KEY, total int NOT NULL)"); err != nil {
+		panic(err)
+	}
+	http.HandleFunc("/orders", func(w http.ResponseWriter, r *http.Request) {
+		t, _ := strconv.Atoi(r.URL.Query().Get("total"))
+		db.Exec("INSERT INTO orders (total) VALUES ($1)", t BUG)
+		w.WriteHeader(201)
+		fmt.Fprint(w, "{}")
+	})
+	http.HandleFunc("/orders/sum", func(w http.ResponseWriter, r *http.Request) {
+		var s int
+		db.QueryRow("SELECT coalesce(sum(total), 0) FROM orders").Scan(&s)
+		fmt.Fprintf(w, `{"sum": %d}`, s)
+	})
+	http.ListenAndServe(":8080", nil)
+}
+"#;
+
+const DB_TEST: &str = r#"def test_req_001_c1_orders_add_up(api):
+    for t in (5, 7):
+        status, _ = api.post(f"/orders?total={t}")
+        assert status == 201
+    status, body = api.get("/orders/sum")
+    assert status == 200 and body["sum"] == 12, body
+"#;
+
+#[tokio::test]
+async fn hidden_tests_reach_a_service_that_needs_its_database() {
+    use attestmr_core::config::ServiceConfig;
+    if std::env::var("ATTESTMR_LANG_E2E").as_deref() != Ok("1") {
+        eprintln!("skipping: set ATTESTMR_LANG_E2E=1");
+        return;
+    }
+    let repo = tempfile::tempdir().unwrap();
+    let r = repo.path();
+    std::fs::write(
+        r.join("go.mod"),
+        "module example.com/shop\n\ngo 1.22\n\nrequire github.com/lib/pq v1.10.9\n",
+    )
+    .unwrap();
+    std::fs::write(r.join("main.go"), DB_MAIN.replace(" BUG", "")).unwrap();
+    git(r, &["init", "-q", "-b", "main"]);
+    git(r, &["add", "-A"]);
+    git(
+        r,
+        &[
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@example.com",
+            "commit",
+            "-qm",
+            "good",
+        ],
+    );
+    git(r, &["checkout", "-qb", "buggy"]);
+    std::fs::write(r.join("main.go"), DB_MAIN.replace(" BUG", "+1")).unwrap();
+    git(
+        r,
+        &[
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@example.com",
+            "commit",
+            "-qam",
+            "bug",
+        ],
+    );
+
+    let mut spec = common::spec();
+    spec.contract = serde_json::from_value(serde_json::json!({"items": [
+        {"kind": "http_endpoint", "method": "POST", "path": "/orders", "responses": [{"status": 201, "description": "stored"}],
+         "description": "Store an order", "requirements": ["REQ-001"]}
+    ]}))
+    .unwrap();
+    spec.requirements[0].acceptance_criteria.truncate(1);
+    let suite = HiddenSuite {
+        run_id: "r".into(),
+        spec_hash: spec.hash(),
+        language: TestLanguage::Python,
+        author_model: "m".into(),
+        tests: vec![HiddenTest {
+            key: "test_req_001_c1_orders_add_up".into(),
+            requirement: "REQ-001".into(),
+            criterion: 1,
+            code: DB_TEST.into(),
+        }],
+        unverified: vec![],
+        dropped: vec![],
+    };
+    let project = ProjectConfig {
+        languages: vec![Language::Go],
+        install_commands: vec!["go mod download".into()],
+        build_commands: vec!["go build -o /work/.pg-cache/app .".into()],
+        serve_command: Some("/work/.pg-cache/app".into()),
+        serve_port: 8080,
+        services: vec![ServiceConfig {
+            name: "db".into(),
+            image: "postgres:16-alpine".into(),
+            env: [("POSTGRES_PASSWORD".to_owned(), "test".to_owned())].into(),
+            command: vec![],
+            ready: None,
+        }],
+        env: [(
+            "DATABASE_URL".to_owned(),
+            "postgres://postgres:test@db:5432/postgres?sslmode=disable".to_owned(),
+        )]
+        .into(),
+        ..ProjectConfig::default()
+    };
+    let config = SandboxConfig {
+        runtime: ContainerRuntime::Auto,
+        timeout_secs: 600,
+        ..SandboxConfig::default()
+    };
+    let proxy = std::env::var("ATTESTMR_PROXY_IMAGE").unwrap_or_else(|_| "attestmr:dev".into());
+    let sandbox = ContainerSandbox::from_config(&config, Redactor::new())
+        .await
+        .unwrap()
+        .with_proxy(ProxySetup::from_image(proxy));
+    let good = run_against_branch(&suite, &spec, r, "main", &project, &sandbox, &config)
+        .await
+        .unwrap();
+    assert!(
+        good.infrastructure_error.is_none(),
+        "{:?}",
+        good.infrastructure_error
+    );
+    assert!(good.all_passed(), "{:?}", good.results);
+    let bad = run_against_branch(&suite, &spec, r, "buggy", &project, &sandbox, &config)
+        .await
+        .unwrap();
+    assert!(!bad.all_passed(), "{:?}", bad.results);
+    // Without the database the service cannot start at all.
+    let alone = ProjectConfig {
+        services: vec![],
+        ..project.clone()
+    };
+    let without = run_against_branch(&suite, &spec, r, "main", &alone, &sandbox, &config)
+        .await
+        .unwrap();
+    assert!(!without.all_passed(), "{:?}", without.results);
+}

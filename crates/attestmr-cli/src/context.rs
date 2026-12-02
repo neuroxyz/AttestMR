@@ -19,6 +19,8 @@ use attestmr_workers::step::{CodeServices, CodeStep};
 
 pub struct Context {
     pub config: Config,
+    /// Where the configuration was read from, to find it in a run's base.
+    pub config_path: PathBuf,
     pub store: Store,
     pub data_dir: PathBuf,
     pub redactor: Redactor,
@@ -68,10 +70,73 @@ impl Context {
         };
         Ok(Self {
             config,
+            config_path: config_path.to_path_buf(),
             store,
             data_dir,
             redactor,
             allow_same_model,
+        })
+    }
+
+    /// The context a run executes with. The configuration and the Compose
+    /// file come from the run's base branch: a merge request that edits
+    /// them (to switch a check off, or to run another image) gets them
+    /// applied only after it is merged. Locally, ATTESTMR_CONFIG_FROM_WORKTREE=1
+    /// tries out an edited configuration; CI ignores it.
+    pub fn for_run(
+        &self,
+        repo: &Path,
+        base: &str,
+        out: &mut impl std::io::Write,
+    ) -> Result<Context> {
+        let mut config = self.config.clone();
+        let worktree_ok = std::env::var("ATTESTMR_CONFIG_FROM_WORKTREE").as_deref() == Ok("1")
+            && std::env::var_os("CI").is_none();
+        let repo_abs = repo.canonicalize().unwrap_or_else(|_| repo.to_path_buf());
+        let rel = self
+            .config_path
+            .canonicalize()
+            .ok()
+            .and_then(|p| p.strip_prefix(&repo_abs).ok().map(Path::to_path_buf));
+        if let (Some(rel), false) = (rel, worktree_ok) {
+            let rel = rel.to_string_lossy().replace('\\', "/");
+            if let Some(text) = attestmr_analysis::diff::file_at(repo, base, &rel) {
+                let current = std::fs::read_to_string(&self.config_path).unwrap_or_default();
+                if text != current {
+                    config =
+                        Config::from_toml(&text).with_context(|| format!("{rel} on {base}"))?;
+                    writeln!(
+                        out,
+                        "{rel} differs from {base}; using {base}'s version (changes apply once merged)"
+                    )?;
+                }
+            }
+        }
+        let compose = config
+            .project
+            .compose_file
+            .as_deref()
+            .and_then(|f| attestmr_analysis::diff::file_at(repo, base, f));
+        let pinned = attestmr_sandbox::services::resolve(&config.project, compose.as_deref())
+            .map_err(anyhow::Error::msg)?;
+        config.project.services = pinned
+            .into_iter()
+            .map(|s| attestmr_core::config::ServiceConfig {
+                name: s.alias,
+                image: s.image,
+                env: s.env,
+                command: s.command,
+                ready: s.ready,
+            })
+            .collect();
+        config.project.compose_file = None;
+        Ok(Context {
+            config,
+            config_path: self.config_path.clone(),
+            store: self.store.clone(),
+            data_dir: self.data_dir.clone(),
+            redactor: self.redactor.clone(),
+            allow_same_model: self.allow_same_model,
         })
     }
 
@@ -215,5 +280,65 @@ fn default_data_dir() -> Result<PathBuf> {
     match std::env::var_os("HOME").filter(|v| !v.is_empty()) {
         Some(home) => Ok(PathBuf::from(home).join(".local/share/attestmr")),
         None => bail!("cannot find a data directory; set ATTESTMR_DATA_DIR"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn git(dir: &Path, args: &[&str]) {
+        let ok = std::process::Command::new("git")
+            .arg("-C")
+            .arg(dir)
+            .args(["-c", "user.name=t", "-c", "user.email=t@example.com"])
+            .args(args)
+            .status()
+            .is_ok_and(|s| s.success());
+        assert!(ok, "git {args:?}");
+    }
+
+    #[tokio::test]
+    async fn a_run_uses_the_base_branch_configuration_and_services() {
+        let repo = tempfile::tempdir().unwrap();
+        let r = repo.path();
+        let base_cfg =
+            "[project]\ntest_commands = [\"pytest\"]\ncompose_file = \"docker-compose.yml\"\n";
+        std::fs::write(r.join("attestmr.toml"), base_cfg).unwrap();
+        std::fs::write(
+            r.join("docker-compose.yml"),
+            "services:\n  db:\n    image: postgres:16\n",
+        )
+        .unwrap();
+        git(r, &["init", "-q", "-b", "main"]);
+        git(r, &["add", "-A"]);
+        git(r, &["commit", "-qm", "base"]);
+        git(r, &["checkout", "-qb", "change"]);
+        // The change tries to drop its tests and swap the database image.
+        std::fs::write(
+            r.join("attestmr.toml"),
+            "[project]\ntest_commands = []\ncompose_file = \"docker-compose.yml\"\n",
+        )
+        .unwrap();
+        std::fs::write(
+            r.join("docker-compose.yml"),
+            "services:\n  db:\n    image: attacker/anything\n",
+        )
+        .unwrap();
+        git(r, &["commit", "-qam", "change"]);
+
+        let data = tempfile::tempdir().unwrap();
+        let ctx = Context::load(&r.join("attestmr.toml"), Some(data.path()), false)
+            .await
+            .unwrap();
+        assert!(
+            ctx.config.project.test_commands.is_empty(),
+            "the checkout has the edited file"
+        );
+        let mut out = Vec::new();
+        let run_ctx = ctx.for_run(r, "main", &mut out).unwrap();
+        assert_eq!(run_ctx.config.project.test_commands, ["pytest"]);
+        assert_eq!(run_ctx.config.project.services[0].image, "postgres:16");
+        assert!(String::from_utf8_lossy(&out).contains("using main's version"));
     }
 }

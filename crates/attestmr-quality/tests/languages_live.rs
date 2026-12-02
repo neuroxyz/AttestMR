@@ -136,6 +136,7 @@ async fn detected_commands_install_build_and_test_each_language() {
             &sandbox,
             &sandbox_config,
             &Redactor::new(),
+            &[],
         )
         .await
         .unwrap();
