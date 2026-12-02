@@ -605,3 +605,40 @@ fn personal_data_flows_are_listed_for_the_humans() {
         r.markdown
     );
 }
+
+#[test]
+fn api_breaks_show_the_old_clients_call() {
+    let spec = common::spec("run-12");
+    let steps = BTreeMap::from([
+        (
+            StepKind::Code,
+            json!({"branch": "b", "hidden_tests": "passing", "not_delivered": []}),
+        ),
+        (
+            StepKind::Test,
+            json!({
+                "api_breaks": [{"kind": "removed_response_field", "file": "openapi.yaml", "what": "GET /orders/{id} 200: response field `total` was removed"}],
+                "api_proofs": [{"what": "GET /orders/{id} 200: response field `total` was removed", "request": "GET /orders/1", "proven": true, "note": "works on the old code, fails on the new"}]
+            }),
+        ),
+    ]);
+    let r = render(&ReportInput {
+        run_id: "run-12".into(),
+        spec: &spec,
+        steps,
+        summary: None,
+        usage: vec![],
+        events_url: None,
+        dismissals: vec![],
+        replays: vec![],
+        air_gapped: false,
+        rules: vec![],
+        policy: None,
+    });
+    assert!(
+        r.markdown
+            .contains("Shown with an old client's call `GET /orders/1`"),
+        "{}",
+        r.markdown
+    );
+}

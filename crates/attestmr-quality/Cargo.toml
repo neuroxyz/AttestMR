@@ -16,6 +16,7 @@ attestmr-core.workspace = true
 attestmr-sandbox.workspace = true
 attestmr-spec.workspace = true
 attestmr-workers.workspace = true
+serde_norway.workspace = true
 regex.workspace = true
 serde.workspace = true
 serde_json.workspace = true

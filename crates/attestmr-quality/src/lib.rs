@@ -1,5 +1,6 @@
 //! Visible tests and coverage, and mutation testing of changed lines.
 
+pub mod api_proof;
 pub mod builtin_mutation;
 pub mod cheat_step;
 pub mod coverage;

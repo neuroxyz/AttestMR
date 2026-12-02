@@ -517,3 +517,119 @@ async fn slowdowns_are_measured_and_noise_is_not() {
     assert!(!same[0].regression, "{same:?}");
     assert!(slow[0].regression && slow[0].change > 1.0, "{slow:?}");
 }
+
+const ORDERS_APP: &str = r#"import http.server, json
+class H(http.server.BaseHTTPRequestHandler):
+    def send(self, code, body):
+        b = json.dumps(body).encode()
+        self.send_response(code); self.send_header("Content-Type", "application/json"); self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
+    def do_GET(self):
+        if self.path.startswith("/orders/"):
+            return self.send(200, ORDER)
+        self.send(404, {})
+    def do_POST(self):
+        data = json.loads(self.rfile.read(int(self.headers.get("content-length", 0))) or b"{}")
+        if any(k not in data for k in REQUIRED):
+            return self.send(422, {"error": "missing field"})
+        self.send(201, {"id": 2})
+    def log_message(self, *a): pass
+http.server.ThreadingHTTPServer(("0.0.0.0", 8000), H).serve_forever()
+"#;
+
+const ORDERS_API: &str = r##"openapi: 3.0.0
+paths:
+  /orders/{id}:
+    get:
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: integer}}
+      responses:
+        "200":
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Order"}
+  /orders:
+    post:
+      requestBody:
+        content:
+          application/json:
+            schema: {type: object, required: [item], properties: {item: {type: string}}}
+      responses: {"201": {description: ok}}
+components:
+  schemas:
+    Order: {type: object, properties: {id: {type: integer}, total: {type: number}}}
+"##;
+
+#[tokio::test]
+async fn breaking_api_changes_are_shown_with_an_old_clients_call() {
+    use attestmr_quality::api_proof::{old_calls, prove};
+    if std::env::var("ATTESTMR_LANG_E2E").as_deref() != Ok("1") {
+        eprintln!("skipping: set ATTESTMR_LANG_E2E=1");
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let r = dir.path();
+    let write = |order: &str, required: &str, api: &str| {
+        std::fs::write(
+            r.join("app.py"),
+            format!("ORDER = {order}\nREQUIRED = {required}\n{ORDERS_APP}"),
+        )
+        .unwrap();
+        std::fs::write(r.join("openapi.yaml"), api).unwrap();
+        git(r, &["add", "-A"]);
+        git(
+            r,
+            &[
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@example.com",
+                "commit",
+                "-qm",
+                "c",
+            ],
+        );
+    };
+    git(r, &["init", "-q", "-b", "main"]);
+    write("{'id': 1, 'total': 9.5}", "['item']", ORDERS_API);
+    git(r, &["checkout", "-qb", "v2"]);
+    write(
+        "{'id': 1}",
+        "['item', 'currency']",
+        &ORDERS_API
+            .replace("properties: {id: {type: integer}, total: {type: number}}", "properties: {id: {type: integer}}")
+            .replace("required: [item], properties: {item: {type: string}}", "required: [item, currency], properties: {item: {type: string}, currency: {type: string}}"),
+    );
+    let files = attestmr_analysis::diff::file_versions(r, "main", "v2").unwrap();
+    let breaks = attestmr_analysis::api_diff::breaks(&files);
+    let calls = old_calls(&breaks, &files);
+    assert_eq!(calls.len(), 2, "{breaks:?}");
+    let project = ProjectConfig {
+        languages: vec![Language::Python],
+        serve_command: Some("python app.py".into()),
+        serve_port: 8000,
+        ..ProjectConfig::default()
+    };
+    let spec: attestmr_spec::Spec = serde_json::from_value(serde_json::json!({
+        "schema_version": attestmr_spec::spec::SCHEMA_VERSION, "run_id": "r", "bilingual": false, "sources": [], "requirements": [],
+        "contract": {"items": []}, "non_goals": [], "contradictions": [], "flags": [], "quarantined": [], "notes": []
+    }))
+    .unwrap();
+    let config = SandboxConfig {
+        runtime: ContainerRuntime::Auto,
+        timeout_secs: 300,
+        ..SandboxConfig::default()
+    };
+    let proxy = std::env::var("ATTESTMR_PROXY_IMAGE").unwrap_or_else(|_| "attestmr:dev".into());
+    let sandbox = ContainerSandbox::from_config(&config, Redactor::new())
+        .await
+        .unwrap()
+        .with_proxy(ProxySetup::from_image(proxy));
+    let proofs = prove(&calls, &spec, r, "main", "v2", &project, &sandbox, &config)
+        .await
+        .unwrap();
+    for p in &proofs {
+        eprintln!("{p:?}");
+    }
+    assert_eq!(proofs.len(), 2);
+    assert!(proofs.iter().all(|p| p.proven), "{proofs:?}");
+}

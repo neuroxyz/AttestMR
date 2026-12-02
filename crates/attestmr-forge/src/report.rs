@@ -642,6 +642,11 @@ pub fn render(input: &ReportInput) -> Report {
         } else {
             "The spec does not ask for a breaking change.\n\n"
         });
+        let proofs: Vec<&Value> = test["api_proofs"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .collect();
         for b in &api_breaks {
             let _ = writeln!(
                 md,
@@ -649,6 +654,19 @@ pub fn render(input: &ReportInput) -> Report {
                 code(b["file"].as_str().unwrap_or("")),
                 esc(b["what"].as_str().unwrap_or(""))
             );
+            if let Some(p) = proofs.iter().find(|p| p["what"] == b["what"]) {
+                let mark = if p["proven"] == Value::Bool(true) {
+                    "Shown"
+                } else {
+                    "Not shown"
+                };
+                let _ = writeln!(
+                    md,
+                    "  - {mark} with an old client's call {}: {}",
+                    code(p["request"].as_str().unwrap_or("")),
+                    esc(p["note"].as_str().unwrap_or(""))
+                );
+            }
         }
         md.push('\n');
     }

@@ -144,6 +144,27 @@ impl StepHandler for TestStep {
                 r.title_en, r.statement
             ))
         });
+        // An old client's call on the old and the new code, for each break of
+        // an OpenAPI document, when the service can be started.
+        let api_proofs = if api_breaks.is_empty() || s.config.project.serve_command.is_none() {
+            Vec::new()
+        } else {
+            let files = attestmr_analysis::diff::file_versions(&repo, &ctx.run.base_ref, &branch)
+                .unwrap_or_default();
+            let calls = crate::api_proof::old_calls(&api_breaks, &files);
+            crate::api_proof::prove(
+                &calls,
+                &spec,
+                &repo,
+                &ctx.run.base_ref,
+                &branch,
+                &s.config.project,
+                s.sandbox.as_ref(),
+                &s.config.sandbox,
+            )
+            .await
+            .map_err(failed)?
+        };
         let perf_policy = &s.config.policy.performance;
         let performance = if perf_policy.enabled {
             Some(
@@ -165,6 +186,7 @@ impl StepHandler for TestStep {
             "performance": performance,
             "performance_blocks": perf_policy.block,
             "api_breaks": api_breaks,
+            "api_proofs": api_proofs,
             "breaking_requested": breaking_requested,
             "migrations": migrations,
             "equivalence": equivalence,

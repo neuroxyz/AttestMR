@@ -105,6 +105,16 @@ merge request unless a requirement asks for a breaking change ("breaking
 change", "deprecate", "remove the endpoint", ...). `attestmr check` lists
 them too.
 
+When `project.serve_command` is set, each OpenAPI break is also shown on
+the running service. From the old document, AttestMR builds the call an old
+client makes: path and required query parameters, and a body with only the
+fields the old document required. That call runs against the old code and
+the new code, through the same runner as the hidden tests. The report says
+"Shown" when the call works on the old code and fails on the new (an error
+status, or a response missing the field or with another type). It says "Not
+shown" when the call already failed on the old code, for example because it
+needs authentication, or when it still works on the new code.
+
 ## Hidden tests for command-line programs
 
 For languages without Python or TypeScript conventions, hidden tests of
