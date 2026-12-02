@@ -50,6 +50,7 @@ pub fn detect(repo: &Path, languages: &[Language]) -> Option<TestConventions> {
             .into_iter()
             .find(|f| package_json.contains(&format!("\"{f}\"")))
             .map(str::to_owned),
+        TestLanguage::Native => None,
     };
     let mut fixture_names = Vec::new();
     if language == TestLanguage::Python {

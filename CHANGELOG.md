@@ -33,6 +33,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Hidden acceptance tests in the project's own language and framework for
+  Java, Kotlin, Go, Rust, C#, PHP, Ruby, Dart and Swift. Each test must fail
+  on the base branch before it is sealed, and runs as its own file against
+  the coder's branch. The proof runner moved to `attestmr_spec::native` so
+  both use it.
 - Tests that start their own containers (Testcontainers) run in the sandbox.
   They talk to a filtered Docker API, never the real socket: only the images
   in `[project] container_images` (detected by `init`), confined containers

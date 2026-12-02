@@ -17,40 +17,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::model::{ExpectedSignal, Proof, ReviewFinding};
-
-/// Why a proof run ended the way it did.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum RunOutcome {
-    /// Failed by assertion (or a repro showed its expected signal): the defect.
-    Reproduced,
-    /// Passed (or a repro did not show its signal): no defect shown.
-    NotReproduced,
-    ImportError(String),
-    SyntaxError(String),
-    MissingFixture(String),
-    Timeout,
-    Other(String),
-}
-
-impl RunOutcome {
-    fn invalid(&self) -> Option<String> {
-        match self {
-            RunOutcome::ImportError(m) => Some(format!("import error: {m}")),
-            RunOutcome::SyntaxError(m) => Some(format!("syntax error: {m}")),
-            RunOutcome::MissingFixture(m) => Some(format!("missing fixture: {m}")),
-            RunOutcome::Timeout => Some("timed out".into()),
-            RunOutcome::Other(m) => Some(format!("failed for another reason: {m}")),
-            _ => None,
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Revision {
-    Head,
-    Base,
-}
+pub use attestmr_spec::native::{copy_tree, Revision, RunOutcome};
 
 /// Runs one proof against one revision.
 #[async_trait]
@@ -214,7 +181,7 @@ pub fn counterexample_test(
         other => serde_json::Value::Array(vec![other.clone()]),
     };
     match language {
-        TestLanguage::Python => {
+        TestLanguage::Python | TestLanguage::Native => {
             // JSON text embedded as a Python string literal and decoded at run time,
             // so values round-trip exactly.
             let a = serde_json::to_string(&args.to_string()).unwrap_or_default();
@@ -305,7 +272,7 @@ fn safe_relative(p: &str) -> bool {
 impl SandboxRunner<'_> {
     async fn run_test(&self, code: &str, root: &Path) -> RunOutcome {
         let key = match self.language {
-            TestLanguage::Python => "test_pg_proof",
+            TestLanguage::Python | TestLanguage::Native => "test_pg_proof",
             TestLanguage::TypeScript => "pg_proof",
         };
         let tmp = match tempfile::tempdir() {
@@ -321,6 +288,7 @@ impl SandboxRunner<'_> {
             requirement: "REQ-000".into(),
             criterion: 1,
             code: code.to_owned(),
+            path: None,
         };
         if write_tests(&work, self.language, &[&test]).is_err() {
             return RunOutcome::Other("cannot write proof".into());
@@ -369,7 +337,7 @@ impl SandboxRunner<'_> {
             }
         }
         let lang = match self.language {
-            TestLanguage::Python => attestmr_core::config::Language::Python,
+            TestLanguage::Python | TestLanguage::Native => attestmr_core::config::Language::Python,
             TestLanguage::TypeScript => attestmr_core::config::Language::Typescript,
         };
         let image = self
@@ -426,24 +394,6 @@ fn signal_outcome(out: &attestmr_sandbox::Output, signal: &ExpectedSignal) -> Ru
     }
 }
 
-pub(crate) fn copy_tree(from: &Path, to: &Path) -> std::io::Result<()> {
-    std::fs::create_dir_all(to)?;
-    for entry in std::fs::read_dir(from)? {
-        let entry = entry?;
-        let name = entry.file_name();
-        if name == ".git" {
-            continue;
-        }
-        let ty = entry.file_type()?;
-        if ty.is_dir() {
-            copy_tree(&entry.path(), &to.join(&name))?;
-        } else if ty.is_file() {
-            std::fs::copy(entry.path(), to.join(&name))?;
-        }
-    }
-    Ok(())
-}
-
 #[async_trait]
 impl ProofRunner for SandboxRunner<'_> {
     async fn run(&self, proof: &Proof, revision: Revision) -> RunOutcome {
@@ -493,7 +443,17 @@ impl ProofRunner for SandboxRunner<'_> {
                 } => {
                     if let Some(native) = set.default_runner() {
                         return match native
-                            .run_script(&root, revision, command, files, self.sandbox, self.config)
+                            .run_script(
+                                &root,
+                                revision,
+                                command,
+                                &files
+                                    .iter()
+                                    .map(|f| (f.path.clone(), f.content.clone()))
+                                    .collect::<Vec<_>>(),
+                                self.sandbox,
+                                self.config,
+                            )
                             .await
                         {
                             Ok(out) if out.timed_out => RunOutcome::Timeout,

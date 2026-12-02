@@ -5,6 +5,9 @@ use serde::{Deserialize, Serialize};
 pub enum TestLanguage {
     Python,
     TypeScript,
+    /// The project's own language and test framework (JUnit, `go test`,
+    /// xUnit, ...): each test is a file at its own path in the repository.
+    Native,
 }
 
 impl TestLanguage {
@@ -12,6 +15,7 @@ impl TestLanguage {
         match self {
             TestLanguage::Python => "pytest",
             TestLanguage::TypeScript => "vitest",
+            TestLanguage::Native => "the project's test framework",
         }
     }
 
@@ -20,6 +24,7 @@ impl TestLanguage {
         match self {
             TestLanguage::Python => format!("{key}.py"),
             TestLanguage::TypeScript => format!("{key}.test.ts"),
+            TestLanguage::Native => key.to_owned(),
         }
     }
 }
@@ -33,6 +38,9 @@ pub struct HiddenTest {
     /// 1-based index into the requirement's acceptance criteria.
     pub criterion: usize,
     pub code: String,
+    /// Where a native test file goes, relative to the repository root.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -56,6 +64,9 @@ pub struct HiddenSuite {
     pub run_id: String,
     pub spec_hash: String,
     pub language: TestLanguage,
+    /// The project language of a `Native` suite.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub native_language: Option<attestmr_core::config::Language>,
     pub author_model: String,
     pub tests: Vec<HiddenTest>,
     /// Criteria with no surviving test.

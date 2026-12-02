@@ -83,9 +83,10 @@ async fn approved_runs_propose_their_hidden_tests_once() {
         spec_hash: "abc123".into(),
         language: TestLanguage::Python,
         author_model: "author".into(),
-        tests: vec![HiddenTest { key: "test_req001_c1_sums".into(), requirement: "REQ-001".into(), criterion: 1, code: "from app import total\n\ndef test_req001_c1_sums():\n    assert total([1, 2]) == 3\n".into() }],
+        tests: vec![HiddenTest { key: "test_req001_c1_sums".into(), requirement: "REQ-001".into(), criterion: 1, code: "from app import total\n\ndef test_req001_c1_sums():\n    assert total([1, 2]) == 3\n".into(), path: None }],
         unverified: vec![],
         dropped: vec![],
+        native_language: None,
     };
     seal(data.path(), &suite, &secret).unwrap();
     let key_env = format!("ATTESTMR_TEST_ACCEPT_KEY_{}", std::process::id());

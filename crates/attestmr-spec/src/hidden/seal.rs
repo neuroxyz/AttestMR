@@ -173,9 +173,11 @@ mod tests {
                 requirement: "REQ-001".into(),
                 criterion: 1,
                 code: "def test_req001_c1_x():\n    assert submit(1) == 'pending-4471'\n".into(),
+                path: None,
             }],
             unverified: vec![],
             dropped: vec![],
+            native_language: None,
         }
     }
 

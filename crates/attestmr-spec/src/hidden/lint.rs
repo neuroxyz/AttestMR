@@ -69,11 +69,29 @@ static TYPESCRIPT: LazyLock<Vec<Rule>> = LazyLock::new(|| {
     ])
 });
 
+/// JUnit, Kotest, `go test`, xUnit/NUnit/MSTest, PHPUnit, RSpec/Minitest,
+/// package:test, XCTest and Rust tests.
+static NATIVE: LazyLock<Vec<Rule>> = LazyLock::new(|| {
+    rules(&[
+        (
+            r"(?m)^\s*(@Disabled|@Ignore|@org\.junit\S*\.(Disabled|Ignore))\b|\[(Ignore|Skip)\b|\(Skip\s*=|#\[ignore\]|\bt\.Skip(Now|f)?\(|markTestSkipped|\b(xit|xdescribe|skip)\s*[\(:]|XCTSkip",
+            "is skipped",
+        ),
+        (r"Thread\.sleep\(\s*(\d+)L?\s*\)", "SLEEP_MS"),
+        (r"time\.Sleep\(\s*(\d+)\s*\*\s*time\.Second", "SLEEP"),
+        (
+            r#"https?://(?:[a-z0-9-]+\.)+(?:com|org|net|io|dev)\b"#,
+            "reaches the internet",
+        ),
+    ])
+});
+
 /// Problems found in `code`; empty when the test is acceptable.
 pub fn lint(language: TestLanguage, code: &str) -> Vec<String> {
     let rules = match language {
         TestLanguage::Python => &*PYTHON,
         TestLanguage::TypeScript => &*TYPESCRIPT,
+        TestLanguage::Native => &*NATIVE,
     };
     let seeded = code.contains("random.seed(");
     let mut out = Vec::new();

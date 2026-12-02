@@ -435,7 +435,9 @@ impl StepHandler for ReviewStep {
                 let wt = open_worktree(&s.code, ctx, &spec).await?;
                 for (id, code) in &tests {
                     let name = match language {
-                        TestLanguage::Python => format!("tests/regression/test_review_{id}.py"),
+                        TestLanguage::Python | TestLanguage::Native => {
+                            format!("tests/regression/test_review_{id}.py")
+                        }
                         TestLanguage::TypeScript => format!("tests/regression/review_{id}.test.ts"),
                     };
                     let p = wt.path.join(&name);

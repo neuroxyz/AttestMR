@@ -202,7 +202,9 @@ pub fn write_suite_to(
     tests: &[&HiddenTest],
 ) -> std::io::Result<()> {
     match language {
-        TestLanguage::Python => write(root, &format!("{dir}/conftest.py"), PY_CONFTEST)?,
+        TestLanguage::Python | TestLanguage::Native => {
+            write(root, &format!("{dir}/conftest.py"), PY_CONFTEST)?
+        }
         TestLanguage::TypeScript => {
             write(root, &format!("{dir}/harness.ts"), TS_HARNESS)?;
             write(
@@ -249,7 +251,7 @@ pub fn write_stubs(
     }
     for (module, (functions, classes)) in &modules {
         match language {
-            TestLanguage::Python => {
+            TestLanguage::Python | TestLanguage::Native => {
                 let parts: Vec<&str> = module.split('.').filter(|p| !p.is_empty()).collect();
                 for i in 1..parts.len() {
                     let init = format!("{}/__init__.py", parts[..i].join("/"));
@@ -303,7 +305,7 @@ pub fn write_stubs(
     }
     let port = 18080;
     let (server, cli, runtime) = match language {
-        TestLanguage::Python => (PY_STUB_SERVER, PY_STUB_CLI, "python"),
+        TestLanguage::Python | TestLanguage::Native => (PY_STUB_SERVER, PY_STUB_CLI, "python"),
         TestLanguage::TypeScript => (TS_STUB_SERVER, TS_STUB_CLI, "node"),
     };
     let ext = if language == TestLanguage::Python {
@@ -331,7 +333,7 @@ fn quote(s: &str) -> String {
 
 fn image(config: &SandboxConfig, language: TestLanguage) -> String {
     let lang = match language {
-        TestLanguage::Python => Language::Python,
+        TestLanguage::Python | TestLanguage::Native => Language::Python,
         TestLanguage::TypeScript => Language::Typescript,
     };
     config
@@ -339,7 +341,7 @@ fn image(config: &SandboxConfig, language: TestLanguage) -> String {
         .get(&lang)
         .cloned()
         .unwrap_or_else(|| match language {
-            TestLanguage::Python => "python:3.13-slim".into(),
+            TestLanguage::Python | TestLanguage::Native => "python:3.13-slim".into(),
             TestLanguage::TypeScript => "node:22-slim".into(),
         })
 }
@@ -376,7 +378,7 @@ pub async fn run_tests(
     // Network is opened only when something must be installed: images that
     // already ship the framework and projects without install steps run offline.
     let probe = match language {
-        TestLanguage::Python => "python -c 'import pytest' 2>/dev/null",
+        TestLanguage::Python | TestLanguage::Native => "python -c 'import pytest' 2>/dev/null",
         TestLanguage::TypeScript => "test -x ./node_modules/.bin/vitest",
     };
     let has_framework = sandbox
@@ -392,7 +394,7 @@ pub async fn run_tests(
     let mut install = plan.install_commands.clone();
     if !has_framework {
         install.push(match language {
-            TestLanguage::Python => "pip install --quiet --disable-pip-version-check --target /work/.pg-deps 'pytest>=8,<9'".into(),
+            TestLanguage::Python | TestLanguage::Native => "pip install --quiet --disable-pip-version-check --target /work/.pg-deps 'pytest>=8,<9'".into(),
             TestLanguage::TypeScript => "npm install --no-save --no-audit --no-fund --loglevel=error 'vitest@^3'".into(),
         });
     }
@@ -455,7 +457,7 @@ pub async fn run_tests(
         script.push_str(&format!("( {serve} ) >/tmp/pg-serve.log 2>&1 &\n"));
         // Wait up to 30 s for the port, using whichever runtime the image has.
         let wait = match language {
-            TestLanguage::Python => format!(
+            TestLanguage::Python | TestLanguage::Native => format!(
                 "python -c \"import socket,time\nfor _ in range(300):\n    try:\n        socket.create_connection(('127.0.0.1',{p}),0.2).close(); break\n    except OSError: time.sleep(0.1)\"",
                 p = plan.serve_port
             ),
@@ -468,7 +470,7 @@ pub async fn run_tests(
         script.push('\n');
     }
     script.push_str(match language {
-        TestLanguage::Python => "python -m pytest .attestmr_hidden -p no:cacheprovider -q --junitxml=/work/.pg-junit.xml\n",
+        TestLanguage::Python | TestLanguage::Native => "python -m pytest .attestmr_hidden -p no:cacheprovider -q --junitxml=/work/.pg-junit.xml\n",
         TestLanguage::TypeScript => "./node_modules/.bin/vitest run --config .attestmr_hidden/vitest.config.mjs --reporter=junit --outputFile=/work/.pg-junit.xml\n",
     });
     let containers: Vec<attestmr_sandbox::ServiceSpec> = plan
@@ -609,6 +611,7 @@ mod tests {
             requirement: "REQ-001".into(),
             criterion: 1,
             code: String::new(),
+            path: None,
         }
     }
 

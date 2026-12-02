@@ -63,16 +63,18 @@ async fn correct_branch_passes_buggy_branch_gets_limited_feedback() {
         language: TestLanguage::Python,
         author_model: "m".into(),
         tests: vec![
-            HiddenTest { key: "test_req001_c1_starts_pending".into(), requirement: "REQ-001".into(), criterion: 1, code: common::good_test() },
+            HiddenTest { key: "test_req001_c1_starts_pending".into(), requirement: "REQ-001".into(), criterion: 1, code: common::good_test(), path: None },
             HiddenTest {
                 key: "test_req001_c2_rejects_zero_days".into(),
                 requirement: "REQ-001".into(),
                 criterion: 2,
                 code: "import pytest\nfrom leave.service import submit_request\n\ndef test_req001_c2_rejects_zero_days():\n    with pytest.raises(ValueError):\n        submit_request(7, 0)\n".into(),
+                path: None,
             },
         ],
         unverified: vec![],
         dropped: vec![],
+        native_language: None,
     };
 
     let repo = tempfile::tempdir().unwrap();

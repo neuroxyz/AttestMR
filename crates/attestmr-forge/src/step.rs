@@ -614,24 +614,50 @@ pub async fn publish_acceptance_suite(
     )?;
     let result = async {
         let tests: Vec<&attestmr_spec::hidden::HiddenTest> = suite.tests.iter().collect();
-        attestmr_spec::hidden::workspace::write_suite_to(&wt, ACCEPTANCE_DIR, suite.language, &tests).map_err(failed)?;
         let mut reqs: Vec<&str> = suite.tests.iter().map(|t| t.requirement.as_str()).collect();
         reqs.sort();
         reqs.dedup();
-        let run_cmd = match suite.language {
-            attestmr_spec::hidden::TestLanguage::Python => format!("python -m pytest {ACCEPTANCE_DIR}"),
-            attestmr_spec::hidden::TestLanguage::TypeScript => format!("npx vitest run --config {ACCEPTANCE_DIR}/vitest.config.mjs"),
+        let run_cmd = if suite.language == attestmr_spec::hidden::TestLanguage::Native {
+            // Tests in the project's own framework go where they were written
+            // to run, so the project's test command picks them up.
+            let mut paths = Vec::new();
+            for t in &tests {
+                let Some(path) = t.path.as_deref().filter(|p| attestmr_spec::native::safe_path(p)) else {
+                    continue;
+                };
+                let file = wt.join(path);
+                if file.exists() {
+                    continue;
+                }
+                if let Some(dir) = file.parent() {
+                    std::fs::create_dir_all(dir).map_err(failed)?;
+                }
+                std::fs::write(&file, &t.code).map_err(failed)?;
+                paths.push(path.to_owned());
+            }
+            let mut add = vec!["add".to_owned(), "--".to_owned()];
+            add.extend(paths);
+            let add: Vec<&str> = add.iter().map(String::as_str).collect();
+            git_in(&wt, &add)?;
+            s.config.project.test_commands.join(" && ")
+        } else {
+            attestmr_spec::hidden::workspace::write_suite_to(&wt, ACCEPTANCE_DIR, suite.language, &tests).map_err(failed)?;
+            let run_cmd = match suite.language {
+                attestmr_spec::hidden::TestLanguage::TypeScript => format!("npx vitest run --config {ACCEPTANCE_DIR}/vitest.config.mjs"),
+                _ => format!("python -m pytest {ACCEPTANCE_DIR}"),
+            };
+            std::fs::write(
+                wt.join(ACCEPTANCE_DIR).join("README.md"),
+                format!(
+                    "# Acceptance tests\n\nWritten from the approved spec (hash `{}`) before the code existed, and kept from the coding agent while it worked. They cover {}.\n\nRun them with `{run_cmd}`.\n",
+                    suite.spec_hash,
+                    reqs.join(", ")
+                ),
+            )
+            .map_err(failed)?;
+            git_in(&wt, &["add", "--", ACCEPTANCE_DIR])?;
+            run_cmd
         };
-        std::fs::write(
-            wt.join(ACCEPTANCE_DIR).join("README.md"),
-            format!(
-                "# Acceptance tests\n\nWritten from the approved spec (hash `{}`) before the code existed, and kept from the coding agent while it worked. They cover {}.\n\nRun them with `{run_cmd}`.\n",
-                suite.spec_hash,
-                reqs.join(", ")
-            ),
-        )
-        .map_err(failed)?;
-        git_in(&wt, &["add", "--", ACCEPTANCE_DIR])?;
         let message = format!("test({}): add acceptance tests\n", reqs.join(", "));
         git_in(&wt, &["-c", &format!("user.name={}", s.config.workers.bot_name), "-c", &format!("user.email={}", s.config.workers.bot_email), "commit", "-q", "-m", &message])?;
         Ok::<_, StepError>((reqs.iter().map(|r| (*r).to_owned()).collect::<Vec<_>>(), run_cmd))

@@ -99,9 +99,11 @@ async fn retries_with_limited_feedback_until_hidden_tests_pass() {
             code: format!(
                 "from src.app import hello\n\ndef test_req001_c1_greets():\n    {HIDDEN_MARKER}\n"
             ),
+            path: None,
         }],
         unverified: vec![],
         dropped: vec![],
+        native_language: None,
     };
     seal(data.path(), &suite, &secret).unwrap();
 

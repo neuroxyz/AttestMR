@@ -67,6 +67,7 @@ async fn coder_sandbox_cannot_see_the_data_directory() {
         tests: vec![],
         unverified: vec![],
         dropped: vec![],
+        native_language: None,
     };
     seal(data.path(), &suite, &secret).unwrap();
     let sealed = data.path().join("hidden/r/suite.age");
@@ -151,6 +152,7 @@ async fn real_pytest_drops_a_tautological_test() {
             sandbox: &sb,
             sandbox_config: &config,
             conventions: &conv,
+            native: None,
         },
     )
     .await

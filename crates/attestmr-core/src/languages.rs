@@ -543,6 +543,11 @@ pub fn has_function_tests(language: Language) -> bool {
     )
 }
 
+/// Maven's resolver ignores HTTPS_PROXY and the JVM proxy properties and
+/// reads proxies only from settings.xml, so the install step writes one from
+/// the sandbox's proxy address (or an empty one without a proxy).
+pub const MAVEN_PROXY_SETTINGS: &str = r#"mkdir -p /work/.pg-cache && p=${HTTPS_PROXY#*://} && p=${p%%/*} && if [ -n "$p" ]; then printf '<settings><proxies><proxy><id>attestmr</id><active>true</active><protocol>https</protocol><host>%s</host><port>%s</port></proxy><proxy><id>attestmr-http</id><active>true</active><protocol>http</protocol><host>%s</host><port>%s</port></proxy></proxies></settings>' "${p%:*}" "${p##*:}" "${p%:*}" "${p##*:}"; else printf '<settings/>'; fi > /work/.pg-cache/m2-settings.xml &&"#;
+
 #[cfg(test)]
 mod tests {
     use super::*;

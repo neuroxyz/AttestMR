@@ -30,8 +30,29 @@ assertions that cannot fail, using each language's test markers (`@Test`,
 (`@Disabled`, `t.Skip(`, `markTestSkipped`, `Skip =`, `xit`, `GTEST_SKIP`,
 ...).
 
-Hidden acceptance tests for languages other than Python and TypeScript are
-black-box tests in Python against the HTTP endpoints in the spec. The
+Hidden acceptance tests for languages other than Python, TypeScript and C/C++
+are written in the project's own language and test framework when the
+contract has functions to call. Each test is a new file at its own path
+(e.g. `src/test/java/com/acme/Req001C2DiscountTest.java` or
+`orders/req001_c2_discount_test.go`), compiled and run with the project's
+build, in its own image and next to its services:
+
+- Before sealing, each test runs on the base branch. It must fail there,
+  either by assertion or because a name from the contract does not exist
+  yet. A test that passes there checks nothing new. A test that fails to
+  compile for another reason guessed at the code. Both are regenerated
+  once, then dropped.
+- On the coder's branch, a test that fails or does not compile fails its
+  criterion. A branch that does not build fails every criterion.
+- The merge request gets the tests at their own paths, so the project's
+  test command runs them from then on.
+
+There are no stubs in these languages, so a test that fails on the base
+branch for the right reason is the strongest check available. The judge
+model still reviews each test against its criterion.
+
+A contract of only HTTP endpoints or CLI commands gets black-box tests in
+Python against the HTTP endpoints in the spec. The
 project is installed and built in its own image, then started with
 `serve_command` in a second container that the tests reach as `app` over a
 private network with no internet. `init` fills in `serve_command` for Spring

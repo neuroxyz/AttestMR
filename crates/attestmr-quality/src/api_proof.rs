@@ -232,7 +232,8 @@ pub fn test_code(
     // runner's failure messages, which quote source lines.
     let headers = hex(&serde_json::to_value(headers).unwrap_or_default());
     let code = match language {
-        TestLanguage::Python => {
+        // Old-client calls are black-box HTTP requests, written as pytest.
+        TestLanguage::Python | TestLanguage::Native => {
             let mut s = String::from("import json\n\n\n");
             s.push_str(&format!("def {key}(api):\n"));
             s.push_str(&format!(
@@ -298,6 +299,7 @@ pub fn test_code(
         requirement: "API".into(),
         criterion: 1,
         code,
+        path: None,
     }
 }
 
@@ -332,6 +334,7 @@ pub async fn prove(
             .collect(),
         unverified: vec![],
         dropped: vec![],
+        native_language: None,
     };
     // The runner starts the service only for a contract with HTTP endpoints.
     let mut spec = spec.clone();

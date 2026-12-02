@@ -119,9 +119,11 @@ async fn setup(
             requirement: "REQ-001".into(),
             criterion: 1,
             code: "def test_req001_c1_x():\n    pass\n".into(),
+            path: None,
         }],
         unverified: vec![],
         dropped: vec![],
+        native_language: None,
     };
     seal(data.path(), &suite, &secret).unwrap();
     let services = Arc::new(CodeServices {

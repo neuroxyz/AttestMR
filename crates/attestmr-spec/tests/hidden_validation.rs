@@ -46,6 +46,7 @@ async fn tautological_test_is_regenerated_once_then_dropped() {
             sandbox: &sandbox,
             sandbox_config: &SandboxConfig::default(),
             conventions: &conv,
+            native: None,
         },
     )
     .await
@@ -120,6 +121,7 @@ async fn lint_and_import_problems_are_fixed_by_regeneration() {
             sandbox: &sandbox,
             sandbox_config: &SandboxConfig::default(),
             conventions: &conv,
+            native: None,
         },
     )
     .await
@@ -158,6 +160,7 @@ async fn badly_tagged_tests_are_dropped_and_the_author_sees_no_source_code() {
             sandbox: &sandbox,
             sandbox_config: &SandboxConfig::default(),
             conventions: &conv,
+            native: None,
         },
     )
     .await
@@ -212,6 +215,7 @@ async fn the_judge_sends_unfaithful_tests_back_and_drops_repeat_offenders() {
         sandbox: &sandbox,
         sandbox_config: &SandboxConfig::default(),
         conventions: &conv,
+        native: None,
     };
     let out = author_suite(&spec, &ctx).await.unwrap();
     assert_eq!(out.tests.len(), 1, "{:?}", out.dropped);

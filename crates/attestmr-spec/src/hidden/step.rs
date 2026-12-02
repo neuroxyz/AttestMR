@@ -119,6 +119,29 @@ impl StepHandler for HiddenTestsStep {
         let black_box = detected.is_none()
             && ((super::workspace::has_http(&spec.contract) && project.serve_command.is_some())
                 || (super::workspace::has_cli(&spec.contract) && project.cli_command.is_some()));
+        // Other languages get tests in their own framework when the contract
+        // has functions to call, or when there is no endpoint to test from
+        // outside; an HTTP or CLI contract alone keeps the black-box tests.
+        let native_language = project.languages.first().copied().filter(|l| {
+            *l != attestmr_core::config::Language::Cpp && crate::native::guidance(*l).is_some()
+        });
+        let has_functions = spec
+            .contract
+            .items
+            .iter()
+            .any(|i| matches!(i, crate::contract::ContractItem::Function { .. }));
+        let native =
+            detected.is_none() && native_language.is_some() && (has_functions || !black_box);
+        let black_box = black_box && !native;
+        let detected = detected.or_else(|| {
+            native.then(|| conventions::TestConventions {
+                language: super::model::TestLanguage::Native,
+                repo_framework: native_language
+                    .and_then(crate::native::guidance)
+                    .map(|g| g.replace("A FailingTest is", "Each test is")),
+                fixture_names: Vec::new(),
+            })
+        });
         let Some(conv) = detected.or_else(|| {
             black_box.then(|| conventions::TestConventions {
                 language: super::model::TestLanguage::Python,
@@ -172,6 +195,26 @@ impl StepHandler for HiddenTestsStep {
         // requirements that did not change; only the rest are written anew.
         let (to_author, mut tests, mut unverified, reused) =
             inherit_from_parent(&s.data_dir, &run_id, &spec, &secret, conv.language);
+        // Native tests are validated on a prepared checkout of the base branch.
+        let base_dir = tempfile::tempdir().map_err(failed)?;
+        let native_runner = match (native, native_language) {
+            (true, Some(l)) => {
+                let base = base_dir.path().join("base");
+                super::runner::clone_branch(
+                    std::path::Path::new(&ctx.run.repo),
+                    &ctx.run.base_ref,
+                    &base,
+                )
+                .await
+                .map_err(failed)?;
+                Some((
+                    crate::native::NativeProofs::new(&project, &s.config.sandbox, l, "")
+                        .map_err(failed)?,
+                    base,
+                ))
+            }
+            _ => None,
+        };
         let authored = if to_author.requirements.is_empty() {
             crate::hidden::author::Authored {
                 tests: Vec::new(),
@@ -189,6 +232,9 @@ impl StepHandler for HiddenTestsStep {
                     sandbox: s.sandbox.as_ref(),
                     sandbox_config: &s.config.sandbox,
                     conventions: &conv,
+                    native: native_runner.as_ref().map(|(runner, base)| {
+                        crate::hidden::author::NativeAuthoring { runner, base }
+                    }),
                 },
             )
             .await
@@ -201,6 +247,7 @@ impl StepHandler for HiddenTestsStep {
             run_id: run_id.clone(),
             spec_hash,
             language: conv.language,
+            native_language: native.then_some(native_language).flatten(),
             author_model: author.model().to_owned(),
             tests,
             unverified,

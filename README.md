@@ -135,10 +135,13 @@ append-only event log, and reports are built from that log.
   - Nothing is built until a person approves the spec.
   - The approved spec is hashed and frozen.
 - **C. Hidden acceptance tests.**
-  - A different model writes tests from the spec alone: unit-level for
-    Python and TypeScript, black-box against the HTTP service or CLI for
-    the other languages.
-  - Each test must fail against a do-nothing stub, otherwise it is useless.
+  - A different model writes tests from the spec alone, in pytest or vitest
+    for Python and TypeScript and in the project's own framework (JUnit,
+    `go test`, xUnit, PHPUnit, RSpec, ...) for the other languages. A
+    contract of only HTTP endpoints or CLI commands gets black-box tests
+    against the running service.
+  - Each test must fail before the change (against a do-nothing stub, or on
+    the base branch), otherwise it is useless.
   - The tests are encrypted and kept away from the coding agent.
   - On failure, the agent learns only which requirement failed, never the
     test.

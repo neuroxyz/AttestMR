@@ -58,27 +58,9 @@ pub async fn run_against_branch(
 ) -> Result<HiddenRun, HiddenError> {
     let tmp = tempfile::tempdir()?;
     let work = tmp.path().join("work");
-    let clone = tokio::process::Command::new("git")
-        .args([
-            "-c",
-            "core.hooksPath=/dev/null",
-            "clone",
-            "--quiet",
-            "--no-hardlinks",
-            "--single-branch",
-            "--branch",
-        ])
-        .arg(branch)
-        .arg("--")
-        .arg(repo)
-        .arg(&work)
-        .output()
-        .await?;
-    if !clone.status.success() {
-        return Err(HiddenError::Config(format!(
-            "cannot check out {branch}: {}",
-            String::from_utf8_lossy(&clone.stderr).trim()
-        )));
+    clone_branch(repo, branch, &work).await?;
+    if suite.language == super::model::TestLanguage::Native {
+        return run_native(suite, spec, &work, project, sandbox, sandbox_config).await;
     }
     let tests: Vec<_> = suite.tests.iter().collect();
     write_tests(&work, suite.language, &tests)?;
@@ -109,6 +91,37 @@ pub async fn run_against_branch(
     let _ = std::fs::remove_dir_all(work.join(HIDDEN_DIR));
     let (out, junit) = result?;
     Ok(summarize(suite, spec, &tests, &out, junit))
+}
+
+/// A clean clone of `branch` of `repo` at `work`, without running hooks.
+pub(crate) async fn clone_branch(
+    repo: &Path,
+    branch: &str,
+    work: &Path,
+) -> Result<(), HiddenError> {
+    let clone = tokio::process::Command::new("git")
+        .args([
+            "-c",
+            "core.hooksPath=/dev/null",
+            "clone",
+            "--quiet",
+            "--no-hardlinks",
+            "--single-branch",
+            "--branch",
+        ])
+        .arg(branch)
+        .arg("--")
+        .arg(repo)
+        .arg(work)
+        .output()
+        .await?;
+    if !clone.status.success() {
+        return Err(HiddenError::Config(format!(
+            "cannot check out {branch}: {}",
+            String::from_utf8_lossy(&clone.stderr).trim()
+        )));
+    }
+    Ok(())
 }
 
 /// What the coder may learn: which requirement and criterion fail. Never the
@@ -167,6 +180,18 @@ fn summarize(
                 .join("\n")
         )
     });
+    HiddenRun {
+        criteria: criteria(suite, spec, &results),
+        results,
+        infrastructure_error,
+    }
+}
+
+fn criteria(
+    suite: &HiddenSuite,
+    spec: &Spec,
+    results: &BTreeMap<String, Outcome>,
+) -> Vec<CriterionResult> {
     let mut criteria = Vec::new();
     for r in &spec.requirements {
         for (i, c) in r.acceptance_criteria.iter().enumerate() {
@@ -189,11 +214,71 @@ fn summarize(
             });
         }
     }
-    HiddenRun {
-        results,
-        criteria,
-        infrastructure_error,
+    criteria
+}
+
+/// Runs a `Native` suite: each test file on its own, through the project's
+/// own framework, in a prepared copy of the checkout at `work`.
+async fn run_native(
+    suite: &HiddenSuite,
+    spec: &Spec,
+    work: &Path,
+    project: &ProjectConfig,
+    sandbox: &dyn Sandbox,
+    sandbox_config: &SandboxConfig,
+) -> Result<HiddenRun, HiddenError> {
+    use crate::native::{NativeProofs, Revision, RunOutcome};
+    let language = suite
+        .native_language
+        .or_else(|| project.languages.first().copied())
+        .ok_or_else(|| HiddenError::Config("the suite does not name its language".into()))?;
+    let runner = NativeProofs::new(project, sandbox_config, language, "")?;
+    let mut results = BTreeMap::new();
+    let mut infrastructure_error = None;
+    for t in &suite.tests {
+        let Some(path) = t.path.as_deref() else {
+            results.insert(
+                t.key.clone(),
+                Outcome::Error {
+                    message: "the test has no path".into(),
+                },
+            );
+            continue;
+        };
+        let outcome = match runner
+            .run_test(work, Revision::Head, path, &t.code, sandbox, sandbox_config)
+            .await
+        {
+            RunOutcome::NotReproduced => Outcome::Passed,
+            RunOutcome::Reproduced => Outcome::Failed {
+                message: "the test failed".into(),
+            },
+            // The tests compile against the contract; code that does not
+            // provide it, or does not build, fails the criterion.
+            RunOutcome::SyntaxError(m) => Outcome::Failed {
+                message: format!("does not compile against the branch: {m}"),
+            },
+            RunOutcome::Timeout => Outcome::Failed {
+                message: "timed out".into(),
+            },
+            RunOutcome::Other(m) if m.starts_with("the build failed") => {
+                Outcome::Failed { message: m }
+            }
+            RunOutcome::Other(m) if m.starts_with("installing dependencies failed") => {
+                infrastructure_error = Some(m.clone());
+                Outcome::Error { message: m }
+            }
+            other => Outcome::Error {
+                message: other.invalid().unwrap_or_default(),
+            },
+        };
+        results.insert(t.key.clone(), outcome);
     }
+    Ok(HiddenRun {
+        criteria: criteria(suite, spec, &results),
+        results,
+        infrastructure_error,
+    })
 }
 
 /// For a service in a language without function-level hidden tests: install

@@ -119,9 +119,11 @@ async fn hidden_tests_reach_a_go_service_in_its_own_container() {
             requirement: "REQ-001".into(),
             criterion: 1,
             code: TEST.into(),
+            path: None,
         }],
         unverified: vec![],
         dropped: vec![],
+        native_language: None,
     };
     let project = ProjectConfig {
         languages: vec![Language::Go],
@@ -274,9 +276,11 @@ async fn hidden_tests_run_a_go_cli_in_its_own_container() {
             requirement: "REQ-001".into(),
             criterion: 1,
             code: CLI_TEST.into(),
+            path: None,
         }],
         unverified: vec![],
         dropped: vec![],
+        native_language: None,
     };
     let project = ProjectConfig {
         languages: vec![Language::Go],
@@ -433,9 +437,11 @@ async fn hidden_tests_reach_a_service_that_needs_its_database() {
             requirement: "REQ-001".into(),
             criterion: 1,
             code: DB_TEST.into(),
+            path: None,
         }],
         unverified: vec![],
         dropped: vec![],
+        native_language: None,
     };
     let project = ProjectConfig {
         languages: vec![Language::Go],

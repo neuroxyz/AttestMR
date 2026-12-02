@@ -51,6 +51,10 @@ pub struct DraftTest {
     pub slug: String,
     /// Complete test file content.
     pub code: String,
+    /// Repository-relative path of the new test file. Required for tests in
+    /// the project's own language; ignored for pytest and vitest.
+    #[serde(default)]
+    pub path: Option<String>,
 }
 
 static SLUG: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r"^[a-z][a-z0-9_]{0,40}$").ok());
@@ -58,7 +62,9 @@ static SLUG: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r"^[a-z][a-z0
 fn key(language: TestLanguage, requirement: &str, criterion: usize, slug: &str) -> String {
     match language {
         TestLanguage::Python => format!("test_{}_c{criterion}_{slug}", req_slug(requirement)),
-        TestLanguage::TypeScript => format!("{}_c{criterion}_{slug}", req_slug(requirement)),
+        TestLanguage::TypeScript | TestLanguage::Native => {
+            format!("{}_c{criterion}_{slug}", req_slug(requirement))
+        }
     }
 }
 
@@ -71,6 +77,11 @@ fn harness_doc(language: TestLanguage) -> &'static str {
             `../<module path>` relative to the repository root. For HTTP endpoints `import { api } from \"./harness\"` and use \
             `const r = await api(\"POST\", \"/path\", body)` (r.status, r.body). For CLI commands `import { runCli } from \"./harness\"` and use \
             `runCli([\"export\"])` (code, stdout, stderr).",
+        TestLanguage::Native => "Write each test as one complete new test file in the repository's own language and test framework, \
+            described under the repository test conventions, and give its repository-relative `path`. Use the contract's types and \
+            functions by their real names and packages; besides them, use only the test framework, the standard library and the \
+            project's existing test dependencies. For HTTP endpoints, start the application the way the framework's own tests do \
+            (e.g. @SpringBootTest with a random port, httptest in Go, WebApplicationFactory in .NET).",
     }
 }
 
@@ -82,6 +93,9 @@ fn naming_rule(language: TestLanguage, requirement: &str) -> String {
         ),
         TestLanguage::TypeScript => format!(
             "The file must contain exactly one `it(...)` whose title starts with `[{requirement} c<criterion>]`; the file is named `{r}_c<criterion>_<slug>.test.ts`."
+        ),
+        TestLanguage::Native => format!(
+            "One file per test, at a new path, with a comment `[{requirement} c<criterion>]` naming the criterion it checks. Name the file and class after `{r}_c<criterion>_<slug>` in the language's own style (e.g. `Req001C2RejectsOverlapTest.java`, `req001_c2_rejects_overlap_test.go`)."
         ),
     }
 }
@@ -152,16 +166,27 @@ fn accept(language: TestLanguage, req: &Requirement, d: &DraftTest) -> Result<Hi
     let key = key(language, &req.id, d.criterion, &d.slug);
     let tagged = match language {
         TestLanguage::Python => d.code.contains(&format!("def {key}(")),
-        TestLanguage::TypeScript => d.code.contains(&format!("[{} c{}]", req.id, d.criterion)),
+        TestLanguage::TypeScript | TestLanguage::Native => {
+            d.code.contains(&format!("[{} c{}]", req.id, d.criterion))
+        }
     };
     if !tagged {
         return Err(format!("the test is not named/tagged as required ({key})"));
     }
+    let path = match language {
+        TestLanguage::Native => match d.path.as_deref() {
+            Some(p) if crate::native::safe_path(p) => Some(p.to_owned()),
+            Some(p) => return Err(format!("the path {p:?} is not inside the repository")),
+            None => return Err("a test in the project's language needs a `path`".into()),
+        },
+        _ => None,
+    };
     Ok(HiddenTest {
         key,
         requirement: req.id.clone(),
         criterion: d.criterion,
         code: d.code.clone(),
+        path,
     })
 }
 
@@ -172,6 +197,14 @@ pub struct AuthorContext<'a> {
     pub sandbox: &'a dyn Sandbox,
     pub sandbox_config: &'a SandboxConfig,
     pub conventions: &'a TestConventions,
+    /// For `Native` tests: the project's runner and a checkout of the base
+    /// branch, where every test must fail before the change.
+    pub native: Option<NativeAuthoring<'a>>,
+}
+
+pub struct NativeAuthoring<'a> {
+    pub runner: &'a crate::native::NativeProofs,
+    pub base: &'a std::path::Path,
 }
 
 pub struct Authored {
@@ -308,28 +341,10 @@ async fn check(
     if runnable.is_empty() {
         return Ok(problems);
     }
-    let dir = tempfile::tempdir()?;
-    let plan = write_stubs(dir.path(), language, &spec.contract)?;
-    write_tests(dir.path(), language, &runnable)?;
-    let (out, junit) =
-        run_tests(ctx.sandbox, ctx.sandbox_config, language, dir.path(), &plan).await?;
-    if junit.is_none() && !out.success() && out.stdout.is_empty() && out.stderr.contains("pip") {
-        return Err(HiddenError::Config(format!(
-            "could not install the test framework: {}",
-            out.stderr.trim()
-        )));
-    }
-    for (key, outcome) in outcomes(junit.as_deref(), &runnable, language) {
-        let problem = match outcome {
-            Outcome::Failed { message } if reached_stub(&message) => None,
-            Outcome::Failed { message } => Some(format!("fails against the stub for a reason other than the missing implementation: {message}")),
-            Outcome::Passed => Some("passes against an empty stub implementation, so it checks nothing".to_owned()),
-            Outcome::Error { message } => Some(format!("does not compile or import against the contract: {message}")),
-            Outcome::Skipped => Some("is skipped".to_owned()),
-        };
-        if let Some(p) = problem {
-            problems.insert(key, p);
-        }
+    if language == TestLanguage::Native {
+        check_native(spec, ctx, &runnable, &mut problems).await?;
+    } else {
+        check_against_stubs(spec, ctx, &runnable, &mut problems).await?;
     }
     if let Some(judge) = ctx.judge {
         let passed: Vec<&HiddenTest> = runnable
@@ -344,6 +359,124 @@ async fn check(
         }
     }
     Ok(problems)
+}
+
+/// The last part of every name in the contract (`orders.service.total` is
+/// `total`), to recognise a compile error caused by the missing feature.
+fn contract_names(spec: &Spec) -> Vec<String> {
+    fn walk(v: &serde_json::Value, out: &mut Vec<String>) {
+        match v {
+            serde_json::Value::Object(m) => {
+                for (k, x) in m {
+                    if k == "name" {
+                        if let Some(n) = x.as_str() {
+                            let last = n.rsplit(['.', ':', '/', '#']).next().unwrap_or(n);
+                            if last.len() >= 3 {
+                                out.push(last.to_owned());
+                            }
+                        }
+                    }
+                    walk(x, out);
+                }
+            }
+            serde_json::Value::Array(a) => a.iter().for_each(|x| walk(x, out)),
+            _ => {}
+        }
+    }
+    let mut out = Vec::new();
+    walk(
+        &serde_json::to_value(&spec.contract).unwrap_or_default(),
+        &mut out,
+    );
+    out
+}
+
+/// Without stubs in the project's language, a test must fail on the base
+/// branch: by assertion, or by not compiling because a contract name does
+/// not exist yet. One that passes there checks nothing new.
+async fn check_native(
+    spec: &Spec,
+    ctx: &AuthorContext<'_>,
+    tests: &[&HiddenTest],
+    problems: &mut std::collections::BTreeMap<String, String>,
+) -> Result<(), HiddenError> {
+    use crate::native::{Revision, RunOutcome};
+    let native = ctx
+        .native
+        .as_ref()
+        .ok_or_else(|| HiddenError::Config("no test runner for the project's language".into()))?;
+    let names = contract_names(spec);
+    for t in tests {
+        let Some(path) = t.path.as_deref() else {
+            problems.insert(t.key.clone(), "no path".into());
+            continue;
+        };
+        let outcome = native
+            .runner
+            .run_test(
+                native.base,
+                Revision::Base,
+                path,
+                &t.code,
+                ctx.sandbox,
+                ctx.sandbox_config,
+            )
+            .await;
+        let problem = match outcome {
+            RunOutcome::Reproduced => None,
+            RunOutcome::SyntaxError(m) if names.iter().any(|n| m.contains(n.as_str())) => None,
+            RunOutcome::SyntaxError(m) => Some(format!(
+                "does not compile on the base branch for a reason other than the missing feature: {m}"
+            )),
+            RunOutcome::NotReproduced => Some(
+                "passes on the base branch before any change, so it checks nothing new".to_owned(),
+            ),
+            RunOutcome::Other(m)
+                if m.starts_with("installing dependencies failed") || m.starts_with("the build failed") =>
+            {
+                return Err(HiddenError::Config(format!("the base branch cannot be prepared: {m}")));
+            }
+            other => Some(other.invalid().unwrap_or_default()),
+        };
+        if let Some(p) = problem {
+            problems.insert(t.key.clone(), p);
+        }
+    }
+    Ok(())
+}
+
+/// Runs Python and TypeScript tests against generated stubs of the contract.
+async fn check_against_stubs(
+    spec: &Spec,
+    ctx: &AuthorContext<'_>,
+    runnable: &[&HiddenTest],
+    problems: &mut std::collections::BTreeMap<String, String>,
+) -> Result<(), HiddenError> {
+    let language = ctx.conventions.language;
+    let dir = tempfile::tempdir()?;
+    let plan = write_stubs(dir.path(), language, &spec.contract)?;
+    write_tests(dir.path(), language, runnable)?;
+    let (out, junit) =
+        run_tests(ctx.sandbox, ctx.sandbox_config, language, dir.path(), &plan).await?;
+    if junit.is_none() && !out.success() && out.stdout.is_empty() && out.stderr.contains("pip") {
+        return Err(HiddenError::Config(format!(
+            "could not install the test framework: {}",
+            out.stderr.trim()
+        )));
+    }
+    for (key, outcome) in outcomes(junit.as_deref(), runnable, language) {
+        let problem = match outcome {
+            Outcome::Failed { message } if reached_stub(&message) => None,
+            Outcome::Failed { message } => Some(format!("fails against the stub for a reason other than the missing implementation: {message}")),
+            Outcome::Passed => Some("passes against an empty stub implementation, so it checks nothing".to_owned()),
+            Outcome::Error { message } => Some(format!("does not compile or import against the contract: {message}")),
+            Outcome::Skipped => Some("is skipped".to_owned()),
+        };
+        if let Some(p) = problem {
+            problems.insert(key, p);
+        }
+    }
+    Ok(())
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
