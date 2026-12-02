@@ -6,8 +6,8 @@
 
 use std::path::Path;
 
-use attestmr_analysis::interface::definitions;
-use attestmr_analysis::syntax::SourceLanguage;
+use crate::interface::definitions;
+use crate::syntax::SourceLanguage;
 use serde::{Deserialize, Serialize};
 
 use crate::rng::Rng;
@@ -86,7 +86,7 @@ impl Defect {
 }
 
 pub fn lang_of(path: &str) -> Option<SourceLanguage> {
-    attestmr_analysis::syntax::language_for_path(Path::new(path))
+    crate::syntax::language_for_path(Path::new(path))
 }
 
 fn indent(line: &str) -> &str {

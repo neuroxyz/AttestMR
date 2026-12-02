@@ -856,6 +856,7 @@
           "$ref": "#/$defs/ReviewPolicy",
           "default": {
             "add_regression_tests": false,
+            "canary_rate": 0.0,
             "context_budget_chars": 24000,
             "max_fix_loops": 2,
             "proof_runs": 3
@@ -1231,6 +1232,12 @@
           "default": false,
           "description": "Add verified proof tests to the MR as regression tests, in a separate commit.",
           "type": "boolean"
+        },
+        "canary_rate": {
+          "default": 0.0,
+          "description": "Share of runs (0 to 1) that also get a canary: a known bug planted in\na copy of the change, to measure whether the reviewers catch it. Each\ncanary costs one more review. Results show in `attestmr stats`.",
+          "format": "double",
+          "type": "number"
         },
         "context_budget_chars": {
           "default": 24000,
@@ -1717,6 +1724,7 @@
         "required_approvers": [],
         "review": {
           "add_regression_tests": false,
+          "canary_rate": 0.0,
           "context_budget_chars": 24000,
           "max_fix_loops": 2,
           "proof_runs": 3

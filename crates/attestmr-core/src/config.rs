@@ -1055,6 +1055,11 @@ pub struct ReviewPolicy {
     /// Each proof runs this many times; inconsistent results mean flaky, rejected.
     #[serde(default = "default_proof_runs")]
     pub proof_runs: u32,
+    /// Share of runs (0 to 1) that also get a canary: a known bug planted in
+    /// a copy of the change, to measure whether the reviewers catch it. Each
+    /// canary costs one more review. Results show in `attestmr stats`.
+    #[serde(default)]
+    pub canary_rate: f64,
 }
 
 fn default_fix_loops() -> u32 {
@@ -1074,6 +1079,7 @@ impl Default for ReviewPolicy {
             add_regression_tests: false,
             context_budget_chars: default_context_budget(),
             proof_runs: default_proof_runs(),
+            canary_rate: 0.0,
         }
     }
 }
@@ -1426,6 +1432,11 @@ impl Config {
                     list.join("; ")
                 )));
             }
+        }
+        if !(0.0..=1.0).contains(&self.policy.review.canary_rate) {
+            return Err(CoreError::Config(
+                "policy.review.canary_rate must be between 0 and 1".into(),
+            ));
         }
         if let Some(db) = &self.policy.migrations.database {
             if db != "postgres" {

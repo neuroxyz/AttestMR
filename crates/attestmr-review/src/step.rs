@@ -250,6 +250,20 @@ impl StepHandler for ReviewStep {
                 base: base_dir.clone(),
             };
             tiers = debate(&input, &reviewers, &runner, policy.proof_runs).await?;
+            if round == 0 && crate::canary::chosen(&ctx.run.id.to_string(), policy.canary_rate) {
+                run_canary(
+                    ctx,
+                    &repo,
+                    &branch,
+                    &head_dir,
+                    &changed,
+                    &input,
+                    &reviewers,
+                    &runner,
+                    policy.proof_runs,
+                )
+                .await?;
+            }
             ctx.store
                 .append_event(
                     ctx.run.id,
@@ -379,6 +393,65 @@ impl StepHandler for ReviewStep {
             "neutralized_lines": neutralized,
         })))
     }
+}
+
+/// Plants a known bug in a copy of the change, reviews the copy the same way,
+/// and records whether the reviewers found it. Nothing is posted; the
+/// scratch checkout is restored before anything else uses it.
+#[allow(clippy::too_many_arguments)]
+async fn run_canary(
+    ctx: &StepContext,
+    repo: &std::path::Path,
+    branch: &str,
+    head_dir: &std::path::Path,
+    changed: &attestmr_analysis::diff::ChangedLines,
+    input: &ReviewInput,
+    reviewers: &Reviewers<'_>,
+    runner: &SandboxRunner<'_>,
+    proof_runs: u32,
+) -> Result<(), StepError> {
+    use crate::canary::{canary_commit, caught_by, plant, CanaryResult, CANARY_EVENT};
+    let seed = ctx
+        .run
+        .id
+        .to_string()
+        .bytes()
+        .fold(7u64, |h, b| h.wrapping_mul(31).wrapping_add(u64::from(b)));
+    let Some(p) = plant(head_dir, changed, seed) else {
+        return Ok(());
+    };
+    let Some(sha) = canary_commit(repo, branch, &p) else {
+        return Ok(());
+    };
+    let diff = raw_diff(repo, &ctx.run.base_ref, &sha).map_err(failed)?;
+    let (diff, _) = attestmr_analysis::cheating::rules_manipulation::neutralize(&diff);
+    let path = head_dir.join(&p.file);
+    let original = std::fs::read_to_string(&path).map_err(failed)?;
+    std::fs::write(&path, &p.mutated).map_err(failed)?;
+    let canary_input = ReviewInput {
+        diff,
+        ..input.clone()
+    };
+    let result = debate(&canary_input, reviewers, runner, proof_runs).await;
+    std::fs::write(&path, original).map_err(failed)?;
+    let tiers = result?;
+    let tier = caught_by(&p, &tiers);
+    let r = CanaryResult {
+        defect: p.defect,
+        file: p.file,
+        lines: p.lines,
+        caught: tier.is_some(),
+        tier,
+    };
+    ctx.store
+        .append_event(
+            ctx.run.id,
+            Some(StepKind::Review),
+            CANARY_EVENT,
+            &serde_json::to_value(&r).map_err(failed)?,
+        )
+        .await?;
+    Ok(())
 }
 
 /// Incident notes for a change: keyword matches, fused with semantic ones

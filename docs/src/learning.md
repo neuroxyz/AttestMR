@@ -39,3 +39,25 @@ Every policy change is logged as an event and shown in the report footer.
 - cost per merge request.
 
 `attestmr stats --html stats.html` writes the same as a static page.
+
+## Canary bugs: how good are the reviewers here?
+
+```toml
+[policy.review]
+canary_rate = 0.1   # one run in ten
+```
+
+On the chosen runs, after the real review, AttestMR plants one known bug
+(an off-by-one, a wrong boundary, swapped arguments, a removed null check or
+wrong error handling) in a function the change touched, and reviews that
+copy the same way, with proofs. If a finding points at the planted lines,
+the canary counts as caught. The bug lives only in a git commit object and
+a scratch checkout: no branch moves, nothing is posted, and the real
+review's result is unaffected. Each canary costs one more review.
+
+`attestmr stats` then reports the reviewers' catch rate on this code base,
+per kind of bug:
+
+```
+Canary bugs: the reviewers caught 17 of 20 planted bugs (85%): missing_null_check 4/4, off_by_one 5/6, ...
+```

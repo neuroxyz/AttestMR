@@ -1,5 +1,6 @@
 //! Blind reviewers, proof verification, debate and the behaviour summary.
 
+pub mod canary;
 pub mod debate;
 pub mod inputs;
 pub mod model;

@@ -91,3 +91,32 @@ async fn stats_cover_rates_cost_and_escape_html() {
     );
     assert!(html.contains("<svg"));
 }
+
+#[tokio::test]
+async fn canary_results_become_a_catch_rate() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = attestmr_core::Store::open_in(dir.path(), attestmr_core::Redactor::new())
+        .await
+        .unwrap();
+    for (defect, caught) in [
+        ("off_by_one", true),
+        ("off_by_one", false),
+        ("swapped_arguments", true),
+        ("missing_null_check", true),
+    ] {
+        let run = store
+            .create_run(attestmr_core::NewRun::new("/r", "main"))
+            .await
+            .unwrap();
+        store
+            .append_event(run.id, None, "canary.result", &serde_json::json!({"defect": defect, "file": "a.py", "lines": [1, 1], "caught": caught, "tier": null}))
+            .await
+            .unwrap();
+    }
+    let s = attestmr_learn::stats::collect(&store, "/r", 10)
+        .await
+        .unwrap();
+    assert_eq!(s.canary_catch_rate().map(|(_, c, p)| (c, p)), Some((3, 4)));
+    let text = attestmr_learn::stats::render_text(&s);
+    assert!(text.contains("caught 3 of 4 planted bugs (75%): missing_null_check 1/1, off_by_one 1/2, swapped_arguments 1/1"), "{text}");
+}

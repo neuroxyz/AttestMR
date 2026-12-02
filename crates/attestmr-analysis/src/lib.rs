@@ -3,11 +3,13 @@
 pub mod backtest;
 pub mod cheating;
 pub mod diff;
+pub mod inject;
 pub mod interface;
 pub mod memory;
 pub mod migrations;
 pub mod project;
 pub mod risk;
+pub mod rng;
 pub mod syntax;
 
 pub use interface::{public_interface, InterfaceSummary, Symbol, SymbolKind};

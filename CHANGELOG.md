@@ -18,6 +18,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   test and serve commands, sensitive paths and migration folders. It notes
   what the Linux sandbox cannot run (iOS apps, Android instrumented tests).
   `--no-detect` writes the plain template.
+- Canary bugs (`policy.review.canary_rate`): a known bug is planted in a
+  copy of the change and reviewed the same way; `attestmr stats` reports
+  the catch rate on this code base. The bench's defect injector moved into
+  `attestmr-analysis` for this.
 - Database migration safety: static rules for SQL, Django, Alembic, Rails,
   Laravel, EF Core, Knex and TypeORM migrations (data loss, renames, type
   changes, NOT NULL without default, locking indexes, unbounded writes,

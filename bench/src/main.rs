@@ -1,11 +1,12 @@
 //! attestmr-bench: measures AttestMR against simpler review setups on injected
 //! defects, clean changes and small feature tasks.
 
+// Shared with the canary bugs in the review step.
+pub(crate) use attestmr_analysis::{inject, rng};
+
 mod corpus;
-mod inject;
 mod metrics;
 mod report;
-mod rng;
 mod systems;
 mod tasks;
 

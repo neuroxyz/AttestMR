@@ -48,9 +48,20 @@ pub struct Stats {
     pub accepted: u32,
     pub dismissed: u32,
     pub ignored: u32,
+    /// Canary bugs planted in copies of changes, per defect: (planted, caught).
+    pub canaries: std::collections::BTreeMap<String, (u32, u32)>,
 }
 
 impl Stats {
+    /// Share of planted canary bugs the reviewers found, with the counts.
+    pub fn canary_catch_rate(&self) -> Option<(f64, u32, u32)> {
+        let (planted, caught) = self
+            .canaries
+            .values()
+            .fold((0, 0), |(p, c), (pp, cc)| (p + pp, c + cc));
+        (planted > 0).then(|| (f64::from(caught) / f64::from(planted), caught, planted))
+    }
+
     pub fn posted(&self) -> usize {
         self.runs.iter().map(|r| r.posted).sum()
     }
@@ -122,12 +133,21 @@ pub fn weekly(verdicts: &[(OffsetDateTime, VerdictRecord)]) -> Vec<Week> {
 pub async fn collect(store: &Store, repo: &str, min_verdicts: u32) -> Result<Stats, LearnError> {
     let verdicts = repo_verdicts(store, repo).await?;
     let mut runs = Vec::new();
+    let mut canaries = std::collections::BTreeMap::new();
     for (id, _, _) in store.list_runs(u32::MAX).await? {
         let run = store.load_run(id).await?;
         if run.repo != repo {
             continue;
         }
         let events = store.events(id).await?;
+        for e in events.iter().filter(|e| e.kind == "canary.result") {
+            let defect = e.payload["defect"].as_str().unwrap_or("unknown").to_owned();
+            let entry = canaries.entry(defect).or_insert((0u32, 0u32));
+            entry.0 += 1;
+            if e.payload["caught"] == serde_json::Value::Bool(true) {
+                entry.1 += 1;
+            }
+        }
         if !events.iter().any(|e| e.kind == MR_EVENT) {
             continue;
         }
@@ -161,6 +181,7 @@ pub async fn collect(store: &Store, repo: &str, min_verdicts: u32) -> Result<Sta
         dismissed: count(Verdict::Dismissed),
         ignored: count(Verdict::Ignored),
         runs,
+        canaries,
     })
 }
 
@@ -241,6 +262,19 @@ const CELL_HEADER: [&str; 8] = [
 pub fn render_text(s: &Stats) -> String {
     let mut out = String::new();
     let _ = writeln!(out, "Repository {}\n", s.repo);
+    if let Some((rate, caught, planted)) = s.canary_catch_rate() {
+        let per: Vec<String> = s
+            .canaries
+            .iter()
+            .map(|(d, (p, c))| format!("{d} {c}/{p}"))
+            .collect();
+        let _ = writeln!(
+            out,
+            "Canary bugs: the reviewers caught {caught} of {planted} planted bugs ({:.0}%): {}\n",
+            rate * 100.0,
+            per.join(", ")
+        );
+    }
     out.push_str(&table(
         &[
             "merge requests",
@@ -391,6 +425,12 @@ pub fn render_html(s: &Stats) -> String {
                 .unwrap_or_else(|| "n/a".into()),
         ),
         tile("proof rate", pct(s.proof_rate())),
+        tile(
+            "canary bugs caught",
+            s.canary_catch_rate()
+                .map(|(r, c, p)| format!("{:.0}% ({c}/{p})", r * 100.0))
+                .unwrap_or_else(|| "n/a".into()),
+        ),
         tile("false positives", pct(s.false_positive_rate())),
         tile("median time to ready", duration(s.median_time_to_ready())),
         tile(
