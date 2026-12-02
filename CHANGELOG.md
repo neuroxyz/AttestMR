@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `attestmr verify` re-runs proven findings' proofs on the work branch's
+  current head; a fixed defect stops blocking. The GitHub Action takes
+  `command: verify`.
+- `attestmr spec update` starts a follow-up run for edited documents, writes
+  `SPEC_DIFF.md`, and reuses hidden tests of unchanged requirements.
+- `attestmr-bench run --only/--limit` to pick merge requests.
+
+### Fixed
+
+- The egress proxy container exited at once when its image had its own
+  entrypoint, so every step that needs a package registry failed.
+- Security scanners report only findings on lines the change added, not
+  problems already in the touched files.
+
 ## [0.1.0] - 2026-12-01
 
 First release.

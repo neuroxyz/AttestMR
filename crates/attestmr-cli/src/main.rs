@@ -256,6 +256,15 @@ enum SpecCommand {
         #[arg(long)]
         accept_open_items: bool,
     },
+    /// Edited documents: start a linked run with the new spec, show what
+    /// changed, and reuse hidden tests of unchanged requirements.
+    Update {
+        run: String,
+        #[arg(required = true)]
+        files: Vec<PathBuf>,
+        #[arg(long, default_value = "auto")]
+        lang: String,
+    },
     /// Answer an open question; the requirement is regenerated.
     Answer {
         run: String,
@@ -393,6 +402,9 @@ async fn main() -> Result<()> {
                     .await?;
             match command {
                 SpecCommand::Show { run, json } => commands::spec_show(&ctx, &run, json, &mut out),
+                SpecCommand::Update { run, files, lang } => {
+                    commands::spec_update(&ctx, &run, &files, &lang, &mut out).await
+                }
                 SpecCommand::Approve {
                     run,
                     actor,

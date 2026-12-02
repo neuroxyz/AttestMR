@@ -111,6 +111,27 @@ impl SpecDir {
         self.root.join("spec.json")
     }
 
+    /// The run this one follows up (an edited spec); its unchanged tests are reused.
+    pub fn parent_path(&self) -> PathBuf {
+        self.root.join("parent")
+    }
+
+    pub fn parent(&self) -> Option<String> {
+        std::fs::read_to_string(self.parent_path())
+            .ok()
+            .map(|s| s.trim().to_owned())
+            .filter(|s| !s.is_empty())
+    }
+
+    pub fn set_parent(&self, run: &str) -> std::io::Result<()> {
+        std::fs::create_dir_all(&self.root)?;
+        std::fs::write(self.parent_path(), run)
+    }
+
+    pub fn diff_path(&self) -> PathBuf {
+        self.root.join("SPEC_DIFF.md")
+    }
+
     fn approval_path(&self) -> PathBuf {
         self.root.join("approval.json")
     }

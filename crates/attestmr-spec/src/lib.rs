@@ -3,6 +3,7 @@
 
 pub mod commands;
 pub mod contract;
+pub mod diff;
 pub mod hidden;
 pub mod render;
 pub mod requirement;

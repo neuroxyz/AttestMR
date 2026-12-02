@@ -175,3 +175,72 @@ async fn same_model_and_missing_key_fail_before_any_model_call() {
         .contains("seal keygen"));
     assert!(llm.calls().is_empty());
 }
+
+#[tokio::test]
+async fn a_follow_up_run_reuses_tests_of_unchanged_requirements() {
+    let (secret, _) = keygen();
+    std::env::set_var("PG_TEST_SEAL_KEY_C", &secret);
+    let (_dir, pipeline, llm, parent, data_dir) = setup("coder-model", "PG_TEST_SEAL_KEY_C").await;
+    llm.on_role(
+        Role::TestAuthor,
+        &json!({"tests": [common::draft(1, "starts_pending", &common::good_test())]}).to_string(),
+    );
+    assert_eq!(
+        pipeline.drive(parent).await.unwrap().status,
+        RunStatus::Completed
+    );
+    let calls_after_parent = llm.calls().len();
+
+    // The edited spec keeps REQ-001 as it was and adds REQ-002.
+    let store = pipeline.store().clone();
+    let parent_run = store.load_run(parent).await.unwrap();
+    let child = store
+        .create_run(NewRun {
+            repo: parent_run.repo.clone(),
+            base_ref: "main".into(),
+            plan: vec![
+                StepKind::Ingest,
+                StepKind::SpecApproval,
+                StepKind::HiddenTests,
+            ],
+        })
+        .await
+        .unwrap();
+    let mut spec = common::spec();
+    spec.run_id = child.id.to_string();
+    let mut added = spec.requirements[0].clone();
+    added.id = "REQ-002".into();
+    added.title_en = "Cancel a request".into();
+    spec.requirements.push(added);
+    let dir = SpecDir::new(&data_dir, &child.id.to_string());
+    dir.write(&spec).unwrap();
+    dir.set_parent(&parent.to_string()).unwrap();
+    attestmr_spec::approve(&dir, "alice", &[], true).unwrap();
+    llm.on_role(
+        Role::TestAuthor,
+        &json!({"tests": [common::draft(1, "cancels", &common::good_test().replace("REQ-001", "REQ-002"))]}).to_string(),
+    );
+
+    let run = pipeline.drive(child.id).await.unwrap();
+    assert_eq!(run.status, RunStatus::Completed, "{:?}", run.steps);
+    let out = run
+        .step(StepKind::HiddenTests)
+        .unwrap()
+        .output
+        .clone()
+        .unwrap();
+    assert_eq!(out["reused_from_parent"], json!(["REQ-001"]));
+    let prompts: Vec<String> = llm.calls()[calls_after_parent..]
+        .iter()
+        .map(|c| format!("{:?}", c.messages))
+        .collect();
+    assert_eq!(prompts.len(), 1, "only the new requirement is authored");
+    assert!(prompts[0].contains("REQ-002") && !prompts[0].contains("\"id\": \"REQ-001\""));
+    let suite = unseal(&data_dir, &child.id.to_string(), &secret).unwrap();
+    let reqs: std::collections::BTreeSet<&str> =
+        suite.tests.iter().map(|t| t.requirement.as_str()).collect();
+    assert!(
+        reqs.contains("REQ-001"),
+        "the parent's test is carried over"
+    );
+}

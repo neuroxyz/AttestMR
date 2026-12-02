@@ -905,3 +905,105 @@ pub async fn verify(ctx: &Context, id: Option<&str>, out: &mut impl Write) -> Re
     }
     Ok(())
 }
+
+/// Edited documents for an existing run: a linked follow-up run with the new
+/// spec, a SPEC_DIFF.md for the approver, and the parent's hidden tests
+/// reused for unchanged requirements once the new spec is approved.
+pub async fn spec_update(
+    ctx: &Context,
+    parent: &str,
+    files: &[std::path::PathBuf],
+    lang: &str,
+    out: &mut impl Write,
+) -> Result<()> {
+    let parent = parse_id(parent)?;
+    let old_run = ctx.store.load_run(parent).await?;
+    let old_dir = attestmr_spec::SpecDir::new(&ctx.data_dir, &parent.to_string());
+    let old_spec = old_dir
+        .read()
+        .with_context(|| format!("run {parent} has no spec yet"))?;
+    let mut log = Vec::new();
+    let child = ingest(
+        ctx,
+        files,
+        Path::new(&old_run.repo),
+        Some(old_run.base_ref.clone()),
+        lang,
+        &mut log,
+    )
+    .await?;
+    let dir = attestmr_spec::SpecDir::new(&ctx.data_dir, &child.to_string());
+    dir.set_parent(&parent.to_string())?;
+    let new_spec = dir.read()?;
+    let d = attestmr_spec::diff::diff(&old_spec, &new_spec);
+    std::fs::write(
+        dir.diff_path(),
+        attestmr_spec::diff::render(&d, &old_spec, &new_spec, &parent.to_string()),
+    )?;
+    ctx.store
+        .append_event(
+            child,
+            None,
+            "spec.follows",
+            &serde_json::json!({ "parent": parent.to_string(), "diff": d }),
+        )
+        .await?;
+    // A parent still waiting for approval is replaced by this run.
+    if old_run.status == attestmr_core::RunStatus::WaitingForHuman {
+        ctx.store
+            .transition_run(
+                parent,
+                attestmr_core::RunStatus::WaitingForHuman,
+                attestmr_core::RunStatus::Cancelled,
+                Some(&format!("superseded by run {child}")),
+            )
+            .await?;
+    }
+    writeln!(out, "run {child} follows {parent}")?;
+    writeln!(
+        out,
+        "added: {}",
+        if d.added.is_empty() {
+            "none".into()
+        } else {
+            d.added.join(", ")
+        }
+    )?;
+    writeln!(
+        out,
+        "changed: {}",
+        if d.changed.is_empty() {
+            "none".into()
+        } else {
+            d.changed
+                .iter()
+                .map(|(id, w)| format!("{id} ({})", w.join(", ")))
+                .collect::<Vec<_>>()
+                .join("; ")
+        }
+    )?;
+    writeln!(
+        out,
+        "removed: {}",
+        if d.removed.is_empty() {
+            "none".into()
+        } else {
+            d.removed.join(", ")
+        }
+    )?;
+    writeln!(
+        out,
+        "unchanged (tests reused after approval): {}",
+        if d.unchanged.is_empty() {
+            "none".into()
+        } else {
+            d.unchanged.join(", ")
+        }
+    )?;
+    writeln!(
+        out,
+        "review {} and approve with `attestmr spec approve {child}`",
+        dir.diff_path().display()
+    )?;
+    Ok(())
+}

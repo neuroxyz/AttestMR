@@ -127,25 +127,39 @@ impl StepHandler for HiddenTestsStep {
             ctx.ledger.clone(),
             StepKind::HiddenTests,
         );
-        let authored = author_suite(
-            &spec,
-            &AuthorContext {
-                provider: &metered,
-                sandbox: s.sandbox.as_ref(),
-                sandbox_config: &s.config.sandbox,
-                conventions: &conv,
-            },
-        )
-        .await
-        .map_err(failed)?;
+        // A follow-up run for an edited spec keeps the parent's tests for
+        // requirements that did not change; only the rest are written anew.
+        let (to_author, mut tests, mut unverified, reused) =
+            inherit_from_parent(&s.data_dir, &run_id, &spec, &secret, conv.language);
+        let authored = if to_author.requirements.is_empty() {
+            crate::hidden::author::Authored {
+                tests: Vec::new(),
+                dropped: Vec::new(),
+                unverified: Vec::new(),
+            }
+        } else {
+            author_suite(
+                &to_author,
+                &AuthorContext {
+                    provider: &metered,
+                    sandbox: s.sandbox.as_ref(),
+                    sandbox_config: &s.config.sandbox,
+                    conventions: &conv,
+                },
+            )
+            .await
+            .map_err(failed)?
+        };
+        tests.extend(authored.tests);
+        unverified.extend(authored.unverified);
 
         let suite = HiddenSuite {
             run_id: run_id.clone(),
             spec_hash,
             language: conv.language,
             author_model: author.model().to_owned(),
-            tests: authored.tests,
-            unverified: authored.unverified,
+            tests,
+            unverified,
             dropped: authored.dropped,
         };
         let manifest = seal(&s.data_dir, &suite, &secret).map_err(failed)?;
@@ -171,8 +185,54 @@ impl StepHandler for HiddenTestsStep {
             "unverified": suite.unverified,
             "dropped": dropped,
             "language": suite.language,
+            "reused_from_parent": reused,
         })))
     }
+}
+
+/// Tests and unverified criteria carried over from the parent run's sealed
+/// suite for requirements whose text and criteria are unchanged, plus the
+/// part of the spec that still needs tests. Without a usable parent, the
+/// whole spec is authored.
+fn inherit_from_parent(
+    data_dir: &std::path::Path,
+    run_id: &str,
+    spec: &crate::Spec,
+    secret: &str,
+    language: crate::hidden::TestLanguage,
+) -> (
+    crate::Spec,
+    Vec<crate::hidden::HiddenTest>,
+    Vec<crate::hidden::model::CriterionRef>,
+    Vec<String>,
+) {
+    let whole = (spec.clone(), Vec::new(), Vec::new(), Vec::new());
+    let Some(parent) = SpecDir::new(data_dir, run_id).parent() else {
+        return whole;
+    };
+    let (Ok((parent_spec, _)), Ok(Some(parent_suite))) = (
+        SpecDir::new(data_dir, &parent).read_frozen(),
+        crate::hidden::read_suite(data_dir, &parent, Some(secret)),
+    ) else {
+        return whole;
+    };
+    if parent_suite.language != language {
+        return whole;
+    }
+    let reused = crate::diff::diff(&parent_spec, spec).unchanged;
+    let tests = parent_suite
+        .tests
+        .into_iter()
+        .filter(|t| reused.contains(&t.requirement))
+        .collect();
+    let unverified = parent_suite
+        .unverified
+        .into_iter()
+        .filter(|u| reused.contains(&u.requirement))
+        .collect();
+    let mut rest = spec.clone();
+    rest.requirements.retain(|r| !reused.contains(&r.id));
+    (rest, tests, unverified, reused)
 }
 
 #[cfg(test)]

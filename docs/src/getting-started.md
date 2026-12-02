@@ -50,6 +50,17 @@ attestmr run resume <run>                      # hidden tests, coding, checks, r
 attestmr report <run>                          # the merge request report
 ```
 
+When the documents change later, start a follow-up run instead of a new one:
+
+```sh
+attestmr spec update <run> docs/requirements/export-v2.md
+```
+
+It writes `SPEC_DIFF.md` (added, changed and removed requirements) next to
+the new spec. After approval, requirements that did not change keep their
+sealed hidden tests; only the added and changed ones get new tests. A parent
+run still waiting for approval is cancelled.
+
 With a `[forge]` section, the last step pushes the branch and opens a draft
 merge request instead. [CI](ci.md) runs the same commands from merge
 request labels and comments.
