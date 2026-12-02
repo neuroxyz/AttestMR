@@ -18,6 +18,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   test and serve commands, sensitive paths and migration folders. It notes
   what the Linux sandbox cannot run (iOS apps, Android instrumented tests).
   `--no-detect` writes the plain template.
+- Migration proofs on MySQL/MariaDB and SQLite as well as Postgres;
+  `attestmr init` detects the application's database.
 - Flaky tests are found per test: failing test names are read from the
   output of pytest, Go, Cargo, Maven, Gradle, Jest, Vitest, PHPUnit,
   dotnet, RSpec, XCTest and Flutter, so a test that fails every rerun

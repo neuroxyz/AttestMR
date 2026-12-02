@@ -635,15 +635,19 @@
       "properties": {
         "database": {
           "default": null,
-          "description": "`postgres` to prove migrations on Postgres. Unset: static rules only,\nsince SQL for other databases would fail on Postgres for the wrong reason.",
+          "description": "`postgres`, `mysql` (also for MariaDB) or `sqlite` to prove migrations\non that database. Unset: static rules only, since SQL written for one\ndatabase fails on another for the wrong reason.",
           "type": [
             "string",
             "null"
           ]
         },
         "image": {
-          "default": "postgres:16-alpine",
-          "type": "string"
+          "default": null,
+          "description": "Image of the database server (for SQLite, any image with Python).\nDefault: postgres:16-alpine, mysql:8.4 or python:3.12-slim.",
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "type": "object"
@@ -850,7 +854,7 @@
           "$ref": "#/$defs/MigrationPolicy",
           "default": {
             "database": null,
-            "image": "postgres:16-alpine"
+            "image": null
           }
         },
         "mutation": {
@@ -1815,7 +1819,7 @@
         },
         "migrations": {
           "database": null,
-          "image": "postgres:16-alpine"
+          "image": null
         },
         "mutation": {
           "enabled": false,

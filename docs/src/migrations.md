@@ -28,13 +28,19 @@ reports them too.
 
 ```toml
 [policy.migrations]
-database = "postgres"
-# image = "postgres:16-alpine"
+database = "postgres"        # or "mysql" (also MariaDB) or "sqlite"
+# image = "postgres:16-alpine"  # defaults: postgres:16-alpine, mysql:8.4, python:3.12-slim
 ```
 
+`attestmr init` sets `database` when the repository has migrations and
+names its database in a compose file, an env example, framework settings
+(Laravel, Django, Spring, Rails, Prisma, ASP.NET Core) or a driver
+dependency.
+
 With this set, each new SQL migration (golang-migrate, dbmate or Flyway
-with undo scripts) runs in the sandbox against a fresh Postgres in a second
-container on a private network. The earlier migrations build the schema;
+with undo scripts) runs in the sandbox against a fresh database server in a second
+container on a private network (SQLite needs no server and runs in the
+sandbox itself). The earlier migrations build the schema;
 every table gets 25 rows of synthetic data that fits its column types; then
 the new migration runs up and, if it has one, down. The schema and every
 table's data are compared before and after.
@@ -42,10 +48,13 @@ table's data are compared before and after.
 | Result | Blocks |
 |---|---|
 | round trips: schema and data came back | no |
-| fails on a database with rows, with Postgres's error | yes |
+| fails on a database with rows, with the database's error | yes |
 | down script fails | yes |
 | up then down loses data in a table | yes |
 | down script does not restore the schema | yes |
 
-Only Postgres is supported for proofs so far; SQL for other databases would
-fail on Postgres for the wrong reason, so leave `database` unset for them.
+Set `database` to what production runs: SQL for one database fails on
+another for the wrong reason. Databases behave differently, and the proof
+shows what yours does. Adding a `NOT NULL` column without a default fails
+on Postgres and SQLite once rows exist, but MySQL fills existing rows with
+an empty value and succeeds. SQL Server and Oracle are not supported yet.

@@ -587,28 +587,18 @@ pub struct PolicyRule {
 
 /// Database migrations: static rules always; with `database` set, new SQL
 /// migrations are also run up and down on a real database in the sandbox.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct MigrationPolicy {
-    /// `postgres` to prove migrations on Postgres. Unset: static rules only,
-    /// since SQL for other databases would fail on Postgres for the wrong reason.
+    /// `postgres`, `mysql` (also for MariaDB) or `sqlite` to prove migrations
+    /// on that database. Unset: static rules only, since SQL written for one
+    /// database fails on another for the wrong reason.
     #[serde(default)]
     pub database: Option<String>,
-    #[serde(default = "default_migration_image")]
-    pub image: String,
-}
-
-fn default_migration_image() -> String {
-    "postgres:16-alpine".to_owned()
-}
-
-impl Default for MigrationPolicy {
-    fn default() -> Self {
-        Self {
-            database: None,
-            image: default_migration_image(),
-        }
-    }
+    /// Image of the database server (for SQLite, any image with Python).
+    /// Default: postgres:16-alpine, mysql:8.4 or python:3.12-slim.
+    #[serde(default)]
+    pub image: Option<String>,
 }
 
 /// For organisations that cannot send code outside their network.

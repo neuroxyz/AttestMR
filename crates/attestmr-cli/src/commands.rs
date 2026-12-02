@@ -68,6 +68,9 @@ fn print_profile(
     if let Some(s) = &p.serve_command {
         writeln!(out, "serve:      {s}")?;
     }
+    if let Some(db) = p.database {
+        writeln!(out, "database: {db}")?;
+    }
     if !p.migrations.is_empty() {
         writeln!(out, "migrations: {}", p.migrations.join(", "))?;
     }
@@ -157,6 +160,10 @@ fn config_for(p: &attestmr_analysis::project::ProjectProfile) -> String {
     let old = "sensitive = [\"**/auth/**\", \"**/payments/**\", \"**/migrations/**\"]";
     if !p.sensitive.is_empty() {
         text = text.replace(old, &format!("sensitive = {}", toml_list(&p.sensitive)));
+    }
+    // New migrations are run up and down on the application's own database.
+    if let (Some(db), false) = (p.database, p.migrations.is_empty()) {
+        text.push_str(&format!("\n# Migrations in {} are run on a real {db} in the sandbox.\n[policy.migrations]\ndatabase = \"{db}\"\n", p.migrations.join(", ")));
     }
     text
 }

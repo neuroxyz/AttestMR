@@ -250,3 +250,56 @@ fn vendored_code_and_small_tooling_do_not_count_as_languages() {
     assert_eq!(p.languages, vec![Language::Go]);
     assert_eq!(p.codeowners.as_deref(), Some(".github/CODEOWNERS"));
 }
+
+#[test]
+fn the_application_database_is_found() {
+    type Files<'a> = &'a [(&'a str, &'a str)];
+    let cases: &[(Files, Option<&str>)] = &[
+        (
+            &[
+                ("composer.json", "{}"),
+                (".env.example", "DB_CONNECTION=mysql\nDB_HOST=127.0.0.1\n"),
+            ],
+            Some("mysql"),
+        ),
+        (
+            &[
+                ("pom.xml", "<project/>"),
+                (
+                    "src/main/resources/application.properties",
+                    "spring.datasource.url=jdbc:postgresql://db/app\n",
+                ),
+            ],
+            Some("postgres"),
+        ),
+        (
+            &[
+                ("manage.py", ""),
+                (
+                    "app/settings.py",
+                    "DATABASES = {'default': {'ENGINE': 'django.db.backends.sqlite3'}}\n",
+                ),
+            ],
+            Some("sqlite"),
+        ),
+        (
+            &[(
+                "go.mod",
+                "module x\n\nrequire github.com/jackc/pgx/v5 v5.5.0\n",
+            )],
+            Some("postgres"),
+        ),
+        (
+            &[(
+                "docker-compose.yml",
+                "services:\n  db:\n    image: mariadb:11\n",
+            )],
+            Some("mysql"),
+        ),
+        (&[("package.json", "{\"name\": \"x\"}")], None),
+    ];
+    for (files, want) in cases {
+        let (_d, p) = repo(files);
+        assert_eq!(p.database, *want, "{files:?}");
+    }
+}

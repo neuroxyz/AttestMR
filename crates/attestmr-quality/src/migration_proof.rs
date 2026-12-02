@@ -1,5 +1,5 @@
-//! Proof for SQL migrations: run the new migration on a real Postgres in
-//! the sandbox, with synthetic rows in every table, then its down script,
+//! Proof for SQL migrations: run the new migration on a real database
+//! (Postgres, MySQL/MariaDB or SQLite) in the sandbox, with synthetic rows in every table, then its down script,
 //! and see what survives. "Up then down loses the data in users.email" is a
 //! fact, not an opinion.
 //!
@@ -163,20 +163,254 @@ SELECT line FROM pg_mig_snap ORDER BY 1;
 \o
 "#;
 
-fn script(earlier: &[Migration], m: &Migration) -> String {
-    let mut s = String::from("set -e\nmkdir -p /work/.pg-mig\ncd /work/.pg-mig\nfor i in $(seq 120); do pg_isready -q -h db -U postgres && break; sleep 0.5; done\n");
-    s.push_str("export PGHOST=db PGUSER=postgres PGDATABASE=postgres\nPSQL='psql -X -q -t -A -v ON_ERROR_STOP=1'\n");
-    for i in 0..earlier.len() {
-        s.push_str(&format!("$PSQL -f earlier_{i}.sql > /dev/null 2> earlier.err || {{ echo EARLIER_FAILED; exit 0; }}\n"));
+/// MySQL and MariaDB: the same seed and snapshot as stored procedures,
+/// since MySQL has no anonymous blocks.
+const MYSQL_SEED: &str = r#"
+SET SESSION group_concat_max_len = 1000000;
+DROP PROCEDURE IF EXISTS attestmr_seed;
+DELIMITER //
+CREATE PROCEDURE attestmr_seed()
+BEGIN
+  DECLARE done INT DEFAULT 0;
+  DECLARE tn VARCHAR(255);
+  DECLARE cur CURSOR FOR SELECT table_name FROM information_schema.tables
+    WHERE table_schema = DATABASE() AND table_type = 'BASE TABLE';
+  DECLARE CONTINUE HANDLER FOR NOT FOUND SET done = 1;
+  OPEN cur;
+  l: LOOP
+    FETCH cur INTO tn;
+    IF done THEN LEAVE l; END IF;
+    SELECT GROUP_CONCAT(CONCAT('`', column_name, '`') ORDER BY ordinal_position),
+           GROUP_CONCAT(CASE
+             WHEN data_type IN ('int','bigint','smallint','mediumint','tinyint') THEN 'n'
+             WHEN data_type IN ('decimal','float','double') THEN 'n * 1.5'
+             WHEN data_type IN ('varchar','char','text','tinytext','mediumtext','longtext') THEN 'CONCAT(''v'', n)'
+             WHEN data_type IN ('datetime','timestamp') THEN 'TIMESTAMP(''2024-01-01'') + INTERVAL n HOUR'
+             WHEN data_type = 'date' THEN 'DATE(''2024-01-01'') + INTERVAL n DAY'
+             WHEN data_type = 'json' THEN 'JSON_OBJECT(''n'', n)'
+             ELSE 'NULL' END ORDER BY ordinal_position),
+           SUM(data_type NOT IN ('int','bigint','smallint','mediumint','tinyint','decimal','float','double',
+             'varchar','char','text','tinytext','mediumtext','longtext','datetime','timestamp','date','json'))
+      INTO @cols, @vals, @unknown
+      FROM information_schema.columns
+      WHERE table_schema = DATABASE() AND table_name = tn
+        AND column_default IS NULL AND extra NOT LIKE '%auto_increment%';
+    IF @cols IS NOT NULL AND @unknown = 0 THEN
+      SET @q = CONCAT('INSERT INTO `', tn, '` (', @cols, ') WITH RECURSIVE g(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM g WHERE n < 25) SELECT ', @vals, ' FROM g');
+      PREPARE st FROM @q; EXECUTE st; DEALLOCATE PREPARE st;
+    END IF;
+  END LOOP;
+  CLOSE cur;
+END //
+DELIMITER ;
+SET FOREIGN_KEY_CHECKS = 0;
+CALL attestmr_seed();
+SET FOREIGN_KEY_CHECKS = 1;
+DROP PROCEDURE attestmr_seed;
+"#;
+
+const MYSQL_SNAPSHOT: &str = r#"
+SET SESSION group_concat_max_len = 100000000;
+DROP PROCEDURE IF EXISTS attestmr_snap;
+DELIMITER //
+CREATE PROCEDURE attestmr_snap()
+BEGIN
+  DECLARE done INT DEFAULT 0;
+  DECLARE tn VARCHAR(255);
+  DECLARE cur CURSOR FOR SELECT table_name FROM information_schema.tables
+    WHERE table_schema = DATABASE() AND table_type = 'BASE TABLE';
+  DECLARE CONTINUE HANDLER FOR NOT FOUND SET done = 1;
+  DROP TEMPORARY TABLE IF EXISTS attestmr_lines;
+  CREATE TEMPORARY TABLE attestmr_lines (line TEXT);
+  INSERT INTO attestmr_lines
+    SELECT CONCAT('schema ', table_name, '.', column_name, ' ', column_type, ' ', is_nullable)
+    FROM information_schema.columns WHERE table_schema = DATABASE();
+  OPEN cur;
+  l: LOOP
+    FETCH cur INTO tn;
+    IF done THEN LEAVE l; END IF;
+    SELECT GROUP_CONCAT(CONCAT('COALESCE(CAST(`', column_name, '` AS CHAR), ''~'')') ORDER BY ordinal_position)
+      INTO @cols FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = tn;
+    SET @q = CONCAT('INSERT INTO attestmr_lines SELECT CONCAT(''data ', tn, ' '', COUNT(*), '' '', COALESCE(MD5(GROUP_CONCAT(r ORDER BY r SEPARATOR ''|'')), '''')) FROM (SELECT CONCAT_WS(''|'', ', @cols, ') AS r FROM `', tn, '`) x');
+    PREPARE st FROM @q; EXECUTE st; DEALLOCATE PREPARE st;
+  END LOOP;
+  CLOSE cur;
+  SELECT line FROM attestmr_lines ORDER BY line;
+END //
+DELIMITER ;
+CALL attestmr_snap();
+DROP PROCEDURE attestmr_snap;
+"#;
+
+/// SQLite needs no server: Python's sqlite3 module does all of it.
+const SQLITE_TOOL: &str = r#"import sqlite3, sys, hashlib
+db = sqlite3.connect("/work/.pg-mig/app.db", isolation_level=None)
+def tables():
+    return [r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name")]
+cmd = sys.argv[1]
+if cmd == "run":
+    try:
+        db.executescript(open(sys.argv[2]).read())
+    except sqlite3.Error as e:
+        sys.exit(f"ERROR: {e}")
+elif cmd == "seed":
+    for t in tables():
+        cols, vals, ok = [], [], True
+        for _, name, typ, notnull, default, pk in db.execute(f'PRAGMA table_info("{t}")'):
+            if default is not None or (pk and "INT" in typ.upper()):
+                continue
+            u = typ.upper()
+            if "INT" in u: v = "n"
+            elif any(k in u for k in ("REAL", "FLOA", "DOUB", "NUMERIC", "DECIMAL")): v = "n * 1.5"
+            elif any(k in u for k in ("CHAR", "TEXT", "CLOB")) or u == "": v = "'v' || n"
+            elif "DATE" in u or "TIME" in u: v = "datetime('2024-01-01', '+' || n || ' hours')"
+            elif "BOOL" in u: v = "n % 2"
+            elif "JSON" in u: v = "json_object('n', n)"
+            else:
+                ok = False
+                break
+            cols.append(f'"{name}"')
+            vals.append(v)
+        if ok and cols:
+            db.execute(f'INSERT INTO "{t}" ({",".join(cols)}) WITH RECURSIVE g(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM g WHERE n < 25) SELECT {",".join(vals)} FROM g')
+elif cmd == "snap":
+    lines = []
+    for t in tables():
+        for _, name, typ, notnull, default, pk in db.execute(f'PRAGMA table_info("{t}")'):
+            lines.append(f"schema {t}.{name} {typ.lower()} {'NO' if notnull else 'YES'}")
+        rows = sorted("|".join("~" if c is None else str(c) for c in r) for r in db.execute(f'SELECT * FROM "{t}"'))
+        digest = hashlib.md5("|".join(rows).encode()).hexdigest() if rows else ""
+        lines.append(f"data {t} {len(rows)} {digest}")
+    open(sys.argv[2], "w").write("\n".join(sorted(lines)) + "\n")
+"#;
+
+/// Databases a migration can be proven on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Engine {
+    Postgres,
+    Mysql,
+    Sqlite,
+}
+
+impl Engine {
+    pub fn parse(name: &str) -> Option<Self> {
+        match name.to_ascii_lowercase().as_str() {
+            "postgres" | "postgresql" => Some(Self::Postgres),
+            "mysql" | "mariadb" => Some(Self::Mysql),
+            "sqlite" | "sqlite3" => Some(Self::Sqlite),
+            _ => None,
+        }
     }
-    s.push_str("$PSQL -f seed.sql > /dev/null\n");
-    s.push_str("$PSQL -f snap_before.sql > /dev/null\n");
-    s.push_str("if ! $PSQL -f up.sql > /dev/null 2> up.err; then echo UP_FAILED; exit 0; fi\n");
+
+    pub fn default_image(self) -> &'static str {
+        match self {
+            Self::Postgres => "postgres:16-alpine",
+            Self::Mysql => "mysql:8.4",
+            Self::Sqlite => "python:3.12-slim",
+        }
+    }
+
+    /// Waits for the server and defines the client command.
+    fn prelude(self) -> &'static str {
+        match self {
+            Self::Postgres => "for i in $(seq 120); do pg_isready -q -h db -U postgres && break; sleep 0.5; done\nexport PGHOST=db PGUSER=postgres PGDATABASE=postgres\nPSQL='psql -X -q -t -A -v ON_ERROR_STOP=1'\n",
+            // The init file runs before connections are accepted, so the
+            // first query that succeeds means the account and database exist.
+            Self::Mysql => "for i in $(seq 240); do mysql -h db -u root -N -B -e 'SELECT 1' app >/dev/null 2>&1 && break; sleep 0.5; done\nMYSQL='mysql -h db -u root -N -B --default-character-set=utf8mb4 app'\n",
+            Self::Sqlite => "rm -f app.db\n",
+        }
+    }
+
+    fn run(self, file: &str) -> String {
+        match self {
+            Self::Postgres => format!("$PSQL -f {file}"),
+            Self::Mysql => format!("$MYSQL < {file}"),
+            Self::Sqlite => format!("python3 sqlite_tool.py run {file}"),
+        }
+    }
+
+    fn seed(self) -> String {
+        match self {
+            Self::Postgres | Self::Mysql => self.run("seed.sql"),
+            Self::Sqlite => "python3 sqlite_tool.py seed".into(),
+        }
+    }
+
+    fn snap(self, out: &str) -> String {
+        match self {
+            Self::Postgres => format!("$PSQL -f snap_{out}.sql > /dev/null"),
+            Self::Mysql => format!("$MYSQL < snap.sql > {out}.txt"),
+            Self::Sqlite => format!("python3 sqlite_tool.py snap {out}.txt"),
+        }
+    }
+
+    fn files(self) -> Vec<(&'static str, String)> {
+        match self {
+            Self::Postgres => vec![
+                ("seed.sql", SEED.to_owned()),
+                (
+                    "snap_before.sql",
+                    SNAPSHOT.replace("SNAPFILE", "before.txt"),
+                ),
+                ("snap_after.sql", SNAPSHOT.replace("SNAPFILE", "after.txt")),
+            ],
+            Self::Mysql => vec![
+                ("seed.sql", MYSQL_SEED.to_owned()),
+                ("snap.sql", MYSQL_SNAPSHOT.to_owned()),
+            ],
+            Self::Sqlite => vec![("sqlite_tool.py", SQLITE_TOOL.to_owned())],
+        }
+    }
+
+    /// The database server, on a private network shared only with the runner.
+    fn service(self, image: &str) -> Option<attestmr_sandbox::ServiceSpec> {
+        let (command, user) = match self {
+            // initdb, then the server, both as the image's postgres account,
+            // with data and socket on the writable /tmp. Trusting every host
+            // is safe: the private network holds only these two containers.
+            Self::Postgres => (
+                "initdb -D /tmp/pgdata -U postgres --auth=trust >/dev/null && echo 'host all all all trust' >> /tmp/pgdata/pg_hba.conf && exec postgres -D /tmp/pgdata -c unix_socket_directories=/tmp -c listen_addresses='*' -c fsync=off",
+                "postgres",
+            ),
+            // The image's entrypoint writes outside /tmp, so mysqld runs
+            // directly; a passwordless network account for the same reason.
+            Self::Mysql => (
+                "printf \"CREATE DATABASE IF NOT EXISTS app;\\nCREATE USER IF NOT EXISTS 'root'@'%%';\\nGRANT ALL ON *.* TO 'root'@'%%' WITH GRANT OPTION;\\n\" > /tmp/init.sql && mysqld --initialize-insecure --datadir=/tmp/mysql --user=mysql >/dev/null 2>&1 && exec mysqld --datadir=/tmp/mysql --user=mysql --socket=/tmp/mysqld.sock --pid-file=/tmp/mysqld.pid --bind-address=0.0.0.0 --mysqlx=OFF --skip-log-bin --secure-file-priv= --init-file=/tmp/init.sql",
+                "mysql",
+            ),
+            Self::Sqlite => return None,
+        };
+        Some(attestmr_sandbox::ServiceSpec {
+            image: image.to_owned(),
+            command: vec!["sh".into(), "-c".into(), command.into()],
+            env: Default::default(),
+            alias: "db".into(),
+            user: Some(user.into()),
+        })
+    }
+}
+
+fn script(engine: Engine, earlier: &[Migration], m: &Migration) -> String {
+    let mut s = String::from("set -e\nmkdir -p /work/.pg-mig\ncd /work/.pg-mig\n");
+    s.push_str(engine.prelude());
+    for i in 0..earlier.len() {
+        s.push_str(&format!(
+            "{} > /dev/null 2> earlier.err || {{ echo EARLIER_FAILED; exit 0; }}\n",
+            engine.run(&format!("earlier_{i}.sql"))
+        ));
+    }
+    s.push_str(&format!("{} > /dev/null\n", engine.seed()));
+    s.push_str(&format!("{}\n", engine.snap("before")));
+    s.push_str(&format!(
+        "if ! {} > /dev/null 2> up.err; then echo UP_FAILED; exit 0; fi\n",
+        engine.run("up.sql")
+    ));
     if m.down.is_some() {
-        s.push_str(
-            "if ! $PSQL -f down.sql > /dev/null 2> down.err; then echo DOWN_FAILED; exit 0; fi\n",
-        );
-        s.push_str("$PSQL -f snap_after.sql > /dev/null\n");
+        s.push_str(&format!(
+            "if ! {} > /dev/null 2> down.err; then echo DOWN_FAILED; exit 0; fi\n",
+            engine.run("down.sql")
+        ));
+        s.push_str(&format!("{}\n", engine.snap("after")));
     }
     s.push_str("echo DONE\n");
     s
@@ -190,30 +424,25 @@ fn diff_lines(before: &str, after: &str, prefix: &str) -> Vec<String> {
     b.symmetric_difference(&a).map(|s| s.to_string()).collect()
 }
 
-/// Runs `m` after `earlier` on a fresh Postgres and judges the round trip.
+/// Runs `m` after `earlier` on a fresh database and judges the round trip.
 pub async fn prove(
     sandbox: &dyn attestmr_sandbox::Sandbox,
     config: &attestmr_core::config::SandboxConfig,
+    engine: Engine,
     image: &str,
     earlier: &[Migration],
     m: &Migration,
 ) -> Result<MigrationVerdict, crate::QualityError> {
-    use attestmr_sandbox::{Limits, Network, SandboxSpec, ServiceSpec};
+    use attestmr_sandbox::{Limits, Network, SandboxSpec};
     let tmp = tempfile::tempdir()?;
     let dir = tmp.path().join(".pg-mig");
     std::fs::create_dir_all(&dir)?;
     for (i, e) in earlier.iter().enumerate() {
         std::fs::write(dir.join(format!("earlier_{i}.sql")), &e.up)?;
     }
-    std::fs::write(dir.join("seed.sql"), SEED)?;
-    std::fs::write(
-        dir.join("snap_before.sql"),
-        SNAPSHOT.replace("SNAPFILE", "before.txt"),
-    )?;
-    std::fs::write(
-        dir.join("snap_after.sql"),
-        SNAPSHOT.replace("SNAPFILE", "after.txt"),
-    )?;
+    for (name, text) in engine.files() {
+        std::fs::write(dir.join(name), text)?;
+    }
     std::fs::write(dir.join("up.sql"), &m.up)?;
     if let Some(d) = &m.down {
         std::fs::write(dir.join("down.sql"), d)?;
@@ -221,23 +450,13 @@ pub async fn prove(
 
     let spec = SandboxSpec {
         image: image.to_owned(),
-        command: vec!["sh".into(), "-c".into(), script(earlier, m)],
+        command: vec!["sh".into(), "-c".into(), script(engine, earlier, m)],
         workdir: tmp.path().to_path_buf(),
         env: Default::default(),
-        network: Network::Service(ServiceSpec {
-            image: image.to_owned(),
-            // initdb, then the server, both as the image's postgres account,
-            // with data and socket on the writable /tmp. Trusting every host
-            // is safe: the private network holds only these two containers.
-            command: vec![
-                "sh".into(),
-                "-c".into(),
-                "initdb -D /tmp/pgdata -U postgres --auth=trust >/dev/null && echo 'host all all all trust' >> /tmp/pgdata/pg_hba.conf && exec postgres -D /tmp/pgdata -c unix_socket_directories=/tmp -c listen_addresses='*' -c fsync=off".into(),
-            ],
-            env: Default::default(),
-            alias: "db".into(),
-            user: Some("postgres".into()),
-        }),
+        network: engine
+            .service(image)
+            .map(Network::Service)
+            .unwrap_or(Network::Off),
         limits: Limits::from_config(config),
         output_limit: config.output_limit_bytes,
         mounts: vec![],
@@ -327,7 +546,11 @@ pub async fn check_change(
         .map_err(|e| crate::QualityError::Config(e.to_string()))?;
     let findings = attestmr_analysis::migrations::check(&files);
     let mut proofs = Vec::new();
-    if policy.database.as_deref() == Some("postgres") {
+    if let Some(engine) = policy.database.as_deref().and_then(Engine::parse) {
+        let image = policy
+            .image
+            .clone()
+            .unwrap_or_else(|| engine.default_image().to_owned());
         let new: Vec<&str> = files
             .iter()
             .filter(|f| {
@@ -347,7 +570,8 @@ pub async fn check_change(
                 let Some(pos) = all.iter().position(|m| m.name == name) else {
                     continue;
                 };
-                let verdict = prove(sandbox, config, &policy.image, &all[..pos], &all[pos]).await?;
+                let verdict =
+                    prove(sandbox, config, engine, &image, &all[..pos], &all[pos]).await?;
                 proofs.push(MigrationProof {
                     file: path.to_owned(),
                     verdict,

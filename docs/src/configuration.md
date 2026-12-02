@@ -128,8 +128,8 @@ Database migrations: static rules always; with `database` set, new SQL migration
 
 | Key | Type | Default | Description |
 |---|---|---|---|
-| `database` | string |  | `postgres` to prove migrations on Postgres. Unset: static rules only, since SQL for other databases would fail on Postgres for the wrong reason. |
-| `image` | string | `"postgres:16-alpine"` |  |
+| `database` | string |  | `postgres`, `mysql` (also for MariaDB) or `sqlite` to prove migrations on that database. Unset: static rules only, since SQL written for one database fails on another for the wrong reason. |
+| `image` | string |  | Image of the database server (for SQLite, any image with Python). Default: postgres:16-alpine, mysql:8.4 or python:3.12-slim. |
 
 ## `[policy.mutation]`
 

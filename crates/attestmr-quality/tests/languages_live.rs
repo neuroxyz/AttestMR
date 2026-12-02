@@ -355,8 +355,22 @@ async fn refactors_that_keep_behaviour_pass_and_ones_that_change_it_are_caught()
 }
 
 #[tokio::test]
-async fn migrations_are_run_on_a_real_database() {
-    use attestmr_quality::migration_proof::{prove, Migration, MigrationVerdict};
+async fn migrations_are_run_on_postgres() {
+    migrations_on(attestmr_quality::migration_proof::Engine::Postgres).await;
+}
+
+#[tokio::test]
+async fn migrations_are_run_on_mysql() {
+    migrations_on(attestmr_quality::migration_proof::Engine::Mysql).await;
+}
+
+#[tokio::test]
+async fn migrations_are_run_on_sqlite() {
+    migrations_on(attestmr_quality::migration_proof::Engine::Sqlite).await;
+}
+
+async fn migrations_on(engine: attestmr_quality::migration_proof::Engine) {
+    use attestmr_quality::migration_proof::{prove, Engine, Migration, MigrationVerdict};
     if std::env::var("ATTESTMR_LANG_E2E").as_deref() != Ok("1") {
         eprintln!("skipping: set ATTESTMR_LANG_E2E=1");
         return;
@@ -379,11 +393,12 @@ async fn migrations_are_run_on_a_real_database() {
         up: up.into(),
         down: down.map(String::from),
     };
-    let image = "postgres:16-alpine";
+    let image = engine.default_image();
 
     let ok = prove(
         &sandbox,
         &config,
+        engine,
         image,
         &earlier,
         &m(
@@ -399,6 +414,7 @@ async fn migrations_are_run_on_a_real_database() {
     let lossy = prove(
         &sandbox,
         &config,
+        engine,
         image,
         &earlier,
         &m(
@@ -419,6 +435,7 @@ async fn migrations_are_run_on_a_real_database() {
     let fails = prove(
         &sandbox,
         &config,
+        engine,
         image,
         &earlier,
         &m(
@@ -429,10 +446,15 @@ async fn migrations_are_run_on_a_real_database() {
     .await
     .unwrap();
     eprintln!("not null without default: {fails:?}");
-    assert!(
-        matches!(fails, MigrationVerdict::UpFails { ref error } if error.contains("null")),
-        "{fails:?}"
-    );
+    if engine == Engine::Mysql {
+        // MySQL fills existing rows with the type's implicit default ('').
+        assert_eq!(fails, MigrationVerdict::RoundTrips);
+    } else {
+        assert!(
+            matches!(fails, MigrationVerdict::UpFails { ref error } if error.to_lowercase().contains("null")),
+            "{fails:?}"
+        );
+    }
 }
 
 #[tokio::test]

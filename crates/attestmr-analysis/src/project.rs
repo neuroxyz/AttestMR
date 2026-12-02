@@ -36,6 +36,8 @@ pub struct ProjectProfile {
     pub sensitive: Vec<String>,
     /// Folders with database migrations.
     pub migrations: Vec<String>,
+    /// `postgres`, `mysql` or `sqlite`, from configuration and drivers.
+    pub database: Option<&'static str>,
     /// OpenAPI, GraphQL and protobuf files that describe an API.
     pub api_specs: Vec<String>,
     pub codeowners: Option<String>,
@@ -719,6 +721,119 @@ fn sensitive_paths(repo: &Repo, migrations: &[String]) -> Vec<String> {
     out
 }
 
+/// The database the application uses, from the files that name it: compose
+/// files, env examples, framework settings and database drivers.
+fn database(repo: &Repo) -> Option<&'static str> {
+    const FILES: &[&str] = &[
+        "docker-compose.yml",
+        "docker-compose.yaml",
+        "compose.yml",
+        "compose.yaml",
+        ".env.example",
+        ".env.sample",
+        ".env.dist",
+        "application.properties",
+        "application.yml",
+        "application.yaml",
+        "settings.py",
+        "schema.prisma",
+        "config/database.yml",
+        "appsettings.json",
+        "go.mod",
+        "package.json",
+        "Gemfile",
+        "composer.json",
+        "requirements.txt",
+        "pyproject.toml",
+        "Cargo.toml",
+        "pom.xml",
+        "build.gradle",
+        "build.gradle.kts",
+        "pubspec.yaml",
+    ];
+    // (database, signals), most specific first.
+    const SIGNS: &[(&str, &[&str])] = &[
+        (
+            "postgres",
+            &[
+                "image: postgres",
+                "image: \"postgres",
+                "DB_CONNECTION=pgsql",
+                "postgres://",
+                "postgresql://",
+                "jdbc:postgresql",
+                "django.db.backends.postgresql",
+                "provider = \"postgresql\"",
+                "adapter: postgresql",
+                "UseNpgsql",
+                "Npgsql",
+                "github.com/lib/pq",
+                "jackc/pgx",
+                "\"pg\":",
+                "psycopg",
+                "asyncpg",
+                "gem 'pg'",
+                "gem \"pg\"",
+                "postgresql</artifactId>",
+                "org.postgresql",
+            ],
+        ),
+        (
+            "mysql",
+            &[
+                "image: mysql",
+                "image: mariadb",
+                "image: \"mysql",
+                "DB_CONNECTION=mysql",
+                "mysql://",
+                "jdbc:mysql",
+                "jdbc:mariadb",
+                "django.db.backends.mysql",
+                "provider = \"mysql\"",
+                "adapter: mysql2",
+                "UseMySql",
+                "Pomelo.EntityFrameworkCore.MySql",
+                "go-sql-driver/mysql",
+                "\"mysql2\":",
+                "mysqlclient",
+                "PyMySQL",
+                "gem 'mysql2'",
+                "mysql-connector",
+                "mariadb-java-client",
+            ],
+        ),
+        (
+            "sqlite",
+            &[
+                "DB_CONNECTION=sqlite",
+                "sqlite://",
+                "sqlite:///",
+                "django.db.backends.sqlite3",
+                "provider = \"sqlite\"",
+                "adapter: sqlite3",
+                "UseSqlite",
+                "mattn/go-sqlite3",
+                "\"better-sqlite3\":",
+                "\"sqlite3\":",
+                "gem 'sqlite3'",
+                "sqflite",
+                "xerial</groupId>",
+            ],
+        ),
+    ];
+    let mut text = String::new();
+    for name in FILES {
+        for f in repo.named(name).into_iter().take(3) {
+            text.push_str(&repo.read(f));
+            text.push('\n');
+        }
+    }
+    SIGNS
+        .iter()
+        .find(|(_, signs)| signs.iter().any(|s| text.contains(s)))
+        .map(|(db, _)| *db)
+}
+
 fn migrations(repo: &Repo) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for f in &repo.files {
@@ -808,6 +923,7 @@ pub fn detect(root: &Path) -> ProjectProfile {
         serve_command: c.serve.as_ref().map(|s| s.0.clone()),
         serve_port: c.serve.map(|s| s.1),
         sensitive: sensitive_paths(&repo, &migrations),
+        database: database(&repo),
         migrations,
         api_specs: api_specs(&repo),
         codeowners,
