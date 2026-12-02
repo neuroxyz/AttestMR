@@ -18,6 +18,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   test and serve commands, sensitive paths and migration folders. It notes
   what the Linux sandbox cannot run (iOS apps, Android instrumented tests).
   `--no-detect` writes the plain template.
+- Breaking API changes: OpenAPI, GraphQL and exported-symbol diffs; they
+  block unless the spec asks for a breaking change.
 - Incidents after merge: `attestmr incidents sentry` and `incidents add`
   blame failing lines to the run that introduced them and record whether
   AttestMR had flagged them; `attestmr stats` reports flagged and missed.

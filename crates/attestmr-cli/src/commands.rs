@@ -1354,6 +1354,13 @@ pub fn check(
         )?;
         writeln!(out, "         {}", f.evidence.lines().next().unwrap_or(""))?;
     }
+    let api = attestmr_analysis::api_diff::breaks(&files);
+    if !api.is_empty() {
+        writeln!(out, "{} breaking API change(s)", api.len())?;
+        for b in &api {
+            writeln!(out, "  {}: {}", b.file, b.what)?;
+        }
+    }
     let migrations = attestmr_analysis::migrations::check(&files);
     if !migrations.is_empty() {
         writeln!(out, "{} migration finding(s)", migrations.len())?;

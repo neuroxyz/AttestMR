@@ -1,5 +1,6 @@
 //! Syntax-tree parsing, diff analysis, cheating detection and risk scoring.
 
+pub mod api_diff;
 pub mod backtest;
 pub mod cheating;
 pub mod diff;

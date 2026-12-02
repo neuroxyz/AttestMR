@@ -92,3 +92,15 @@ Each command runs in a fresh container, so package caches are kept under
 `/work/.pg-cache` (Go module cache, Maven and Gradle repositories, NuGet,
 pub, Bundler, Cargo). The install step, the only one with network access,
 fills them, and the offline build and test steps read them.
+
+## Breaking API changes
+
+The test step compares the API before and after the change: OpenAPI
+documents (`openapi.*`, `swagger.*`, YAML or JSON), GraphQL schemas
+(`.graphql`), and the exported functions and classes of the changed code
+files. Removed endpoints, removed response fields, newly required request
+fields or parameters, changed types, removed GraphQL fields, newly required
+arguments, removed exports and changed signatures are listed. They block the
+merge request unless a requirement asks for a breaking change ("breaking
+change", "deprecate", "remove the endpoint", ...). `attestmr check` lists
+them too.

@@ -135,7 +135,18 @@ impl StepHandler for TestStep {
         )
         .await
         .map_err(failed)?;
+        let api_breaks = attestmr_analysis::diff::file_versions(&repo, &ctx.run.base_ref, &branch)
+            .map(|f| attestmr_analysis::api_diff::breaks(&f))
+            .unwrap_or_default();
+        let breaking_requested = spec.requirements.iter().any(|r| {
+            attestmr_analysis::api_diff::breaking_requested(&format!(
+                "{} {}",
+                r.title_en, r.statement
+            ))
+        });
         let summary = serde_json::json!({
+            "api_breaks": api_breaks,
+            "breaking_requested": breaking_requested,
             "migrations": migrations,
             "equivalence": equivalence,
             "branch": branch,

@@ -309,6 +309,17 @@ pub fn render(input: &ReportInput) -> Report {
             "{n} {what} finding(s) could not be read; see the event log"
         ));
     }
+    let api_breaks: Vec<&Value> = test["api_breaks"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .collect();
+    if !api_breaks.is_empty() && test["breaking_requested"] != Value::Bool(true) {
+        blocking.push(format!(
+            "{} breaking API change(s) the spec did not ask for",
+            api_breaks.len()
+        ));
+    }
     let failed_migrations: Vec<&Value> = test["migrations"]["proofs"]
         .as_array()
         .into_iter()
@@ -509,6 +520,23 @@ pub fn render(input: &ReportInput) -> Report {
         md.push('\n');
     }
 
+    if !api_breaks.is_empty() {
+        md.push_str("### Breaking API changes\n\nExisting callers break on these. ");
+        md.push_str(if test["breaking_requested"] == Value::Bool(true) {
+            "The spec asks for a breaking change, so they do not block.\n\n"
+        } else {
+            "The spec does not ask for a breaking change.\n\n"
+        });
+        for b in &api_breaks {
+            let _ = writeln!(
+                md,
+                "- {}: {}",
+                code(b["file"].as_str().unwrap_or("")),
+                esc(b["what"].as_str().unwrap_or(""))
+            );
+        }
+        md.push('\n');
+    }
     let mig_findings = test["migrations"]["findings"]
         .as_array()
         .cloned()

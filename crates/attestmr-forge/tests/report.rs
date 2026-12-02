@@ -513,3 +513,48 @@ fn a_migration_that_loses_data_on_rollback_blocks() {
     );
     assert!(report.markdown.contains("DATA_LOSS"));
 }
+
+#[test]
+fn breaking_api_changes_block_unless_the_spec_asks_for_them() {
+    let spec = common::spec("run-10");
+    let render_with = |requested: bool| {
+        let steps = BTreeMap::from([
+            (
+                StepKind::Code,
+                json!({"branch": "b", "hidden_tests": "passing", "not_delivered": []}),
+            ),
+            (
+                StepKind::Test,
+                json!({"passed": true, "breaking_requested": requested, "api_breaks": [
+                    {"kind": "removed_endpoint", "file": "openapi.yaml", "what": "GET /legacy was removed"}
+                ]}),
+            ),
+            (StepKind::Review, json!({"findings": [], "blocking": false})),
+        ]);
+        render(&ReportInput {
+            run_id: "run-10".into(),
+            spec: &spec,
+            steps,
+            summary: None,
+            usage: vec![],
+            events_url: None,
+            dismissals: vec![],
+            replays: vec![],
+            air_gapped: false,
+            policy: None,
+        })
+    };
+    let r = render_with(false);
+    assert!(
+        r.blocking
+            .iter()
+            .any(|b| b.contains("1 breaking API change(s)")),
+        "{:?}",
+        r.blocking
+    );
+    assert!(r.markdown.contains("GET /legacy was removed"));
+    assert!(!render_with(true)
+        .blocking
+        .iter()
+        .any(|b| b.contains("breaking API")));
+}
