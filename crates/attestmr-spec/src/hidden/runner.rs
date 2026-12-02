@@ -91,6 +91,7 @@ pub async fn run_against_branch(
     }
     let plan = RunPlan {
         service: None,
+        cli_bridge: false,
         install_commands: project.install_commands.clone(),
         serve_command: has_http(&spec.contract)
             .then(|| project.serve_command.clone())
@@ -208,12 +209,12 @@ async fn black_box_plan(
     let Some(lang) = project.languages.first().copied() else {
         return Ok(None);
     };
-    let Some(serve) = &project.serve_command else {
-        return Ok(None);
-    };
+    // HTTP endpoints need the server; CLI commands need the command and the bridge.
+    let http = has_http(&spec.contract) && project.serve_command.is_some();
+    let cli = has_cli(&spec.contract) && project.cli_command.is_some();
     if has_function_tests(lang)
         || suite.language != crate::hidden::TestLanguage::Python
-        || !has_http(&spec.contract)
+        || !(http || cli)
     {
         return Ok(None);
     }
@@ -248,14 +249,23 @@ async fn black_box_plan(
             )));
         }
     }
+    let serve = project.serve_command.clone().filter(|_| http);
+    let command = match (cli, project.cli_command.as_deref()) {
+        (true, Some(c)) => {
+            crate::hidden::bridge::write_scripts(work)?;
+            crate::hidden::bridge::service_command(serve.as_deref(), c)
+        }
+        _ => serve.clone().unwrap_or_default(),
+    };
     Ok(Some(RunPlan {
         install_commands: Vec::new(),
-        serve_command: None,
+        serve_command: serve,
         serve_port: project.serve_port,
         cli_command: None,
+        cli_bridge: cli,
         service: Some(ServiceSpec {
             image,
-            command: vec!["sh".into(), "-c".into(), serve.clone()],
+            command: vec!["sh".into(), "-c".into(), command],
             env,
             alias: "app".into(),
             user: None,

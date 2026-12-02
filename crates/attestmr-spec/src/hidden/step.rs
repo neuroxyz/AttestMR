@@ -116,8 +116,10 @@ impl StepHandler for HiddenTestsStep {
         // Services in other languages get black-box tests in Python against
         // their HTTP endpoints, run with the service in its own container.
         let black_box = detected.is_none()
-            && super::workspace::has_http(&spec.contract)
-            && s.config.project.serve_command.is_some();
+            && ((super::workspace::has_http(&spec.contract)
+                && s.config.project.serve_command.is_some())
+                || (super::workspace::has_cli(&spec.contract)
+                    && s.config.project.cli_command.is_some()));
         let Some(conv) = detected.or_else(|| {
             black_box.then(|| conventions::TestConventions {
                 language: super::model::TestLanguage::Python,
@@ -131,9 +133,13 @@ impl StepHandler for HiddenTestsStep {
         };
         let spec = if black_box {
             let mut s = spec.clone();
-            s.contract
-                .items
-                .retain(|i| matches!(i, crate::contract::ContractItem::HttpEndpoint { .. }));
+            s.contract.items.retain(|i| {
+                matches!(
+                    i,
+                    crate::contract::ContractItem::HttpEndpoint { .. }
+                        | crate::contract::ContractItem::CliCommand { .. }
+                )
+            });
             s
         } else {
             spec

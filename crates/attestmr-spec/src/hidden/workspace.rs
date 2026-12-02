@@ -77,6 +77,15 @@ def run_cli():
     """run_cli(*args, input=None) -> (exit_code, stdout, stderr)."""
 
     def run(*args, input=None):
+        bridge = os.environ.get("ATTESTMR_CLI_BRIDGE")
+        if bridge:
+            # The CLI runs in the application's own container; see the bridge.
+            import urllib.request
+            data = input.encode() if isinstance(input, str) else (input or b"")
+            body = "\n".join([str(len(args))] + [str(a).encode().hex() for a in args] + [data.hex()])
+            with urllib.request.urlopen(urllib.request.Request(bridge, data=body.encode(), method="POST"), timeout=90) as r:
+                code, out, err = (r.read().decode().split("\n") + ["", "", ""])[:3]
+            return int(code), bytes.fromhex(out).decode(errors="replace"), bytes.fromhex(err).decode(errors="replace")
         cmd = shlex.split(os.environ.get("ATTESTMR_CLI", "false")) + [str(a) for a in args]
         p = subprocess.run(cmd, input=input, capture_output=True, text=True, timeout=60)
         return p.returncode, p.stdout, p.stderr
@@ -145,6 +154,8 @@ pub struct RunPlan {
     /// The application under test in its own container (black-box tests of
     /// a service written in another language); it listens on `serve_port`.
     pub service: Option<attestmr_sandbox::ServiceSpec>,
+    /// The service also runs the CLI bridge.
+    pub cli_bridge: bool,
 }
 
 pub fn has_http(contract: &InterfaceContract) -> bool {
@@ -305,6 +316,7 @@ pub fn write_stubs(
         serve_port: port,
         cli_command: has_cli(contract).then(|| format!("{runtime} /work/{STUB_DIR}/cli.{ext}")),
         service: None,
+        cli_bridge: false,
     })
 }
 
@@ -397,7 +409,23 @@ pub async fn run_tests(
     if let Some(cli) = &plan.cli_command {
         script.push_str(&format!("export ATTESTMR_CLI={}\n", quote(cli)));
     }
-    if let Some(svc) = &plan.service {
+    if let (Some(svc), true) = (&plan.service, plan.cli_bridge) {
+        let port = crate::hidden::bridge::PORT;
+        script.push_str(&format!(
+            "export ATTESTMR_CLI_BRIDGE=http://{}:{port}/\n",
+            svc.alias
+        ));
+        script.push_str(&format!(
+            "python -c \"import socket,time\nfor _ in range(1800):\n    try:\n        socket.create_connection(('{a}',{port}),0.2).close(); break\n    except OSError: time.sleep(0.1)\"\n",
+            a = svc.alias
+        ));
+    }
+    // With a service container, serve_command only says that it serves HTTP.
+    if let Some(svc) = plan
+        .service
+        .as_ref()
+        .filter(|_| plan.serve_command.is_some())
+    {
         script.push_str(&format!(
             "export ATTESTMR_BASE_URL=http://{}:{}\n",
             svc.alias, plan.serve_port

@@ -104,3 +104,14 @@ arguments, removed exports and changed signatures are listed. They block the
 merge request unless a requirement asks for a breaking change ("breaking
 change", "deprecate", "remove the endpoint", ...). `attestmr check` lists
 them too.
+
+## Hidden tests for command-line programs
+
+For languages without Python or TypeScript conventions, hidden tests of
+`cli_command` contract items are black-box Python tests. The program runs
+in its own image, in a service container next to the tests, behind a small
+bridge that runs `project.cli_command` once per call with the test's
+arguments and input and returns exit code, stdout and stderr. The bridge
+exists in Perl, Python and PHP, so it works in Debian, Ubuntu and Alpine
+based images. Set `project.cli_command` to the built program, for example
+`/work/.pg-cache/cart` after `go build -o /work/.pg-cache/cart .`.

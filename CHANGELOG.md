@@ -18,6 +18,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   test and serve commands, sensitive paths and migration folders. It notes
   what the Linux sandbox cannot run (iOS apps, Android instrumented tests).
   `--no-detect` writes the plain template.
+- Hidden tests of command-line programs in every language: the program
+  runs in its own image behind a small bridge the tests call.
 - `attestmr spec update` lists the code and tests each changed requirement
   touches, through the interface contract, as the follow-up plan.
 - Incremental re-checks: scanner findings are cached per file content, so

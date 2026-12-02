@@ -1,6 +1,7 @@
 //! Hidden acceptance tests: an exam the coder never sees.
 
 pub mod author;
+pub mod bridge;
 pub mod conventions;
 pub mod lint;
 pub mod model;
