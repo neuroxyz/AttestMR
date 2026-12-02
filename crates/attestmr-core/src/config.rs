@@ -1109,6 +1109,10 @@ pub struct ReviewPolicy {
     /// canary costs one more review. Results show in `attestmr stats`.
     #[serde(default)]
     pub canary_rate: f64,
+    /// After a push, review again only the files whose change differs from
+    /// the last review of the same branch; findings elsewhere carry over.
+    #[serde(default = "default_true")]
+    pub incremental: bool,
 }
 
 fn default_fix_loops() -> u32 {
@@ -1129,6 +1133,7 @@ impl Default for ReviewPolicy {
             context_budget_chars: default_context_budget(),
             proof_runs: default_proof_runs(),
             canary_rate: 0.0,
+            incremental: true,
         }
     }
 }

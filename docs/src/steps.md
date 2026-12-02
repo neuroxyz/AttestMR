@@ -49,6 +49,12 @@ When a merge request is checked again after a push, files whose content
 scanner configuration reuse that scan's findings; only the other files are
 scanned again. The step output says how many scans were reused
 (`reused_scans`). Secret scanning and dependency checks look at commits and
-manifests and always run. Proven review findings are replayed rather than
-rediscovered: `attestmr verify` re-runs their proofs on the new head and
-drops the ones that now pass.
+manifests and always run. The model review works the same way: each changed file's part of
+the diff is hashed together with the spec, and only files whose hash
+differs from the last review of the same branch go to the reviewers again.
+Findings on the other files carry over with their proofs, which were
+verified on exactly that code; the report says how many. When nothing
+changed, no reviewer is called. The reviewers still get related code from
+unchanged files as context. Turn it off with
+`[policy.review] incremental = false`. `attestmr verify` re-runs proven
+findings' proofs on a new head and drops the ones that now pass.

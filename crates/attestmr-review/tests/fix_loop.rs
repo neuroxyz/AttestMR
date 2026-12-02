@@ -58,6 +58,13 @@ fn review_reply() -> String {
 }
 
 async fn run_loop(agent_fixes: bool) -> (serde_json::Value, Arc<FakeLlm>, tempfile::TempDir) {
+    run_loop_n(agent_fixes, 1).await
+}
+
+async fn run_loop_n(
+    agent_fixes: bool,
+    runs: usize,
+) -> (serde_json::Value, Arc<FakeLlm>, tempfile::TempDir) {
     let repo = tempfile::tempdir().unwrap();
     git(repo.path(), &["init", "-q", "-b", "main"]);
     std::fs::create_dir_all(repo.path().join("src")).unwrap();
@@ -214,11 +221,27 @@ async fn run_loop(agent_fixes: bool) -> (serde_json::Value, Arc<FakeLlm>, tempfi
         StepKind::Review,
         Arc::new(ReviewStep(Arc::new(ReviewServices { code, security }))),
     );
-    let run = Pipeline::new(store, reg, BudgetConfig::default())
-        .drive(run.id)
-        .await
-        .unwrap();
+    let pipeline = Pipeline::new(store.clone(), reg, BudgetConfig::default());
+    let mut run = pipeline.drive(run.id).await.unwrap();
     assert_eq!(run.status, RunStatus::Completed, "{:?}", run.steps);
+    // Later runs of the same branch, as after a push that changed nothing here.
+    for _ in 1..runs {
+        let next = store
+            .create_run(NewRun {
+                repo: repo.path().display().to_string(),
+                base_ref: "main".into(),
+                plan: vec![StepKind::Code, StepKind::Review],
+            })
+            .await
+            .unwrap();
+        let mut again = spec.clone();
+        again.run_id = next.id.to_string();
+        let dir = SpecDir::new(data.path(), &next.id.to_string());
+        dir.write(&again).unwrap();
+        attestmr_spec::approve(&dir, "a", &[], true).unwrap();
+        run = pipeline.drive(next.id).await.unwrap();
+        assert_eq!(run.status, RunStatus::Completed, "{:?}", run.steps);
+    }
     (
         run.step(StepKind::Review).unwrap().output.clone().unwrap(),
         reviewer,
@@ -259,4 +282,16 @@ async fn loop_stops_after_max_rounds() {
     assert_eq!(out["rounds"], 3, "initial review + 2 fix rounds");
     assert_eq!(out["blocking"], true);
     assert_eq!(reviewer.calls().len(), 3);
+}
+
+#[tokio::test]
+async fn an_unchanged_branch_is_not_reviewed_again() {
+    let (out, reviewer, _repo) = run_loop_n(true, 2).await;
+    assert_eq!(
+        reviewer.calls().len(),
+        2,
+        "two reviews in the first run, none in the second"
+    );
+    assert_eq!(out["rounds"], 1);
+    assert_eq!(out["blocking"], false);
 }

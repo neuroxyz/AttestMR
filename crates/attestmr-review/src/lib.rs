@@ -3,6 +3,7 @@
 pub mod canary;
 pub mod claims;
 pub mod debate;
+pub mod incremental;
 pub mod inputs;
 pub mod model;
 pub mod replay;

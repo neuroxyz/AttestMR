@@ -163,6 +163,7 @@ Timing changed functions on the old and new code.
 | `add_regression_tests` | boolean | `false` | Add verified proof tests to the MR as regression tests, in a separate commit. |
 | `canary_rate` | number | `0.0` | Share of runs (0 to 1) that also get a canary: a known bug planted in a copy of the change, to measure whether the reviewers catch it. Each canary costs one more review. Results show in `attestmr stats`. |
 | `context_budget_chars` | integer | `24000` | Characters of related code (definitions and callers) given to reviewers. |
+| `incremental` | boolean | `true` | After a push, review again only the files whose change differs from the last review of the same branch; findings elsewhere carry over. |
 | `max_fix_loops` | integer | `2` | Rounds of "fix the proven findings, then review again". |
 | `proof_runs` | integer | `3` | Each proof runs this many times; inconsistent results mean flaky, rejected. |
 

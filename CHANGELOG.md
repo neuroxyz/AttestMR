@@ -26,8 +26,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   runs in its own image behind a small bridge the tests call.
 - `attestmr spec update` lists the code and tests each changed requirement
   touches, through the interface contract, as the follow-up plan.
-- Incremental re-checks: scanner findings are cached per file content, so
-  a push re-scans only the files it changed.
+- Incremental re-checks: after a push, scanners and the model review look
+  only at files whose change differs; earlier findings on the other files
+  carry over (`policy.review.incremental`).
 - Performance regressions: changed Python functions are timed on both
   versions in alternating runs; a slowdown is reported only at p < 0.01 and
   20% or more (`policy.performance`, `attestmr perf`).

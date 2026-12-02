@@ -557,6 +557,12 @@ pub fn render(input: &ReportInput) -> Report {
         }
         md.push('\n');
     }
+    if let Some(n) = review["reused_findings"].as_u64().filter(|n| *n > 0) {
+        let _ = writeln!(
+            md,
+            "> {n} review finding(s) carried over from the last review of this branch: their files did not change since.\n"
+        );
+    }
     let pii: Vec<&Value> = review["personal_data_flows"]
         .as_array()
         .into_iter()

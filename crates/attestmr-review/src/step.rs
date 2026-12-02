@@ -184,6 +184,8 @@ impl StepHandler for ReviewStep {
         let mut history = Vec::new();
         let mut neutralized = 0usize;
         let mut privacy: Vec<attestmr_analysis::privacy::PiiFlow> = Vec::new();
+        let mut diff_hashes = std::collections::BTreeMap::new();
+        let mut reused_findings = 0usize;
 
         for round in 0..=policy.max_fix_loops {
             let tmp = tempfile::tempdir().map_err(failed)?;
@@ -229,8 +231,30 @@ impl StepHandler for ReviewStep {
             // Text in the change that talks to the reviewer is replaced before
             // any reviewer sees it; the cheat_check step reports the original.
             use attestmr_analysis::cheating::rules_manipulation::neutralize;
-            let (diff, n_diff) =
-                neutralize(&raw_diff(&repo, &ctx.run.base_ref, &branch).map_err(failed)?);
+            let full = raw_diff(&repo, &ctx.run.base_ref, &branch).map_err(failed)?;
+            diff_hashes = crate::incremental::hashes(&full, &{
+                // The run id is part of the spec; only its content matters here.
+                let mut same = spec.clone();
+                same.run_id.clear();
+                same.hash()
+            });
+            // After a push, only files whose change differs from the last
+            // review of this branch are reviewed again.
+            let mut reused = Vec::new();
+            let mut to_review: Option<std::collections::BTreeSet<String>> = None;
+            if round == 0 && policy.incremental {
+                if let Some((hashes, findings)) = last_review(ctx, &branch).await {
+                    let p = crate::incremental::plan(&hashes, &findings, &diff_hashes);
+                    reused = p.reused;
+                    to_review = Some(p.review);
+                }
+            }
+            reused_findings = reused.len();
+            let full = match &to_review {
+                Some(files) => crate::incremental::only(&full, files),
+                None => full,
+            };
+            let (diff, n_diff) = neutralize(&full);
             let (context, n_context) = neutralize(&context);
             let (visible_tests, n_tests) = neutralize(&visible_tests);
             neutralized = neutralized.max(n_diff + n_context + n_tests);
@@ -255,8 +279,17 @@ impl StepHandler for ReviewStep {
                 head: head_dir.clone(),
                 base: base_dir.clone(),
             };
-            tiers = debate(&input, &reviewers, &runner, policy.proof_runs).await?;
-            if round == 0 && crate::canary::chosen(&ctx.run.id.to_string(), policy.canary_rate) {
+            if to_review.as_ref().is_some_and(|f| f.is_empty()) {
+                // Nothing changed since the last review: its findings stand.
+                tiers = reused;
+            } else {
+                tiers = debate(&input, &reviewers, &runner, policy.proof_runs).await?;
+                tiers.extend(reused);
+            }
+            if round == 0
+                && to_review.as_ref().is_none_or(|f| !f.is_empty())
+                && crate::canary::chosen(&ctx.run.id.to_string(), policy.canary_rate)
+            {
                 run_canary(
                     ctx,
                     &repo,
@@ -398,8 +431,43 @@ impl StepHandler for ReviewStep {
             "related_incidents": history,
             "neutralized_lines": neutralized,
             "personal_data_flows": privacy,
+            "branch": branch,
+            "diff_hashes": diff_hashes,
+            "reused_findings": reused_findings,
         })))
     }
+}
+
+/// Diff hashes and findings of the latest completed review of `branch` in
+/// the same repository against the same base.
+async fn last_review(
+    ctx: &StepContext,
+    branch: &str,
+) -> Option<(
+    std::collections::BTreeMap<String, String>,
+    Vec<TieredFinding>,
+)> {
+    for (id, _, _) in ctx.store.list_runs(200).await.ok()? {
+        if id == ctx.run.id {
+            continue;
+        }
+        let Ok(run) = ctx.store.load_run(id).await else {
+            continue;
+        };
+        if run.repo != ctx.run.repo || run.base_ref != ctx.run.base_ref {
+            continue;
+        }
+        let Some(out) = run.step(StepKind::Review).and_then(|s| s.output.as_ref()) else {
+            continue;
+        };
+        if out["branch"].as_str() != Some(branch) {
+            continue;
+        }
+        let hashes = serde_json::from_value(out["diff_hashes"].clone()).ok()?;
+        let findings = serde_json::from_value(out["findings"].clone()).ok()?;
+        return Some((hashes, findings));
+    }
+    None
 }
 
 /// Plants a known bug in a copy of the change, reviews the copy the same way,

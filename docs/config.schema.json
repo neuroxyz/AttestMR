@@ -890,6 +890,7 @@
             "add_regression_tests": false,
             "canary_rate": 0.0,
             "context_budget_chars": 24000,
+            "incremental": true,
             "max_fix_loops": 2,
             "proof_runs": 3
           }
@@ -1344,6 +1345,11 @@
           "format": "uint",
           "minimum": 0,
           "type": "integer"
+        },
+        "incremental": {
+          "default": true,
+          "description": "After a push, review again only the files whose change differs from\nthe last review of the same branch; findings elsewhere carry over.",
+          "type": "boolean"
         },
         "max_fix_loops": {
           "default": 2,
@@ -1830,6 +1836,7 @@
           "add_regression_tests": false,
           "canary_rate": 0.0,
           "context_budget_chars": 24000,
+          "incremental": true,
           "max_fix_loops": 2,
           "proof_runs": 3
         },
