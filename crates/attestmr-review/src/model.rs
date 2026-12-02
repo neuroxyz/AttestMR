@@ -53,8 +53,14 @@ pub struct ReproFile {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "type")]
 pub enum Proof {
-    /// A test that should pass if the code were correct.
-    FailingTest { language: String, code: String },
+    /// A test that should pass if the code were correct. Outside Python and
+    /// TypeScript, `path` says where the test file goes in the repository.
+    FailingTest {
+        language: String,
+        code: String,
+        #[serde(default)]
+        path: Option<String>,
+    },
     /// A script showing a crash, wrong output or exploit.
     ReproScript {
         command: String,

@@ -187,6 +187,13 @@ impl StepHandler for ReviewStep {
         let mut diff_hashes = std::collections::BTreeMap::new();
         let mut reused_findings = 0usize;
 
+        use attestmr_core::config::Language;
+        let native_language = config.project.languages.first().copied().filter(|l| {
+            !matches!(
+                l,
+                Language::Python | Language::Typescript | Language::Javascript
+            )
+        });
         for round in 0..=policy.max_fix_loops {
             let tmp = tempfile::tempdir().map_err(failed)?;
             let (base_dir, head_dir, _) = attestmr_security::scanners::checkouts(
@@ -268,16 +275,27 @@ impl StepHandler for ReviewStep {
                 conventions: attestmr_learn::conventions::ConventionStore::new(&s.code.data_dir, &repo)
                     .active()
                     .unwrap_or_default(),
+                proof_guidance: native_language.and_then(crate::native_proof::guidance).map(String::from),
             };
             let language = conventions::detect(&head_dir, &config.project.languages)
                 .map(|c| c.language)
                 .unwrap_or(TestLanguage::Python);
+            // Outside Python and TypeScript, proofs are tests in the project's
+            // own framework, built with its own toolchain and services.
+            let native = match native_language {
+                Some(l) => Some(
+                    crate::native_proof::NativeProofs::new(&config.project, &config.sandbox, l)
+                        .map_err(failed)?,
+                ),
+                None => None,
+            };
             let runner = SandboxRunner {
                 sandbox: s.code.sandbox.as_ref(),
                 config: &config.sandbox,
                 language,
                 head: head_dir.clone(),
                 base: base_dir.clone(),
+                native: native.as_ref(),
             };
             if to_review.as_ref().is_some_and(|f| f.is_empty()) {
                 // Nothing changed since the last review: its findings stand.

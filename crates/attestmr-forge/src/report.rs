@@ -187,7 +187,14 @@ fn parse_counted<T: serde::de::DeserializeOwned>(v: &Value) -> (Vec<T>, usize) {
 
 fn proof_markdown(proof: &Proof) -> String {
     match proof {
-        Proof::FailingTest { language, code } => fence(language, code),
+        Proof::FailingTest {
+            language,
+            code: body,
+            path,
+        } => match path {
+            Some(p) => format!("Test file {}:\n\n{}", code(p), fence(language, body)),
+            None => fence(language, body),
+        },
         Proof::ScannerRef {
             finding_id,
             exploit_test,

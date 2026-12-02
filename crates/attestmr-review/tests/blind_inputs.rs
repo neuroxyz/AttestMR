@@ -54,6 +54,7 @@ fn context_has_definitions_and_callers_and_no_transcript() {
         prior_findings: "[]".into(),
         history_notes: "[]".into(),
         conventions: vec![],
+        proof_guidance: None,
     };
     let (system, user) = render(&input);
     let all = format!("{system}{user}");

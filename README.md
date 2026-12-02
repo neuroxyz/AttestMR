@@ -93,11 +93,12 @@ pipeline adds hidden acceptance tests and reviews with executable proofs.
 | Dart | HTTP, CLI | ✓ pure Dart | pub.dev |
 | C, C++ | HTTP, CLI | – | – |
 
-Builds, tests, coverage, mutation testing, cheating detection and security
-scanners run for all of them in the sandbox. Review proofs (a failing test
-behind a blocking comment) currently run as Python or TypeScript tests, so
-in other languages review findings stay non-blocking unless a scanner
-backs them.
+Builds, tests, coverage, mutation testing, cheating detection, security
+scanners and the proof-based review run for all of them in the sandbox.
+Review proofs are tests in the project's own framework (JUnit, `go test`,
+xUnit, PHPUnit, RSpec, ...), built with its own toolchain; C and C++ use
+repro scripts. Databases, caches and brokers the code needs run next to the
+tests ([services](docs/src/services.md)).
 "Functions" means hidden tests call the code directly; "HTTP, CLI" means
 they test the running service or the program from outside.
 

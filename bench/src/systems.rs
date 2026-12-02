@@ -298,6 +298,7 @@ pub async fn prepare(repo: &Path, mr: &Mr, budget: usize) -> anyhow::Result<Prep
         prior_findings: "[]".into(),
         history_notes: "[]".into(),
         conventions: vec![],
+        proof_guidance: None,
     };
     let changed = changed_map.files.keys().cloned().collect();
     Ok(Prepared {
@@ -536,6 +537,7 @@ async fn run_inner(
                 language,
                 head: prepared.head.clone(),
                 base: prepared.base.clone(),
+                native: None,
             };
             let reviewers = Reviewers {
                 a: &ca,

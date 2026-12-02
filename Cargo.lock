@@ -465,6 +465,7 @@ dependencies = [
  "attestmr-workers",
  "hex",
  "ignore",
+ "regex",
  "schemars",
  "serde",
  "serde_json",

@@ -6,6 +6,7 @@ pub mod debate;
 pub mod incremental;
 pub mod inputs;
 pub mod model;
+pub mod native_proof;
 pub mod replay;
 pub mod step;
 pub mod summary;

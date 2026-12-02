@@ -904,12 +904,17 @@ pub async fn proof_run(ctx: &Context, id: &str, finding: &str, out: &mut impl Wr
         .map(|c| c.language)
         .unwrap_or(attestmr_spec::hidden::TestLanguage::Python);
     let services = ctx.services().await?;
+    let native = attestmr_review::native_proof::NativeProofs::for_project(
+        &ctx.config.project,
+        &ctx.config.sandbox,
+    )?;
     let runner = SandboxRunner {
         sandbox: services.code.sandbox.as_ref(),
         config: &ctx.config.sandbox,
         language,
         head,
         base,
+        native: native.as_ref(),
     };
     let on_head = runner.run(&proof, Revision::Head).await;
     let on_base = runner.run(&proof, Revision::Base).await;
@@ -1041,12 +1046,17 @@ pub async fn verify(ctx: &Context, id: Option<&str>, out: &mut impl Write) -> Re
             attestmr_spec::hidden::conventions::detect(&head, &ctx.config.project.languages)
                 .map(|c| c.language)
                 .unwrap_or(attestmr_spec::hidden::TestLanguage::Python);
+        let native = attestmr_review::native_proof::NativeProofs::for_project(
+            &ctx.config.project,
+            &ctx.config.sandbox,
+        )?;
         let runner = SandboxRunner {
             sandbox: services.code.sandbox.as_ref(),
             config: &ctx.config.sandbox,
             language,
             head,
             base,
+            native: native.as_ref(),
         };
         for r in replay(&runner, &tiers, &sha).await {
             checked += 1;
@@ -1880,12 +1890,17 @@ pub async fn prove_comments(
     let language = attestmr_spec::hidden::conventions::detect(&head, &ctx.config.project.languages)
         .map(|c| c.language)
         .unwrap_or(attestmr_spec::hidden::TestLanguage::Python);
+    let native = attestmr_review::native_proof::NativeProofs::for_project(
+        &ctx.config.project,
+        &ctx.config.sandbox,
+    )?;
     let runner = attestmr_review::verify::SandboxRunner {
         sandbox: services.code.sandbox.as_ref(),
         config: &ctx.config.sandbox,
         language,
         head,
         base,
+        native: native.as_ref(),
     };
     let model = services
         .hidden

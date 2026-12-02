@@ -90,6 +90,7 @@ fn finding(marker: &str) -> ReviewFinding {
         proof: Proof::FailingTest {
             language: "python".into(),
             code: format!("{marker}\ndef test_x():\n    assert price(100, 'GOLD') == 80\n"),
+            path: None,
         },
     }
 }

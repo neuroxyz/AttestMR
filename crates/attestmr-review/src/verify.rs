@@ -235,6 +235,9 @@ pub struct SandboxRunner<'a> {
     pub language: TestLanguage,
     pub head: PathBuf,
     pub base: PathBuf,
+    /// Proofs in the project's own language and build, for repositories
+    /// that are not Python or TypeScript.
+    pub native: Option<&'a crate::native_proof::NativeProofs>,
 }
 
 fn classify(outcome: Option<&Outcome>, timed_out: bool) -> RunOutcome {
@@ -390,36 +393,39 @@ impl SandboxRunner<'_> {
         };
         match self.sandbox.run(&spec).await {
             Ok(out) if out.timed_out => RunOutcome::Timeout,
-            Ok(out) => {
-                let reproduced = match (
-                    &signal.exit_code,
-                    &signal.stdout_contains,
-                    &signal.stderr_contains,
-                ) {
-                    // No signal named: any failure counts.
-                    (None, None, None) => !out.success(),
-                    (code, stdout, stderr) => {
-                        code.is_none_or(|c| out.exit_code == Some(c))
-                            && stdout
-                                .as_ref()
-                                .is_none_or(|s| out.stdout.contains(s.as_str()))
-                            && stderr
-                                .as_ref()
-                                .is_none_or(|s| out.stderr.contains(s.as_str()))
-                    }
-                };
-                if reproduced {
-                    RunOutcome::Reproduced
-                } else {
-                    RunOutcome::NotReproduced
-                }
-            }
+            Ok(out) => signal_outcome(&out, signal),
             Err(e) => RunOutcome::Other(e.to_string()),
         }
     }
 }
 
-fn copy_tree(from: &Path, to: &Path) -> std::io::Result<()> {
+/// Whether a repro script's run showed the signal it promised.
+fn signal_outcome(out: &attestmr_sandbox::Output, signal: &ExpectedSignal) -> RunOutcome {
+    let reproduced = match (
+        &signal.exit_code,
+        &signal.stdout_contains,
+        &signal.stderr_contains,
+    ) {
+        // No signal named: any failure counts.
+        (None, None, None) => !out.success(),
+        (code, stdout, stderr) => {
+            code.is_none_or(|c| out.exit_code == Some(c))
+                && stdout
+                    .as_ref()
+                    .is_none_or(|s| out.stdout.contains(s.as_str()))
+                && stderr
+                    .as_ref()
+                    .is_none_or(|s| out.stderr.contains(s.as_str()))
+        }
+    };
+    if reproduced {
+        RunOutcome::Reproduced
+    } else {
+        RunOutcome::NotReproduced
+    }
+}
+
+pub(crate) fn copy_tree(from: &Path, to: &Path) -> std::io::Result<()> {
     std::fs::create_dir_all(to)?;
     for entry in std::fs::read_dir(from)? {
         let entry = entry?;
@@ -444,6 +450,41 @@ impl ProofRunner for SandboxRunner<'_> {
             Revision::Head => self.head.clone(),
             Revision::Base => self.base.clone(),
         };
+        if let Some(native) = self.native {
+            match proof {
+                Proof::FailingTest { code, path, .. } => {
+                    let Some(path) = path else {
+                        return RunOutcome::Other(
+                            "a test in this repository's language needs a `path` for the file"
+                                .into(),
+                        );
+                    };
+                    return native
+                        .run_test(&root, revision, path, code, self.sandbox, self.config)
+                        .await;
+                }
+                Proof::Counterexample { .. } => {
+                    return RunOutcome::Other(
+                        "write the counterexample as a FailingTest in this repository's test framework".into(),
+                    );
+                }
+                Proof::ReproScript {
+                    command,
+                    files,
+                    expected_signal,
+                } => {
+                    return match native
+                        .run_script(&root, revision, command, files, self.sandbox, self.config)
+                        .await
+                    {
+                        Ok(out) if out.timed_out => RunOutcome::Timeout,
+                        Ok(out) => signal_outcome(&out, expected_signal),
+                        Err(o) => o,
+                    };
+                }
+                _ => {}
+            }
+        }
         match proof {
             Proof::FailingTest { code, .. }
             | Proof::ScannerRef {

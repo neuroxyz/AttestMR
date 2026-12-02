@@ -52,6 +52,7 @@ async fn real_pytest_classifies_proofs() {
         language: TestLanguage::Python,
         head: head.path().into(),
         base: base.path().into(),
+        native: None,
     };
 
     let good = Proof::FailingTest {
@@ -59,6 +60,7 @@ async fn real_pytest_classifies_proofs() {
         code:
             "from pricing import price\n\ndef test_gold():\n    assert price(100, 'GOLD') == 80\n"
                 .into(),
+        path: None,
     };
     assert_eq!(
         runner.run(&good, Revision::Head).await,
@@ -73,6 +75,7 @@ async fn real_pytest_classifies_proofs() {
         language: "python".into(),
         code: "from pricng import price\n\ndef test_gold():\n    assert price(100, 'GOLD') == 80\n"
             .into(),
+        path: None,
     };
     assert!(
         matches!(

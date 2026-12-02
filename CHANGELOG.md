@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Review proofs in every language: a test in the project's own framework
+  (JUnit, go test, cargo test, xUnit, PHPUnit, RSpec, dart test, XCTest),
+  compiled and run with its own build and services. Only a failure the
+  test framework reports counts; build and runner failures do not.
 - Databases, caches and brokers run next to the tests, from `[project]
   services` or a Compose file: for the project's tests, mutation testing,
   hidden tests and API calls. They start before the application and are

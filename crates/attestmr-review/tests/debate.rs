@@ -59,6 +59,7 @@ fn input() -> ReviewInput {
         prior_findings: "[]".into(),
         history_notes: "[]".into(),
         conventions: vec![],
+        proof_guidance: None,
     }
 }
 

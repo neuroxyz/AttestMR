@@ -13,7 +13,8 @@ that AttestMR can run.
 
 ## Verification
 
-Proofs run in the sandbox with the network off.
+Proofs run in the sandbox with the network off, next to the project's
+[services](services.md) when it has any.
 
 1. The proof must **fail on the branch** because of an assertion or the
    expected signal. An import error, syntax error, timeout or missing
@@ -24,6 +25,36 @@ Proofs run in the sandbox with the network off.
    flaky.
 4. Another model checks that the assertion matches the **requirement the
    proof cites**. A proof with the wrong expected value is rejected.
+
+### Proofs in the project's own language
+
+In Python and TypeScript repositories a `FailingTest` is a pytest or vitest
+file. In the other languages it is a test in the project's own framework,
+with a `path` that says where the file goes, and it runs with the project's
+own build:
+
+| Language | Proof file | How it runs |
+|---|---|---|
+| Java, Kotlin (Maven) | `src/test/java/.../XxxProofTest.java` | `mvn test-compile`, then Surefire for that class |
+| Java, Kotlin (Gradle) | `src/test/...` | `gradle testClasses`, then `gradle test --tests` for that class |
+| Go | `<package>/xxx_proof_test.go` | `go test -run` for its `Test` functions |
+| Rust | `tests/<name>.rs` of the crate | `cargo test --test <name>` |
+| C# | inside the test project | `dotnet build`, then `dotnet test --filter` for that class |
+| PHP | `tests/XxxProofTest.php` | PHPUnit on that file |
+| Ruby | `spec/xxx_spec.rb` or `test/xxx_test.rb` | RSpec or Minitest on that file |
+| Dart | `test/xxx_test.dart` | `dart test` on that file |
+| Swift | `Tests/<Target>Tests/...` | `swift test --filter` for that class |
+| C, C++ | use a `ReproScript` | its command |
+
+Each revision is checked out, installed and built once per review; every
+proof adds its file, runs, and removes it again. A proof that does not
+compile goes back to the reviewer with the compiler's message, as a broken
+proof, not a defect. A run counts as a failing test only when the test
+framework's own report says a test ran and failed ("Tests run: 1,
+Failures: 1", `--- FAIL:`, "test result: FAILED", ...); a build or runner
+failure is reported as "the test did not run", never as a proven defect.
+Repro scripts run in the same prepared checkout, with the project's image
+and services.
 
 ## Tiers
 

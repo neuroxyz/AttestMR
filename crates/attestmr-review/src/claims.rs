@@ -95,6 +95,7 @@ pub async fn prove_claim(
     let proof = Proof::FailingTest {
         language: language.to_owned(),
         code,
+        path: None,
     };
     Ok(match runner.run(&proof, Revision::Head).await {
         RunOutcome::Reproduced => {

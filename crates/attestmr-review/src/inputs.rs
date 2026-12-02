@@ -28,6 +28,10 @@ pub struct ReviewInput {
     /// Repository conventions a person approved; proposals never get here.
     #[serde(default)]
     pub conventions: Vec<String>,
+    /// How proofs are written in this repository's language, when it is not
+    /// Python or TypeScript. Written by AttestMR, not taken from the change.
+    #[serde(default)]
+    pub proof_guidance: Option<String>,
 }
 
 /// Model family: the model id's first word ("claude", "gpt", "qwen3", ...).
@@ -157,7 +161,7 @@ pub fn related_context(
 
 pub const REVIEW_RULES: &str = "You review a code change against an approved specification. Report only real problems.\n\
 Every finding needs executable proof unless its category is maintainability or api_contract:\n\
-- FailingTest: a complete test file (pytest or vitest) that FAILS on this change and would PASS on correct code, via an assertion.\n\
+- FailingTest: a complete test file in the repository's test framework (pytest or vitest unless told otherwise below) that FAILS on this change and would PASS on correct code, via an assertion.\n\
 - ReproScript: a command plus files that shows a crash, wrong output or exploit, with the exact signal expected.\n\
 - Counterexample: a function (module.function), an input array, the expected return value, and the violated property.\n\
 - ScannerRef: a security finding id from the earlier findings, ideally with an exploit test.\n\
@@ -167,7 +171,10 @@ than the defect (import errors, syntax errors, missing fixtures, timeouts, flaki
 
 /// The reviewer prompt. Everything but the rules is data.
 pub fn render(input: &ReviewInput) -> (String, String) {
-    let system = format!("{REVIEW_RULES}\n\n{DATA_POLICY}");
+    let system = match &input.proof_guidance {
+        Some(g) => format!("{REVIEW_RULES}\n{g}\n\n{DATA_POLICY}"),
+        None => format!("{REVIEW_RULES}\n\n{DATA_POLICY}"),
+    };
     let spec = serde_json::to_string_pretty(&serde_json::json!({
         "requirements": input.spec.requirements,
         "contract": input.spec.contract,
