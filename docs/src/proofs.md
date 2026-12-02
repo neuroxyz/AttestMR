@@ -41,3 +41,28 @@ proof that passes means the defect was fixed: the finding stops blocking,
 and the report says which commit fixed it. A proof that still fails keeps
 blocking. Run it in CI on every push to the work branch; see
 [CI and webhooks](ci.md).
+
+## Refactors: behaviour kept?
+
+When a requirement says the change keeps behaviour ("refactor", "no
+behaviour change", "no functional change", ...), the test step checks the
+promise. Every changed Python, JavaScript or TypeScript function that exists
+in both versions is called with 200 generated inputs on the old code and on
+the new, each in its own sandbox with the network off. The first input
+where the results differ, or where one raises and the other does not, is the
+proof, and it blocks the merge request:
+
+```
+src/cart.py::total  CHANGED: input [[],2] gave {"ok":"-2"} before, {"ok":"0"} after
+```
+
+Inputs come from the parameters' type annotations (`int`, `str`,
+`list[int]`, `dict[str, float]`, `Optional[...]`, `number[]`,
+`Record<string, T>`, ...), edge values first, with a fixed seed per function
+so a result can be reproduced. A function whose parameters cannot be
+generated (custom classes) is listed as not compared, never as equivalent.
+A function that returns different results for the same input on the old code
+(time, randomness) is listed as nondeterministic.
+
+`attestmr equivalence --base main --head my-branch` runs the same check on
+any two revisions.

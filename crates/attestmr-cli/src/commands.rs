@@ -1481,3 +1481,61 @@ pub fn backtest(
     writeln!(out, "Past changes have no spec, so every CI or lint configuration edit counts as unrequested here.")?;
     Ok(())
 }
+
+/// Calls the functions changed between two revisions with generated inputs
+/// on both and reports any difference. Fails when behaviour changed.
+pub async fn equivalence(
+    ctx: &Context,
+    repo: &Path,
+    base: &str,
+    head: &str,
+    inputs: usize,
+    json: bool,
+    out: &mut impl Write,
+) -> Result<()> {
+    use attestmr_quality::equivalence::Verdict;
+    let services = ctx.services().await?;
+    let results = attestmr_quality::equivalence::check(
+        repo,
+        base,
+        head,
+        &ctx.config.project,
+        services.code.sandbox.as_ref(),
+        &ctx.config.sandbox,
+        inputs,
+    )
+    .await?;
+    if json {
+        writeln!(out, "{}", serde_json::to_string_pretty(&results)?)?;
+    } else {
+        for r in &results {
+            let what = match &r.verdict {
+                Verdict::Same { inputs } => format!("same results for {inputs} inputs"),
+                Verdict::Changed {
+                    input,
+                    before,
+                    after,
+                } => format!("CHANGED: input {input} gave {before} before, {after} after"),
+                Verdict::Nondeterministic => {
+                    "not compared: results differ between calls on the old code".into()
+                }
+                Verdict::Skipped { reason } => format!("not compared: {reason}"),
+            };
+            writeln!(out, "{}::{}  {what}", r.file, r.function)?;
+        }
+        if results.is_empty() {
+            writeln!(
+                out,
+                "no changed Python, JavaScript or TypeScript function exists in both revisions"
+            )?;
+        }
+    }
+    let changed = results
+        .iter()
+        .filter(|r| matches!(r.verdict, Verdict::Changed { .. }))
+        .count();
+    if changed > 0 {
+        bail!("{changed} function(s) changed behaviour");
+    }
+    Ok(())
+}

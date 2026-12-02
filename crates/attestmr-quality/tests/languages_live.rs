@@ -275,3 +275,81 @@ async fn builtin_mutants_in_tested_code_die_and_in_untested_code_survive() {
         vec![(4, MutantStatus::Survived), (11, MutantStatus::Killed)]
     );
 }
+
+#[tokio::test]
+async fn refactors_that_keep_behaviour_pass_and_ones_that_change_it_are_caught() {
+    use attestmr_quality::equivalence::{check, Verdict};
+    if std::env::var("ATTESTMR_LANG_E2E").as_deref() != Ok("1") {
+        eprintln!("skipping: set ATTESTMR_LANG_E2E=1");
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let r = dir.path();
+    let commit = |files: &[(&str, &str)], branch: Option<&str>| {
+        if let Some(b) = branch {
+            git(r, &["checkout", "-q", "-B", b, "main"]);
+        }
+        for (p, t) in files {
+            let path = r.join(p);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, t).unwrap();
+        }
+        git(r, &["add", "-A"]);
+        git(
+            r,
+            &[
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@example.com",
+                "commit",
+                "-qm",
+                "c",
+            ],
+        );
+    };
+    git(r, &["init", "-q", "-b", "main"]);
+    commit(&[
+        ("src/cart.py", "def total(xs: list[int], discount: int) -> int:\n    return sum(xs) - discount\n"),
+        ("web/cart.ts", "export function label(n: number): string {\n  return n === 1 ? \"1 item\" : `${n} items`;\n}\n"),
+    ], None);
+    // Same behaviour, different code.
+    commit(&[
+        ("src/cart.py", "def total(xs: list[int], discount: int) -> int:\n    t = 0\n    for x in xs:\n        t += x\n    return t - discount\n"),
+        ("web/cart.ts", "export function label(n: number): string {\n  if (n === 1) return \"1 item\";\n  return `${n} items`;\n}\n"),
+    ], Some("good"));
+    // \"Refactors\" that change behaviour on some inputs.
+    commit(&[
+        ("src/cart.py", "def total(xs: list[int], discount: int) -> int:\n    return max(sum(xs) - discount, 0)\n"),
+        ("web/cart.ts", "export function label(n: number): string {\n  return n <= 1 ? \"1 item\" : `${n} items`;\n}\n"),
+    ], Some("bad"));
+
+    let config = SandboxConfig {
+        runtime: ContainerRuntime::Auto,
+        timeout_secs: 300,
+        ..SandboxConfig::default()
+    };
+    let sandbox = ContainerSandbox::from_config(&config, Redactor::new())
+        .await
+        .unwrap();
+    let project = ProjectConfig::default();
+    let good = check(r, "main", "good", &project, &sandbox, &config, 150)
+        .await
+        .unwrap();
+    eprintln!("good: {good:?}");
+    assert_eq!(good.len(), 2);
+    assert!(
+        good.iter()
+            .all(|f| matches!(f.verdict, Verdict::Same { inputs: 150 })),
+        "{good:?}"
+    );
+    let bad = check(r, "main", "bad", &project, &sandbox, &config, 150)
+        .await
+        .unwrap();
+    eprintln!("bad: {bad:?}");
+    assert!(
+        bad.iter()
+            .all(|f| matches!(f.verdict, Verdict::Changed { .. })),
+        "{bad:?}"
+    );
+}

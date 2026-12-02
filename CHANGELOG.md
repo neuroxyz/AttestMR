@@ -18,6 +18,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   test and serve commands, sensitive paths and migration folders. It notes
   what the Linux sandbox cannot run (iOS apps, Android instrumented tests).
   `--no-detect` writes the plain template.
+- Refactor equivalence: when the spec promises unchanged behaviour, changed
+  Python, JavaScript and TypeScript functions are called with generated
+  inputs on the old and new code; the first differing input blocks the
+  merge request as a proof. Also `attestmr equivalence --base --head`.
 - `attestmr backtest`: the model-free checks replayed on recent merged
   changes, compared with which changes later needed a fix or revert (by
   blame on the fix). Shadow mode (`policy.shadow`) runs everything but

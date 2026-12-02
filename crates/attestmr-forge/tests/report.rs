@@ -418,3 +418,50 @@ fn air_gapped_reports_name_the_self_hosted_models() {
         .markdown
         .contains("Self-hosted models"));
 }
+
+#[test]
+fn a_refactor_that_changes_behaviour_blocks_with_the_input() {
+    let spec = common::spec("run-8");
+    let steps = BTreeMap::from([
+        (
+            StepKind::Code,
+            json!({"branch": "b", "hidden_tests": "passing", "not_delivered": []}),
+        ),
+        (
+            StepKind::Test,
+            json!({"passed": true, "equivalence": [
+                {"file": "src/cart.py", "function": "total", "outcome": "changed", "input": [[], 2], "before": {"ok": "-2"}, "after": {"ok": "0"}},
+                {"file": "src/cart.py", "function": "label", "outcome": "same", "inputs": 200}
+            ]}),
+        ),
+        (StepKind::Review, json!({"findings": [], "blocking": false})),
+    ]);
+    let report = render(&ReportInput {
+        run_id: "run-8".into(),
+        spec: &spec,
+        steps,
+        summary: None,
+        usage: vec![],
+        events_url: None,
+        dismissals: vec![],
+        replays: vec![],
+        air_gapped: false,
+        policy: None,
+    });
+    assert!(!report.ready());
+    assert!(
+        report
+            .blocking
+            .iter()
+            .any(|b| b.contains("behaviour changed in 1 function")),
+        "{:?}",
+        report.blocking
+    );
+    assert!(
+        report
+            .markdown
+            .contains("behaviour changed.** Input `[[],2]`"),
+        "{}",
+        report.markdown
+    );
+}

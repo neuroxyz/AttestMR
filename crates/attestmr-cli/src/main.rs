@@ -120,6 +120,21 @@ enum Command {
         #[command(subcommand)]
         command: ProofCommand,
     },
+    /// Call the functions changed between two revisions with generated
+    /// inputs on both; fails when any result differs. For refactors.
+    Equivalence {
+        #[arg(long, default_value = "main")]
+        base: String,
+        #[arg(long, default_value = "HEAD")]
+        head: String,
+        #[arg(long, default_value = ".")]
+        repo: PathBuf,
+        /// Generated inputs per function.
+        #[arg(long, default_value_t = 200)]
+        inputs: usize,
+        #[arg(long)]
+        json: bool,
+    },
     /// Replay the model-free checks on recent merged changes and compare
     /// them with which changes later needed a fix or a revert.
     Backtest {
@@ -548,6 +563,18 @@ async fn main() -> Result<()> {
                 context::Context::load(&cli.config, cli.data_dir.as_deref(), cli.allow_same_model)
                     .await?;
             commands::proof_run(&ctx, &run, &finding, &mut out).await
+        }
+        Command::Equivalence {
+            base,
+            head,
+            repo,
+            inputs,
+            json,
+        } => {
+            let ctx =
+                context::Context::load(&cli.config, cli.data_dir.as_deref(), cli.allow_same_model)
+                    .await?;
+            commands::equivalence(&ctx, &repo, &base, &head, inputs, json, &mut out).await
         }
         Command::Backtest {
             repo,

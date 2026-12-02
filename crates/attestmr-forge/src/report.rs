@@ -309,6 +309,18 @@ pub fn render(input: &ReportInput) -> Report {
             "{n} {what} finding(s) could not be read; see the event log"
         ));
     }
+    let changed_behaviour: Vec<&Value> = test["equivalence"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|f| f["outcome"] == "changed")
+        .collect();
+    if !changed_behaviour.is_empty() {
+        blocking.push(format!(
+            "behaviour changed in {} function(s) of a change that promised none",
+            changed_behaviour.len()
+        ));
+    }
     if !failing.is_empty() {
         let mut reqs: Vec<&str> = failing.iter().map(|(r, _)| r.as_str()).collect();
         reqs.dedup();
@@ -476,6 +488,30 @@ pub fn render(input: &ReportInput) -> Report {
                 d.reason,
                 join(&d.criteria)
             );
+        }
+        md.push('\n');
+    }
+
+    if let Some(results) = test["equivalence"].as_array().filter(|r| !r.is_empty()) {
+        md.push_str("### Behaviour kept?\n\nThe spec says this change keeps behaviour. Changed functions were called with generated inputs on the old and the new code.\n\n");
+        for f in results {
+            let name = code(&format!(
+                "{}::{}",
+                f["file"].as_str().unwrap_or(""),
+                f["function"].as_str().unwrap_or("")
+            ));
+            let line = match f["outcome"].as_str() {
+                Some("same") => format!("- {name}: same results for {} inputs", f["inputs"]),
+                Some("changed") => format!(
+                    "- **{name}: behaviour changed.** Input {}: before {}, after {}",
+                    code(&f["input"].to_string()),
+                    code(&f["before"].to_string()),
+                    code(&f["after"].to_string())
+                ),
+                Some("nondeterministic") => format!("- {name}: results differ between two calls on the old code, so it was not compared"),
+                _ => format!("- {name}: not compared ({})", esc(f["reason"].as_str().unwrap_or(""))),
+            };
+            let _ = writeln!(md, "{line}");
         }
         md.push('\n');
     }

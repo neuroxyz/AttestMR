@@ -100,7 +100,33 @@ impl StepHandler for TestStep {
             (visible, coverage) = measure().await?;
         }
 
+        // A spec that promises unchanged behaviour gets the promise checked:
+        // changed functions are called with generated inputs, old and new.
+        let (spec, _) = SpecDir::new(&s.data_dir, &ctx.run.id.to_string())
+            .read_frozen()
+            .map_err(failed)?;
+        let promise = spec.requirements.iter().any(|r| {
+            crate::equivalence::declares_refactor(&format!("{} {}", r.title_en, r.statement))
+        });
+        let equivalence = if promise {
+            Some(
+                crate::equivalence::check(
+                    &repo,
+                    &ctx.run.base_ref,
+                    &branch,
+                    &s.config.project,
+                    s.sandbox.as_ref(),
+                    &s.config.sandbox,
+                    200,
+                )
+                .await
+                .map_err(failed)?,
+            )
+        } else {
+            None
+        };
         let summary = serde_json::json!({
+            "equivalence": equivalence,
             "branch": branch,
             "passed": visible.passed(),
             "tests_passed": visible.tests_passed(),
