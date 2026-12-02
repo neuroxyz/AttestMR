@@ -1,5 +1,6 @@
-//! Package registry metadata: PyPI (+ pypistats), npm (+ downloads API) and
-//! crates.io, cached on disk for 24 hours.
+//! Package registry metadata: PyPI (+ pypistats), npm (+ downloads API),
+//! crates.io, the Go module proxy, Maven Central, Packagist, NuGet, pub.dev
+//! and RubyGems, cached on disk for 24 hours.
 //!
 //! Requests go only to the configured registry hosts, names are validated
 //! before they become part of a URL, and responses are parsed as data.
@@ -53,6 +54,14 @@ pub struct RegistryUrls {
     pub npm: String,
     pub npm_downloads: String,
     pub crates: String,
+    pub go: String,
+    pub maven: String,
+    pub packagist: String,
+    pub packagist_stats: String,
+    pub nuget: String,
+    pub nuget_search: String,
+    pub pub_dev: String,
+    pub rubygems: String,
 }
 
 impl RegistryUrls {
@@ -70,25 +79,46 @@ impl RegistryUrls {
             npm: get("npm", "https://registry.npmjs.org"),
             npm_downloads: get("npm_downloads", "https://api.npmjs.org"),
             crates: get("crates", "https://crates.io"),
+            go: get("go", "https://proxy.golang.org"),
+            maven: get("maven", "https://repo1.maven.org/maven2"),
+            packagist: get("packagist", "https://repo.packagist.org"),
+            packagist_stats: get("packagist_stats", "https://packagist.org"),
+            nuget: get("nuget", "https://api.nuget.org/v3-flatcontainer"),
+            nuget_search: get("nuget_search", "https://azuresearch-usnc.nuget.org"),
+            pub_dev: get("pub", "https://pub.dev"),
+            rubygems: get("rubygems", "https://rubygems.org"),
         }
     }
 }
 
-static NAMES: LazyLock<[(Ecosystem, Option<Regex>); 3]> = LazyLock::new(|| {
+static NAMES: LazyLock<Vec<(Ecosystem, Option<Regex>)>> = LazyLock::new(|| {
     [
-        (
-            Ecosystem::Pypi,
-            Regex::new(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,213}$").ok(),
-        ),
+        (Ecosystem::Pypi, r"^[A-Za-z0-9][A-Za-z0-9._-]{0,213}$"),
         (
             Ecosystem::Npm,
-            Regex::new(r"^(@[a-z0-9][a-z0-9._~-]*/)?[a-z0-9._~-][a-z0-9._~-]{0,213}$").ok(),
+            r"^(@[a-z0-9][a-z0-9._~-]*/)?[a-z0-9._~-][a-z0-9._~-]{0,213}$",
+        ),
+        (Ecosystem::Crates, r"^[A-Za-z][A-Za-z0-9_-]{0,63}$"),
+        // A host with a dot, then path elements; no `..`, no scheme.
+        (
+            Ecosystem::Go,
+            r"^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+(/[A-Za-z0-9._~-]+)*$",
         ),
         (
-            Ecosystem::Crates,
-            Regex::new(r"^[A-Za-z][A-Za-z0-9_-]{0,63}$").ok(),
+            Ecosystem::Maven,
+            r"^[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)*:[A-Za-z0-9._-]+$",
         ),
+        (
+            Ecosystem::Packagist,
+            r"^[a-z0-9]([_.-]?[a-z0-9]+)*/[a-z0-9](([_.]|-{1,2})?[a-z0-9]+)*$",
+        ),
+        (Ecosystem::Nuget, r"^[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}$"),
+        (Ecosystem::Pub, r"^[a-z][a-z0-9_]{0,63}$"),
+        (Ecosystem::Rubygems, r"^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$"),
     ]
+    .into_iter()
+    .map(|(e, r)| (e, Regex::new(r).ok()))
+    .collect()
 });
 
 /// Whether `name` is a syntactically valid package name for the registry.
@@ -174,6 +204,12 @@ impl Registry {
             Ecosystem::Pypi => self.pypi(name).await?,
             Ecosystem::Npm => self.npm(name).await?,
             Ecosystem::Crates => self.crates(name).await?,
+            Ecosystem::Go => self.go(name).await?,
+            Ecosystem::Maven => self.maven(name).await?,
+            Ecosystem::Packagist => self.packagist(name).await?,
+            Ecosystem::Nuget => self.nuget(name).await?,
+            Ecosystem::Pub => self.pub_dev(name).await?,
+            Ecosystem::Rubygems => self.rubygems(name).await?,
         };
         if let Some(path) = cache {
             if let Some(dir) = path.parent() {
@@ -200,7 +236,8 @@ impl Registry {
             SecurityError::Config(format!("registry request failed: {}", e.without_url()))
         })?;
         match resp.status().as_u16() {
-            404 => Ok(None),
+            // The Go proxy answers 410 Gone for modules it cannot find.
+            404 | 410 => Ok(None),
             200 => Ok(Some(
                 resp.json()
                     .await
@@ -356,6 +393,261 @@ impl Registry {
             maintainers: owners
                 .and_then(|o| o.get("users").and_then(Value::as_array).map(Vec::len)),
             license,
+            install_scripts: false,
+            sdist_only: false,
+        }))
+    }
+
+    /// Answers without a body: whether the URL exists.
+    async fn exists(&self, url: &str) -> Result<bool, SecurityError> {
+        let resp = self.client.get(url).send().await.map_err(|e| {
+            SecurityError::Config(format!("registry request failed: {}", e.without_url()))
+        })?;
+        match resp.status().as_u16() {
+            404 | 410 => Ok(false),
+            200 => Ok(true),
+            s => Err(SecurityError::Config(format!("registry answered HTTP {s}"))),
+        }
+    }
+
+    async fn go(&self, module: &str) -> Result<Option<PackageInfo>, SecurityError> {
+        // The proxy's case encoding: an upper-case letter becomes `!` and its lower case.
+        let escaped: String = module
+            .chars()
+            .flat_map(|c| {
+                if c.is_ascii_uppercase() {
+                    vec!['!', c.to_ascii_lowercase()]
+                } else {
+                    vec![c]
+                }
+            })
+            .collect();
+        let base = format!("{}/{escaped}/@v", self.urls.go);
+        let resp = self
+            .client
+            .get(format!("{base}/list"))
+            .send()
+            .await
+            .map_err(|e| {
+                SecurityError::Config(format!("registry request failed: {}", e.without_url()))
+            })?;
+        match resp.status().as_u16() {
+            404 | 410 => return Ok(None),
+            200 => {}
+            s => return Err(SecurityError::Config(format!("registry answered HTTP {s}"))),
+        }
+        let list = resp
+            .text()
+            .await
+            .map_err(|e| SecurityError::Parse(e.to_string()))?;
+        let mut versions: Vec<(Vec<u64>, String)> = list
+            .lines()
+            .filter(|v| !v.contains('-'))
+            .map(|v| {
+                let nums = v
+                    .trim_start_matches('v')
+                    .split('.')
+                    .map(|p| p.parse().unwrap_or(0))
+                    .collect();
+                (nums, v.to_owned())
+            })
+            .collect();
+        versions.sort();
+        // A module with only pseudo-versions has no list; @latest still answers.
+        let first = match versions.first() {
+            Some((_, v)) => self.get(&format!("{base}/{v}.info")).await?,
+            None => {
+                self.get(&format!("{}/{escaped}/@latest", self.urls.go))
+                    .await?
+            }
+        };
+        let Some(first) = first else { return Ok(None) };
+        Ok(Some(PackageInfo {
+            name: module.to_owned(),
+            first_release: first.get("Time").and_then(Value::as_str).map(String::from),
+            recent_downloads: None,
+            maintainers: None,
+            license: None,
+            install_scripts: false,
+            sdist_only: false,
+        }))
+    }
+
+    async fn maven(&self, coordinates: &str) -> Result<Option<PackageInfo>, SecurityError> {
+        let Some((group, artifact)) = coordinates.split_once(':') else {
+            return Ok(None);
+        };
+        let url = format!(
+            "{}/{}/{artifact}/maven-metadata.xml",
+            self.urls.maven,
+            group.replace('.', "/")
+        );
+        if !self.exists(&url).await? {
+            return Ok(None);
+        }
+        // Central publishes no download counts, and first-release dates need
+        // a per-version request; existence is what catches invented artifacts.
+        Ok(Some(PackageInfo {
+            name: coordinates.to_owned(),
+            first_release: None,
+            recent_downloads: None,
+            maintainers: None,
+            license: None,
+            install_scripts: false,
+            sdist_only: false,
+        }))
+    }
+
+    async fn packagist(&self, name: &str) -> Result<Option<PackageInfo>, SecurityError> {
+        let Some(v) = self
+            .get(&format!("{}/p2/{name}.json", self.urls.packagist))
+            .await?
+        else {
+            return Ok(None);
+        };
+        let releases: Vec<&Value> = v
+            .pointer(&format!(
+                "/packages/{}",
+                name.replace('~', "~0").replace('/', "~1")
+            ))
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .collect();
+        let first_release = releases
+            .iter()
+            .filter_map(|r| r.get("time").and_then(Value::as_str))
+            .min()
+            .map(String::from);
+        let license = releases
+            .first()
+            .and_then(|r| r.get("license"))
+            .and_then(Value::as_array)
+            .map(|l| {
+                l.iter()
+                    .filter_map(Value::as_str)
+                    .collect::<Vec<_>>()
+                    .join(" OR ")
+            })
+            .filter(|l| !l.is_empty());
+        let recent_downloads = self
+            .get(&format!(
+                "{}/packages/{name}/stats.json",
+                self.urls.packagist_stats
+            ))
+            .await
+            .ok()
+            .flatten()
+            .and_then(|d| d.pointer("/downloads/monthly").and_then(Value::as_u64));
+        Ok(Some(PackageInfo {
+            name: name.to_owned(),
+            first_release,
+            recent_downloads,
+            maintainers: None,
+            license,
+            install_scripts: false,
+            sdist_only: false,
+        }))
+    }
+
+    async fn nuget(&self, id: &str) -> Result<Option<PackageInfo>, SecurityError> {
+        let lower = id.to_ascii_lowercase();
+        if self
+            .get(&format!("{}/{lower}/index.json", self.urls.nuget))
+            .await?
+            .is_none()
+        {
+            return Ok(None);
+        }
+        let recent_downloads = self
+            .get(&format!(
+                "{}/query?q=packageid:{lower}&prerelease=true&semVerLevel=2.0.0",
+                self.urls.nuget_search
+            ))
+            .await
+            .ok()
+            .flatten()
+            .and_then(|d| d.pointer("/data/0/totalDownloads").and_then(Value::as_u64));
+        Ok(Some(PackageInfo {
+            name: id.to_owned(),
+            first_release: None,
+            recent_downloads,
+            maintainers: None,
+            license: None,
+            install_scripts: false,
+            sdist_only: false,
+        }))
+    }
+
+    async fn pub_dev(&self, name: &str) -> Result<Option<PackageInfo>, SecurityError> {
+        let Some(v) = self
+            .get(&format!("{}/api/packages/{name}", self.urls.pub_dev))
+            .await?
+        else {
+            return Ok(None);
+        };
+        let first_release = v
+            .get("versions")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|x| x.get("published").and_then(Value::as_str))
+            .min()
+            .map(String::from);
+        let recent_downloads = self
+            .get(&format!("{}/api/packages/{name}/score", self.urls.pub_dev))
+            .await
+            .ok()
+            .flatten()
+            .and_then(|d| d.get("downloadCount30Days").and_then(Value::as_u64));
+        Ok(Some(PackageInfo {
+            name: name.to_owned(),
+            first_release,
+            recent_downloads,
+            maintainers: None,
+            license: None,
+            install_scripts: false,
+            sdist_only: false,
+        }))
+    }
+
+    async fn rubygems(&self, name: &str) -> Result<Option<PackageInfo>, SecurityError> {
+        let Some(v) = self
+            .get(&format!("{}/api/v1/gems/{name}.json", self.urls.rubygems))
+            .await?
+        else {
+            return Ok(None);
+        };
+        let first_release = self
+            .get(&format!(
+                "{}/api/v1/versions/{name}.json",
+                self.urls.rubygems
+            ))
+            .await
+            .ok()
+            .flatten()
+            .and_then(|vs| {
+                vs.as_array()?
+                    .iter()
+                    .filter_map(|x| x.get("created_at").and_then(Value::as_str))
+                    .min()
+                    .map(String::from)
+            });
+        Ok(Some(PackageInfo {
+            name: name.to_owned(),
+            first_release,
+            recent_downloads: v.get("downloads").and_then(Value::as_u64),
+            maintainers: None,
+            license: v
+                .get("licenses")
+                .and_then(Value::as_array)
+                .map(|l| {
+                    l.iter()
+                        .filter_map(Value::as_str)
+                        .collect::<Vec<_>>()
+                        .join(" OR ")
+                })
+                .filter(|l| !l.is_empty()),
             install_scripts: false,
             sdist_only: false,
         }))

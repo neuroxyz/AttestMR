@@ -13,6 +13,16 @@ pub enum Ecosystem {
     Pypi,
     Npm,
     Crates,
+    /// Go modules (proxy.golang.org).
+    Go,
+    /// Maven Central, for Maven and Gradle. Names are `group:artifact`.
+    Maven,
+    /// Packagist, for Composer. Names are `vendor/package`.
+    Packagist,
+    Nuget,
+    /// pub.dev, for Dart and Flutter.
+    Pub,
+    Rubygems,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -23,6 +33,22 @@ pub struct Dependency {
     pub spec: String,
     pub file: String,
 }
+
+static POM_DEP: LazyLock<Option<Regex>> =
+    LazyLock::new(|| Regex::new(r"(?s)<dependency>(.*?)</dependency>").ok());
+static XML_TAG: LazyLock<Option<Regex>> =
+    LazyLock::new(|| Regex::new(r"<(groupId|artifactId|version)>\s*([^<]*?)\s*</").ok());
+static GRADLE_DEP: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    Regex::new(r#"\b(?:implementation|api|compileOnly|runtimeOnly|testImplementation|testRuntimeOnly|testCompileOnly|androidTestImplementation|debugImplementation|kapt|ksp|annotationProcessor|classpath)\s*\(?\s*["']([A-Za-z0-9._-]+):([A-Za-z0-9._-]+)(?::([^"'\s]*))?["']"#).ok()
+});
+static NUGET_REF: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    Regex::new(r#"<Package(?:Reference|Version)\s+[^>]*?Include\s*=\s*"([^"]+)"[^>]*?>"#).ok()
+});
+static XML_VERSION_ATTR: LazyLock<Option<Regex>> =
+    LazyLock::new(|| Regex::new(r#"Version\s*=\s*"([^"]*)""#).ok());
+static GEM: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    Regex::new(r#"^\s*gem\s+["']([A-Za-z0-9._-]+)["'](?:\s*,\s*["']([^"']*)["'])?(.*)$"#).ok()
+});
 
 static PEP508_NAME: LazyLock<Option<Regex>> =
     LazyLock::new(|| Regex::new(r"^\s*([A-Za-z0-9][A-Za-z0-9._-]*)\s*(\[[^\]]*\])?\s*(.*)$").ok());
@@ -180,6 +206,172 @@ pub fn parse(path: &str, content: &str) -> BTreeMap<String, Dependency> {
                 }
             }
         }
+        "go.mod" => {
+            let mut in_block = false;
+            for line in content.lines() {
+                let l = line.trim();
+                if l.starts_with("require (") {
+                    in_block = true;
+                    continue;
+                }
+                if in_block && l == ")" {
+                    in_block = false;
+                    continue;
+                }
+                let entry = if in_block {
+                    Some(l)
+                } else {
+                    l.strip_prefix("require ")
+                };
+                // Indirect requirements are pulled in by others, not chosen here.
+                let Some(entry) = entry.filter(|e| !e.contains("// indirect")) else {
+                    continue;
+                };
+                let mut parts = entry.split_whitespace();
+                if let (Some(module), Some(version)) = (parts.next(), parts.next()) {
+                    add(Ecosystem::Go, module, version.to_owned());
+                }
+            }
+        }
+        "pom.xml" => {
+            let (Some(dep), Some(tag)) = (POM_DEP.as_ref(), XML_TAG.as_ref()) else {
+                return out;
+            };
+            for block in dep.captures_iter(content) {
+                let mut fields: BTreeMap<String, String> = BTreeMap::new();
+                for c in tag.captures_iter(&block[1]) {
+                    fields.insert(c[1].to_owned(), c[2].to_owned());
+                }
+                let (Some(g), Some(a)) = (fields.get("groupId"), fields.get("artifactId")) else {
+                    continue;
+                };
+                // Property references resolve elsewhere; the coordinates are not literal.
+                if g.contains("${") || a.contains("${") {
+                    continue;
+                }
+                add(
+                    Ecosystem::Maven,
+                    &format!("{g}:{a}"),
+                    fields.get("version").cloned().unwrap_or_default(),
+                );
+            }
+        }
+        "build.gradle" | "build.gradle.kts" => {
+            let Some(re) = GRADLE_DEP.as_ref() else {
+                return out;
+            };
+            for c in re.captures_iter(content) {
+                let spec = c.get(3).map(|m| m.as_str().to_owned()).unwrap_or_default();
+                add(Ecosystem::Maven, &format!("{}:{}", &c[1], &c[2]), spec);
+            }
+        }
+        "composer.json" => {
+            let Ok(v) = serde_json::from_str::<Value>(content) else {
+                return out;
+            };
+            for section in ["require", "require-dev"] {
+                for (n, spec) in v
+                    .get(section)
+                    .and_then(Value::as_object)
+                    .into_iter()
+                    .flatten()
+                {
+                    // The PHP runtime and its extensions are not packages.
+                    if n == "php"
+                        || n.starts_with("ext-")
+                        || n.starts_with("lib-")
+                        || !n.contains('/')
+                    {
+                        continue;
+                    }
+                    add(
+                        Ecosystem::Packagist,
+                        n,
+                        spec.as_str().unwrap_or("").to_owned(),
+                    );
+                }
+            }
+        }
+        n if n.ends_with(".csproj")
+            || n.ends_with(".fsproj")
+            || n == "Directory.Packages.props"
+            || n == "packages.config" =>
+        {
+            let Some(re) = NUGET_REF.as_ref() else {
+                return out;
+            };
+            for c in re.captures_iter(content) {
+                let spec = XML_VERSION_ATTR
+                    .as_ref()
+                    .and_then(|v| v.captures(&c[0]))
+                    .map(|v| v[1].to_owned())
+                    .unwrap_or_default();
+                add(Ecosystem::Nuget, &c[1], spec);
+            }
+        }
+        "pubspec.yaml" => {
+            let mut section = false;
+            let mut pending: Option<(String, String)> = None;
+            let flush = |p: &mut Option<(String, String)>,
+                         add: &mut dyn FnMut(Ecosystem, &str, String)| {
+                if let Some((n, spec)) = p.take() {
+                    add(Ecosystem::Pub, &n, spec);
+                }
+            };
+            for line in content.lines() {
+                if line.trim().is_empty() || line.trim_start().starts_with('#') {
+                    continue;
+                }
+                let indent = line.len() - line.trim_start().len();
+                let t = line.trim();
+                if indent == 0 {
+                    flush(&mut pending, &mut add);
+                    section = matches!(
+                        t,
+                        "dependencies:" | "dev_dependencies:" | "dependency_overrides:"
+                    );
+                    continue;
+                }
+                if !section {
+                    continue;
+                }
+                if indent == 2 {
+                    flush(&mut pending, &mut add);
+                    if let Some((n, rest)) = t.split_once(':') {
+                        pending = Some((
+                            n.trim().to_owned(),
+                            rest.trim().trim_matches(['"', '\'']).to_owned(),
+                        ));
+                    }
+                } else if ["sdk:", "path:", "git:", "url:"]
+                    .iter()
+                    .any(|k| t.starts_with(k))
+                {
+                    // SDK, path and git dependencies are not on pub.dev.
+                    pending = None;
+                }
+            }
+            flush(&mut pending, &mut add);
+        }
+        "Gemfile" => {
+            let Some(re) = GEM.as_ref() else { return out };
+            for line in content.lines() {
+                if let Some(c) = re.captures(line) {
+                    let rest = c.get(3).map_or("", |m| m.as_str());
+                    if ["path:", "git:", "github:", ":path", ":git"]
+                        .iter()
+                        .any(|k| rest.contains(k))
+                    {
+                        continue;
+                    }
+                    add(
+                        Ecosystem::Rubygems,
+                        &c[1],
+                        c.get(2).map(|m| m.as_str().to_owned()).unwrap_or_default(),
+                    );
+                }
+            }
+        }
         _ => {}
     }
     out
@@ -188,7 +380,23 @@ pub fn parse(path: &str, content: &str) -> BTreeMap<String, Dependency> {
 pub fn is_manifest(path: &str) -> bool {
     let name = path.rsplit('/').next().unwrap_or(path);
     (name.ends_with(".txt") && name.contains("requirements"))
-        || matches!(name, "pyproject.toml" | "package.json" | "Cargo.toml")
+        || name.ends_with(".csproj")
+        || name.ends_with(".fsproj")
+        || matches!(
+            name,
+            "pyproject.toml"
+                | "package.json"
+                | "Cargo.toml"
+                | "go.mod"
+                | "pom.xml"
+                | "build.gradle"
+                | "build.gradle.kts"
+                | "composer.json"
+                | "Directory.Packages.props"
+                | "packages.config"
+                | "pubspec.yaml"
+                | "Gemfile"
+        )
 }
 
 /// Dependencies new in head or with a different version requirement.
@@ -228,6 +436,51 @@ mod tests {
             rs.keys().collect::<Vec<_>>(),
             vec!["libc", "serde", "tokio"]
         );
+    }
+
+    #[test]
+    fn other_ecosystems() {
+        let go = parse("go.mod", "module x\n\ngo 1.22\n\nrequire github.com/gin-gonic/gin v1.10.0\n\nrequire (\n\tgithub.com/google/uuid v1.6.0\n\tgolang.org/x/net v0.30.0 // indirect\n)\n");
+        assert_eq!(
+            go.keys().collect::<Vec<_>>(),
+            vec!["github.com/gin-gonic/gin", "github.com/google/uuid"]
+        );
+        let pom = parse("pom.xml", "<dependencies><dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-web</artifactId></dependency><dependency><groupId>${project.groupId}</groupId><artifactId>core</artifactId></dependency><dependency><groupId>com.h2database</groupId><artifactId>h2</artifactId><version>2.3.232</version></dependency></dependencies>");
+        assert_eq!(
+            pom.keys().collect::<Vec<_>>(),
+            vec![
+                "com.h2database:h2",
+                "org.springframework.boot:spring-boot-starter-web"
+            ]
+        );
+        assert_eq!(pom["com.h2database:h2"].spec, "2.3.232");
+        let gradle = parse("app/build.gradle.kts", "dependencies {\n  implementation(\"io.ktor:ktor-server-core:2.3.12\")\n  testImplementation 'junit:junit:4.13.2'\n  implementation(project(\":core\"))\n}\n");
+        assert_eq!(
+            gradle.keys().collect::<Vec<_>>(),
+            vec!["io.ktor:ktor-server-core", "junit:junit"]
+        );
+        let composer = parse(
+            "composer.json",
+            r#"{"require": {"php": "^8.2", "ext-json": "*", "laravel/framework": "^11.0"}, "require-dev": {"phpunit/phpunit": "^11"}}"#,
+        );
+        assert_eq!(
+            composer.keys().collect::<Vec<_>>(),
+            vec!["laravel/framework", "phpunit/phpunit"]
+        );
+        let csproj = parse(
+            "Api/Api.csproj",
+            r#"<ItemGroup><PackageReference Include="Serilog" Version="4.1.0" /><PackageReference Version="8.0.0" Include="Microsoft.EntityFrameworkCore" /></ItemGroup>"#,
+        );
+        assert_eq!(
+            csproj.keys().collect::<Vec<_>>(),
+            vec!["Microsoft.EntityFrameworkCore", "Serilog"]
+        );
+        assert_eq!(csproj["Microsoft.EntityFrameworkCore"].spec, "8.0.0");
+        let pubspec = parse("pubspec.yaml", "name: app\ndependencies:\n  flutter:\n    sdk: flutter\n  http: ^1.2.0\n  local_pkg:\n    path: ../local\ndev_dependencies:\n  mocktail: ^1.0.4\n");
+        assert_eq!(pubspec.keys().collect::<Vec<_>>(), vec!["http", "mocktail"]);
+        let gems = parse("Gemfile", "source \"https://rubygems.org\"\ngem \"rails\", \"~> 7.1\"\ngem 'pg'\ngem 'internal', path: '../internal'\n");
+        assert_eq!(gems.keys().collect::<Vec<_>>(), vec!["pg", "rails"]);
+        assert!(is_manifest("Api/Api.csproj") && is_manifest("go.mod") && !is_manifest("main.go"));
     }
 
     #[test]

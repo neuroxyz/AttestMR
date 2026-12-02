@@ -35,6 +35,17 @@ black-box tests against the HTTP endpoints or CLI commands in the spec.
 They need `serve_command` or `cli_command`, which `init` fills in for Spring
 Boot, Laravel, Django, Flask, Rails, ASP.NET Core and Next.js.
 
+## Dependency checks
+
+New and changed dependencies are looked up in their registry: PyPI, npm,
+crates.io, the Go module proxy, Maven Central (Maven and Gradle), Packagist,
+NuGet, pub.dev and RubyGems. A package that does not exist, the usual sign
+of a name a model made up, blocks the merge request. Recently published and
+little-downloaded packages are flagged. Maven Central and NuGet do not
+publish first-release dates cheaply, so only existence (and NuGet's total
+downloads) is checked there. Typo checks against popular names need a
+popularity list, which ships for PyPI, npm and crates.io.
+
 ## What does not run in the sandbox
 
 The sandbox runs Linux containers. That rules out:

@@ -18,6 +18,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   test and serve commands, sensitive paths and migration folders. It notes
   what the Linux sandbox cannot run (iOS apps, Android instrumented tests).
   `--no-detect` writes the plain template.
+- Dependency checks for Go modules, Maven Central (Maven and Gradle),
+  Packagist, NuGet, pub.dev and RubyGems: manifests are parsed and new
+  packages looked up, so invented names block the merge request.
 - `REVIEWER_MANIPULATION`: text in a change addressed to the reviewer, and
   invisible, direction-override or tag characters, are reported as a
   blocking finding and replaced in reviewer prompts.

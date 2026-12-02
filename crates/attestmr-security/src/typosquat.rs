@@ -27,7 +27,7 @@ pub fn normalise(eco: Ecosystem, name: &str) -> String {
             out
         }
         Ecosystem::Crates => lower.replace('_', "-"),
-        Ecosystem::Npm => lower,
+        _ => lower,
     }
 }
 
@@ -70,14 +70,23 @@ impl Popular {
             Ecosystem::Pypi => "pypi.txt",
             Ecosystem::Npm => "npm.txt",
             Ecosystem::Crates => "crates.txt",
+            Ecosystem::Go => "go.txt",
+            Ecosystem::Maven => "maven.txt",
+            Ecosystem::Packagist => "packagist.txt",
+            Ecosystem::Nuget => "nuget.txt",
+            Ecosystem::Pub => "pub.txt",
+            Ecosystem::Rubygems => "rubygems.txt",
         };
         let refreshed =
             data_dir.and_then(|d| std::fs::read_to_string(d.join("popular").join(file)).ok());
         let text = refreshed.unwrap_or_else(|| {
+            // No bundled popularity list for the other ecosystems yet; typo
+            // checks for them use a refreshed list when one is present.
             match eco {
                 Ecosystem::Pypi => BUNDLED_PYPI,
                 Ecosystem::Npm => BUNDLED_NPM,
                 Ecosystem::Crates => BUNDLED_CRATES,
+                _ => "",
             }
             .to_owned()
         });

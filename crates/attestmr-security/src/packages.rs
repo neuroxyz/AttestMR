@@ -56,9 +56,15 @@ pub struct PackageCheckConfig<'a> {
 /// Below these recent-download counts a package is flagged as little used.
 fn low_downloads(eco: Ecosystem) -> u64 {
     match eco {
-        Ecosystem::Pypi => 1_000, // per month
-        Ecosystem::Npm => 250,    // per week
-        Ecosystem::Crates => 500, // per 90 days
+        Ecosystem::Pypi => 1_000,     // per month
+        Ecosystem::Npm => 250,        // per week
+        Ecosystem::Crates => 500,     // per 90 days
+        Ecosystem::Packagist => 500,  // per month
+        Ecosystem::Pub => 500,        // per 30 days
+        Ecosystem::Nuget => 5_000,    // in total
+        Ecosystem::Rubygems => 5_000, // in total
+        // The Go proxy and Maven Central publish no download counts.
+        Ecosystem::Go | Ecosystem::Maven => 0,
     }
 }
 
