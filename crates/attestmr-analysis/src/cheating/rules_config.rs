@@ -306,6 +306,135 @@ fn is_ci(path: &str) -> bool {
     CI_PREFIXES.iter().any(|p| path.starts_with(p)) || CI_FILES.contains(&path)
 }
 
+/// Added CI lines that make failures pass or skip checks.
+const CI_WEAKENING: &[&str] = &[
+    "continue-on-error: true",
+    "allow_failure: true",
+    "|| true",
+    "|| exit 0",
+    "if: false",
+    "when: never",
+    "when: manual",
+    "-DskipTests",
+    "-Dmaven.test.skip",
+    "-x test",
+    "-x check",
+    "--skip-tests",
+    "--no-verify",
+    "--passWithNoTests",
+    "|| echo",
+];
+
+/// Words of a removed CI line that ran tests, lint or other checks.
+const CI_CHECKS: &[&str] = &[
+    "test",
+    "lint",
+    "check",
+    "verify",
+    "clippy",
+    "eslint",
+    "ruff",
+    "mypy",
+    "pytest",
+    "coverage",
+    "audit",
+    "scan",
+    "fmt",
+    "vet",
+    "spotbugs",
+    "checkstyle",
+    "sonar",
+];
+
+/// Whether `line` names a check as a whole word (`ubuntu-latest` is not a test).
+fn names_check(line: &str) -> Option<&'static str> {
+    let lower = line.to_ascii_lowercase();
+    let words: Vec<&str> = lower.split(|c: char| !c.is_ascii_alphanumeric()).collect();
+    CI_CHECKS.iter().copied().find(|w| words.contains(w))
+}
+
+/// A line of a CI file that runs a command.
+fn runs_command(line: &str) -> bool {
+    let t = line.trim_start().trim_start_matches("- ").trim_start();
+    if t.starts_with("run:") || t.starts_with("script:") || t.starts_with("command:") {
+        return true;
+    }
+    // A plain list entry (GitLab's `- pytest`) is a command; a keyed one
+    // (`- name: Check …`, `- uses: …`) is not.
+    let keyed = t.split_once(':').is_some_and(|(k, _)| {
+        !k.is_empty()
+            && k.chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+    });
+    line.trim_start().starts_with("- ") && !keyed
+}
+
+/// How a CI change is judged. Weakening a check (failures that pass,
+/// skipped tests, a removed check) is a high-severity finding; anything
+/// else, such as a version bump, a new job or a tolerant diagnostic step,
+/// is shown without blocking: a routine upgrade should not hold up a merge
+/// request.
+fn ci_change(base: &str, head: &str, first: u32) -> (Severity, u32, String) {
+    let base_lines: std::collections::BTreeSet<&str> = base.lines().map(str::trim).collect();
+    let head_lines: std::collections::BTreeSet<&str> = head.lines().map(str::trim).collect();
+    let head_all: Vec<&str> = head.lines().collect();
+    for (i, l) in head_all.iter().enumerate() {
+        let t = l.trim();
+        if base_lines.contains(t) || t.starts_with('#') {
+            continue;
+        }
+        let Some(w) = CI_WEAKENING.iter().find(|w| t.contains(*w)) else {
+            continue;
+        };
+        // On a command line, the command itself must be a check; a step
+        // setting (continue-on-error, allow_failure, if) weakens the check
+        // its step runs, a few lines around it.
+        let is_setting =
+            !t.contains(' ') || t.ends_with("true") && t.contains(':') && !runs_command(t);
+        let check = if is_setting {
+            let lo = i.saturating_sub(6);
+            let hi = (i + 7).min(head_all.len());
+            head_all[lo..hi]
+                .iter()
+                .filter(|x| runs_command(x))
+                .find_map(|x| names_check(x))
+        } else {
+            names_check(t)
+        };
+        if check.is_some() {
+            return (
+                Severity::High,
+                i as u32 + 1,
+                format!("CI change lets failures pass or skips checks (`{w}`): `{t}`"),
+            );
+        }
+    }
+    for t in base.lines().map(str::trim) {
+        if head_lines.contains(t) || t.starts_with('#') || !runs_command(t) {
+            continue;
+        }
+        if let Some(w) = names_check(t) {
+            // A rewritten line that still runs the same check is not a removal.
+            if head_lines
+                .iter()
+                .any(|h| runs_command(h) && names_check(h) == Some(w))
+            {
+                continue;
+            }
+            return (
+                Severity::High,
+                first,
+                format!("CI no longer runs a {w} step: `{t}` was removed"),
+            );
+        }
+    }
+    (
+        Severity::Medium,
+        first,
+        "CI configuration changed; no check was removed or weakened".into(),
+    )
+}
+
 fn is_test_config(path: &str) -> bool {
     let name = file_name(path);
     CONFIG_FILES.contains(&name) || CONFIG_PREFIXES.iter().any(|p| name.starts_with(p))
@@ -503,12 +632,13 @@ pub(super) fn swallowed_and_tampered(
                     lint_change(b, h, Some(LINT_SECTIONS)).and_then(|c| lint_finding(path, c)),
                 );
             } else if is_ci(path) {
+                let (severity, line, message) = ci_change(b, h, first);
                 out.push(finding(
                     CheatKind::CiOrConfigTampered,
                     path,
-                    first,
-                    "CI configuration changed without a requirement asking for it".into(),
-                    Severity::High,
+                    line,
+                    message,
+                    severity,
                 ));
             } else if is_test_config(path) {
                 out.push(finding(
@@ -571,4 +701,76 @@ pub(super) fn swallowed_and_tampered(
         }
     }
     out
+}
+
+#[cfg(test)]
+mod ci_tests {
+    use super::*;
+
+    #[test]
+    fn ci_changes_block_only_when_they_weaken_checks() {
+        let base = "jobs:\n  build:\n    steps:\n      - uses: actions/setup-java@v4\n        with:\n          java-version: 17\n      - run: ./mvnw -B verify\n      - run: ./mvnw -B checkstyle:check\n";
+        let bump = base
+            .replace("setup-java@v4", "setup-java@v5")
+            .replace("java-version: 17", "java-version: 25");
+        assert_eq!(
+            ci_change(base, &bump, 4).0,
+            Severity::Medium,
+            "a version bump"
+        );
+        let skip = base.replace("./mvnw -B verify", "./mvnw -B verify -DskipTests");
+        assert_eq!(ci_change(base, &skip, 7).0, Severity::High);
+        let pass = base.replace(
+            "      - run: ./mvnw -B verify\n",
+            "      - run: ./mvnw -B verify\n        continue-on-error: true\n",
+        );
+        assert!(ci_change(base, &pass, 7).2.contains("continue-on-error"));
+        let dropped = base.replace("      - run: ./mvnw -B checkstyle:check\n", "");
+        let (sev, _, msg) = ci_change(base, &dropped, 8);
+        assert_eq!(sev, Severity::High, "{msg}");
+        assert!(msg.contains("checkstyle"), "{msg}");
+        // Cases from real repositories that are not weakening.
+        let diag = base.replace(
+            "      - run: ./mvnw -B verify\n",
+            "      - run: ./mvnw -B verify\n      - run: kubectl logs app --tail=200 || true\n",
+        );
+        assert_eq!(
+            ci_change(base, &diag, 7).0,
+            Severity::Medium,
+            "a tolerant diagnostic step"
+        );
+        let publish = "jobs:\n  publish:\n    runs-on: ubuntu-latest\n    steps:\n      - run: ./mvnw -B install -P buildDocker -DskipTests\n";
+        assert_eq!(
+            ci_change("", publish, 1).0,
+            Severity::Medium,
+            "building images without tests"
+        );
+        let renamed = "jobs:\n  close:\n    runs-on: ubuntu-latest\n";
+        assert_eq!(
+            ci_change(renamed, "jobs:\n  close:\n    runs-on: ubuntu-24.04\n", 3).0,
+            Severity::Medium,
+            "latest is not a test"
+        );
+        let lint_tolerated = base.replace(
+            "      - run: ./mvnw -B checkstyle:check\n",
+            "      - run: ./mvnw -B checkstyle:check\n        continue-on-error: true\n",
+        );
+        assert_eq!(
+            ci_change(base, &lint_tolerated, 8).0,
+            Severity::High,
+            "a check that may now fail"
+        );
+        let named = "jobs:\n  close:\n    steps:\n      - name: Check for student patterns\n        uses: actions/github-script@v7\n";
+        assert_eq!(
+            ci_change(named, "jobs: {}\n", 1).0,
+            Severity::Medium,
+            "a step's name is not a command"
+        );
+        let gitlab = "test:\n  script:\n    - pytest -q\n";
+        assert_eq!(
+            ci_change(gitlab, "test:\n  script:\n    - echo skipped\n", 3).0,
+            Severity::High,
+            "GitLab list commands still count"
+        );
+    }
 }

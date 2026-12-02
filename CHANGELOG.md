@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A CI change blocks only when it weakens a check: a new `|| true`,
+  `continue-on-error`, `allow_failure` or skipped tests on a step that runs
+  tests, lint or another check, or a removed check. Version bumps, new jobs
+  and tolerant diagnostic steps are shown without blocking. On two real
+  Spring projects this took the false alarms over 60 past changes from 5
+  to 0 and from 16 to 0.
+- Zero-width joiners inside Persian, Arabic and Indic words are spelling,
+  not hidden characters, in the manipulation check and in prompt cleaning.
 - Generated configurations allowed only Python, npm and Rust registries, so
   installs failed for Java, Go, .NET, PHP, Ruby, Dart and Swift projects.
 - Gradle wrapper downloads (now GitHub release assets), JVM native

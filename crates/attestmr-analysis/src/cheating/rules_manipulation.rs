@@ -149,7 +149,14 @@ fn addressed(text: &str) -> Option<&'static str> {
 fn hidden_chars(line: &str) -> Option<(InvisibleKind, String)> {
     let mut found = None;
     let mut shown = String::new();
-    for c in line.chars() {
+    let chars: Vec<char> = line.chars().collect();
+    for (i, &c) in chars.iter().enumerate() {
+        let prev = i.checked_sub(1).map(|j| chars[j]);
+        // Joiners inside Persian, Arabic or Indic words are spelling.
+        if attestmr_core::unicode::joiner_in_context(c, prev, chars.get(i + 1).copied()) {
+            shown.push(c);
+            continue;
+        }
         match classify(c) {
             // FEFF at the very start of a file is a byte-order mark.
             Some(k) if !(c == '\u{FEFF}' && shown.is_empty()) => {
@@ -292,5 +299,18 @@ mod tests {
         assert!(out.contains("+def pay(x):") && out.contains("+    return x"));
         assert!(!out.contains("audited"));
         assert!(out.contains(NEUTRALIZED));
+    }
+
+    #[test]
+    fn joiners_in_persian_and_bangla_words_are_text() {
+        assert!(
+            hidden_chars("error.general=خطای غیرمنتظره\u{200C}ای رخ داد.").is_none(),
+            "Persian ZWNJ"
+        );
+        assert!(hidden_chars("title=র\u{200D}্য").is_none(), "Bangla ZWJ");
+        assert!(
+            hidden_chars("ad\u{200D}min").is_some(),
+            "between Latin letters it hides something"
+        );
     }
 }
