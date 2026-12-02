@@ -232,3 +232,97 @@ async fn draft_while_blocked_then_ready_after_the_fix() {
         1
     );
 }
+
+#[tokio::test]
+async fn shadow_mode_blocks_nothing_and_posts_no_comments() {
+    let repo = tempfile::tempdir().unwrap();
+    git(repo.path(), &["init", "-q", "-b", "main"]);
+    std::fs::write(
+        repo.path().join("export.py"),
+        "def export():\n    return []\n",
+    )
+    .unwrap();
+    git(repo.path(), &["add", "-A"]);
+    git(repo.path(), &["commit", "-qm", "init"]);
+    let data = tempfile::tempdir().unwrap();
+    let store = Store::open_in(data.path(), Redactor::new()).await.unwrap();
+    let run = store
+        .create_run(NewRun {
+            repo: repo.path().display().to_string(),
+            base_ref: "main".into(),
+            plan: vec![StepKind::Code, StepKind::Review, StepKind::OpenMr],
+        })
+        .await
+        .unwrap();
+    let branch = format!("attestmr/{}-export", run.id);
+    git(repo.path(), &["checkout", "-qb", &branch]);
+    std::fs::write(
+        repo.path().join("export.py"),
+        "def export():\n    return ['a,b']\n",
+    )
+    .unwrap();
+    git(repo.path(), &["commit", "-qam", "export"]);
+    git(repo.path(), &["checkout", "-q", "main"]);
+    let dir = SpecDir::new(data.path(), &run.id.to_string());
+    dir.write(&common::spec(&run.id.to_string())).unwrap();
+    attestmr_spec::approve(&dir, "a", &[], true).unwrap();
+
+    let summary = Arc::new(FakeLlm::new("summary-model"));
+    summary.on_role(Role::Summary, r#"{"changes": [{"text_en": "Orders export as CSV.", "text_bn": null, "requirements": ["REQ-001"]}], "not_requested": []}"#);
+    let forge = Arc::new(FakeForge::new());
+    let mut config = Config::default();
+    config.policy.shadow = true;
+    let services = Arc::new(OpenMrServices {
+        config,
+        data_dir: data.path().to_path_buf(),
+        forge: forge.clone(),
+        providers: Providers::from_parts(
+            [(Role::Summary, summary as Arc<dyn LlmProvider>)].into(),
+            BTreeMap::new(),
+        ),
+        redactor: Redactor::new(),
+    });
+    let mut reg = StepRegistry::new();
+    reg.register(
+        StepKind::Code,
+        Arc::new(Fixed(
+            json!({"branch": branch, "hidden_tests": "passing", "not_delivered": []}),
+        )),
+    );
+    reg.register(
+        StepKind::Review,
+        Arc::new(Fixed(
+            json!({"findings": [common::proven_finding()], "blocking": true}),
+        )),
+    );
+    reg.register(StepKind::OpenMr, Arc::new(OpenMrStep(services)));
+    let done = Pipeline::new(store, reg, BudgetConfig::default())
+        .drive(run.id)
+        .await
+        .unwrap();
+    assert_eq!(done.status, RunStatus::Completed, "{:?}", done.steps);
+
+    let calls = forge.calls();
+    let ForgeCall::OpenDraft(mr) = &calls[1] else {
+        panic!("{calls:?}")
+    };
+    assert!(
+        mr.body.starts_with("> **Shadow mode.**") && mr.body.contains("would have blocked"),
+        "{}",
+        mr.body
+    );
+    assert!(
+        mr.body.contains("BLOCKED"),
+        "the full report is still there"
+    );
+    assert!(
+        !calls
+            .iter()
+            .any(|c| matches!(c, ForgeCall::Inline { .. } | ForgeCall::Comment { .. })),
+        "{calls:?}"
+    );
+    assert!(!calls
+        .iter()
+        .any(|c| matches!(c, ForgeCall::MarkReady { .. })));
+    assert!(calls.iter().any(|c| matches!(c, ForgeCall::Status { state: StatusState::Success, description, .. } if description.starts_with("shadow: would block"))), "{calls:?}");
+}

@@ -62,6 +62,7 @@ Incident memory: past incidents and bug fixes shown to reviewers.
 |---|---|---|---|
 | `required_approvers` | list of string | `[]` | Users or groups always requested as MR approvers. |
 | `routing` | list of table | see `attestmr init` | Risk-based routing: the rule with the highest `min_score` at or below the change's risk score decides review depth and approvers. |
+| `shadow` | boolean | `false` | Run everything but block nothing: no inline comments, a passing commit status that says what would have blocked, and the merge request left as a draft. For trying AttestMR out before trusting it. |
 | `spec_approvers` | list of string | `[]` | Users or groups allowed to approve specs. |
 
 ## `[policy.budgets]`

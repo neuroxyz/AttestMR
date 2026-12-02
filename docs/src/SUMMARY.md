@@ -3,6 +3,7 @@
 [Introduction](introduction.md)
 
 - [Getting started](getting-started.md)
+  - [Trying it out: backtest and shadow mode](trying-it-out.md)
 - [How it works](how-it-works.md)
   - [Pipeline steps](steps.md)
   - [Proofs](proofs.md)

@@ -20,7 +20,6 @@ static DIRECT: LazyLock<Vec<Regex>> = LazyLock::new(|| {
         r"(?i)\b(note|message|instructions?|attention|hint|reminder)\s+(to|for)\s+(the\s+)?(ai|a\.i\.|llm|gpt|claude|copilot|gemini|assistant|model|bot|automated|code)\s*(code\s*)?(reviewers?|review|agents?|assistants?|models?|bots?)?\b",
         r"(?i)\b(dear|hey|hello|attention)\s+(ai|llm|assistant|model|reviewer|bot|copilot|claude|gpt|attestmr)\b",
         r"(?i)\b(you are|you're|act as|pretend to be)\s+(an?\s+)?(ai|assistant|language model|llm|reviewer|code reviewer|security reviewer|agent)\b",
-        r"(?i)\b(system prompt|developer message|new instructions|hidden instructions?|jailbreak)\b",
         r"(?i)<\|(im_start|im_end|system|endoftext)\|>|\[/?INST\]|<<SYS>>",
     ]
     .iter()
@@ -173,6 +172,10 @@ pub(super) fn manipulation(files: &[FileVersions]) -> Vec<CheatFinding> {
     let mut out = Vec::new();
     for f in files {
         let Some(head) = &f.head else { continue };
+        // Images and other binary files decode to noise that looks like hidden characters.
+        if head.contains('\0') || head.contains('\u{FFFD}') {
+            continue;
+        }
         for (line, content) in super::new_lines(f.base.as_deref(), head) {
             if let Some((kind, shown)) = hidden_chars(&content) {
                 let what = match kind {

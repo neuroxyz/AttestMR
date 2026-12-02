@@ -870,6 +870,11 @@
           },
           "type": "array"
         },
+        "shadow": {
+          "default": false,
+          "description": "Run everything but block nothing: no inline comments, a passing\ncommit status that says what would have blocked, and the merge\nrequest left as a draft. For trying AttestMR out before trusting it.",
+          "type": "boolean"
+        },
         "spec_approvers": {
           "default": [],
           "description": "Users or groups allowed to approve specs.",
@@ -1714,6 +1719,7 @@
             "reviewers": 2
           }
         ],
+        "shadow": false,
         "spec_approvers": []
       }
     },

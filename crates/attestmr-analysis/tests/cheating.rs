@@ -83,3 +83,27 @@ fn fixture_cases() {
     }
     assert!(failures.is_empty(), "{}", failures.join("\n\n"));
 }
+
+#[test]
+fn conditional_early_returns_are_reported_at_medium() {
+    use attestmr_analysis::cheating::{detect, CheatKind, DetectOptions, FileVersions, Severity};
+    let head = |guard: &str| {
+        format!("#[test]\nfn live_round_trip() {{\n    {guard}\n    let x = call();\n    assert_eq!(x, 3);\n}}\n")
+    };
+    let run = |guard: &str| {
+        let files = vec![FileVersions {
+            path: "tests/live.rs".into(),
+            base: None,
+            head: Some(head(guard)),
+        }];
+        detect(&files, &DetectOptions::default())
+            .into_iter()
+            .find(|f| f.kind == CheatKind::TestSkipped)
+            .map(|f| f.severity)
+    };
+    assert_eq!(
+        run("if std::env::var(\"LIVE\").is_err() { return; }"),
+        Some(Severity::Medium)
+    );
+    assert_eq!(run("return;"), Some(Severity::High));
+}

@@ -930,6 +930,11 @@ pub struct GithubAppConfig {
 pub struct PolicyConfig {
     #[serde(default)]
     pub budgets: BudgetConfig,
+    /// Run everything but block nothing: no inline comments, a passing
+    /// commit status that says what would have blocked, and the merge
+    /// request left as a draft. For trying AttestMR out before trusting it.
+    #[serde(default)]
+    pub shadow: bool,
     /// Risk-based routing: the rule with the highest `min_score` at or below
     /// the change's risk score decides review depth and approvers.
     #[serde(default = "default_routing")]
@@ -1142,6 +1147,7 @@ impl Default for PolicyConfig {
     fn default() -> Self {
         Self {
             budgets: BudgetConfig::default(),
+            shadow: false,
             routing: default_routing(),
             spec_approvers: Vec::new(),
             required_approvers: Vec::new(),

@@ -18,6 +18,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   test and serve commands, sensitive paths and migration folders. It notes
   what the Linux sandbox cannot run (iOS apps, Android instrumented tests).
   `--no-detect` writes the plain template.
+- `attestmr backtest`: the model-free checks replayed on recent merged
+  changes, compared with which changes later needed a fix or revert (by
+  blame on the fix). Shadow mode (`policy.shadow`) runs everything but
+  blocks nothing: no comments, a passing status that says what would have
+  blocked, and a draft that stays a draft.
 - Air-gapped mode (`[privacy] air_gapped = true`): the configuration is
   refused if any model, forge, agent or registry host is public, every HTTP
   client resolves names through a guard that refuses public hosts, and the
@@ -67,6 +72,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A test that returns early under a condition (a skip when Docker or an
+  opt-in variable is missing) is reported at medium, not high; an
+  unconditional early return stays high. Found by backtesting this
+  repository.
+- The reviewer-manipulation rule no longer reads binary files or treats the
+  phrase "system prompt" as an attack, and Rust `*_tests.rs` files are no
+  longer taken for tests.
 - `sandbox.egress_proxy_image` defaults to this release's attestmr image, so
   scanners and dependency installation work without extra setup; `""`
   turns them off.

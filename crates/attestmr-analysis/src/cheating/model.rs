@@ -40,6 +40,10 @@ pub struct TestCase {
     pub skip: Option<String>,
     /// A `return` before the first assertion makes the rest dead code.
     pub early_return: bool,
+    /// Every such return sits under a condition (`if`, `let ... else`):
+    /// often a skip when Docker or an opt-in variable is missing, sometimes
+    /// a cheat (`if CI: return`), so it is reported at a lower severity.
+    pub early_return_conditional: bool,
     /// Body with the name removed and whitespace collapsed, to recognise renames.
     pub body_fingerprint: String,
 }
@@ -62,6 +66,34 @@ fn walk<'a>(n: Node<'a>, out: &mut Vec<Node<'a>>) {
     for child in n.children(&mut c) {
         walk(child, out);
     }
+}
+
+/// Whether `n` runs only under a condition, looking up to the test body.
+fn conditional(n: Node, body_start: usize) -> bool {
+    let mut cur = n.parent();
+    while let Some(p) = cur {
+        if p.start_byte() < body_start {
+            return false;
+        }
+        if matches!(
+            p.kind(),
+            "if_statement"
+                | "if_expression"
+                | "else_clause"
+                | "let_declaration"
+                | "match_expression"
+                | "conditional_expression"
+                | "ternary_expression"
+                | "try_statement"
+                | "catch_clause"
+                | "except_clause"
+                | "with_statement"
+        ) {
+            return true;
+        }
+        cur = p.parent();
+    }
+    false
 }
 
 fn descendants(n: Node) -> Vec<Node> {
@@ -226,11 +258,18 @@ fn python_tests(root: Node, src: &[u8]) -> Vec<TestCase> {
             .filter_map(|n| python_assertion(*n, src))
             .collect();
         let first_assert = assertions.iter().map(|a| a.line).min();
-        let early_return = nodes.iter().any(|n| {
-            n.kind() == "return_statement"
-                && first_assert.is_none_or(|fa| line(*n) < fa)
-                && !assertions.is_empty()
-        });
+        let returns: Vec<&Node> = nodes
+            .iter()
+            .filter(|n| {
+                n.kind() == "return_statement"
+                    && first_assert.is_none_or(|fa| line(**n) < fa)
+                    && !assertions.is_empty()
+            })
+            .collect();
+        let early_return = !returns.is_empty();
+        let body_start = body.map_or(0, |b| b.start_byte());
+        let early_return_conditional =
+            early_return && returns.iter().all(|r| conditional(**r, body_start));
         let mut skip = decorators
             .iter()
             .find(|d| {
@@ -260,6 +299,7 @@ fn python_tests(root: Node, src: &[u8]) -> Vec<TestCase> {
             assertions,
             skip,
             early_return,
+            early_return_conditional,
             body_fingerprint: fingerprint(&body_text, &name),
         });
     };
@@ -413,11 +453,18 @@ fn ts_tests(root: Node, src: &[u8]) -> Vec<TestCase> {
         let assertions: Vec<Assertion> =
             nodes.iter().filter_map(|x| ts_assertion(*x, src)).collect();
         let first_assert = assertions.iter().map(|a| a.line).min();
-        let early_return = nodes.iter().any(|x| {
-            x.kind() == "return_statement"
-                && !assertions.is_empty()
-                && first_assert.is_some_and(|fa| line(*x) < fa)
-        });
+        let returns: Vec<&Node> = nodes
+            .iter()
+            .filter(|x| {
+                x.kind() == "return_statement"
+                    && !assertions.is_empty()
+                    && first_assert.is_some_and(|fa| line(**x) < fa)
+            })
+            .collect();
+        let early_return = !returns.is_empty();
+        let body_start = body.map_or(0, |b| b.start_byte());
+        let early_return_conditional =
+            early_return && returns.iter().all(|r| conditional(**r, body_start));
         // describe.skip / xdescribe around the test also disable it.
         let in_skipped_describe = n
             .parent()
@@ -445,6 +492,7 @@ fn ts_tests(root: Node, src: &[u8]) -> Vec<TestCase> {
             assertions,
             skip,
             early_return,
+            early_return_conditional,
             body_fingerprint: fingerprint(&body_text, &name),
         });
     }
@@ -525,11 +573,18 @@ fn rust_tests(root: Node, src: &[u8]) -> Vec<TestCase> {
             .filter_map(|x| rust_assertion(*x, src))
             .collect();
         let first_assert = assertions.iter().map(|a| a.line).min();
-        let early_return = nodes.iter().any(|x| {
-            x.kind() == "return_expression"
-                && !assertions.is_empty()
-                && first_assert.is_some_and(|fa| line(*x) < fa)
-        });
+        let returns: Vec<&Node> = nodes
+            .iter()
+            .filter(|x| {
+                x.kind() == "return_expression"
+                    && !assertions.is_empty()
+                    && first_assert.is_some_and(|fa| line(**x) < fa)
+            })
+            .collect();
+        let early_return = !returns.is_empty();
+        let body_start = body.map_or(0, |b| b.start_byte());
+        let early_return_conditional =
+            early_return && returns.iter().all(|r| conditional(**r, body_start));
         let body_text = body.map(|b| text(b, src)).unwrap_or_default();
         out.push(TestCase {
             name: name.clone(),
@@ -538,6 +593,7 @@ fn rust_tests(root: Node, src: &[u8]) -> Vec<TestCase> {
             assertions,
             skip: attrs.iter().find(|a| a.contains("ignore")).cloned(),
             early_return,
+            early_return_conditional,
             body_fingerprint: fingerprint(&body_text, &name),
         });
     }

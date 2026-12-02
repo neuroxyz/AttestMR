@@ -1403,3 +1403,81 @@ pub async fn memory_index(ctx: &Context, repo: &Path, out: &mut impl Write) -> R
     }
     Ok(())
 }
+
+/// The model-free checks replayed on the last merged changes, compared with
+/// which changes later needed a fix or a revert.
+pub fn backtest(
+    ctx: &Context,
+    repo: &Path,
+    branch: &str,
+    last: usize,
+    window_days: i64,
+    json: bool,
+    out: &mut impl Write,
+) -> Result<()> {
+    use attestmr_analysis::cheating::Severity;
+    let block_at = match ctx.config.policy.cheating.block_at {
+        attestmr_core::config::FindingSeverity::Low => Severity::Low,
+        attestmr_core::config::FindingSeverity::Medium => Severity::Medium,
+        attestmr_core::config::FindingSeverity::High => Severity::High,
+    };
+    let bt = attestmr_analysis::backtest::run(repo, branch, last, window_days, block_at);
+    if json {
+        writeln!(out, "{}", serde_json::to_string_pretty(&bt)?)?;
+        return Ok(());
+    }
+    for c in &bt.changes {
+        let mark = match (c.flagged, c.needed_fix.is_empty()) {
+            (true, false) => "FLAGGED, later fixed",
+            (true, true) => "FLAGGED",
+            (false, false) => "later fixed, not flagged",
+            (false, true) => "",
+        };
+        writeln!(
+            out,
+            "{} {:<60} {mark}",
+            &c.sha[..10],
+            c.subject.chars().take(60).collect::<String>()
+        )?;
+        for f in c.findings.iter().filter(|f| f.severity >= block_at) {
+            writeln!(
+                out,
+                "    {:?} {}:{}  {}",
+                f.kind,
+                f.file,
+                f.lines.0,
+                f.evidence.lines().next().unwrap_or("")
+            )?;
+        }
+        for fix in &c.needed_fix {
+            writeln!(
+                out,
+                "    fixed {} day(s) later by {} {}",
+                fix.days_after,
+                &fix.sha[..10],
+                fix.subject
+            )?;
+        }
+    }
+    writeln!(out)?;
+    writeln!(
+        out,
+        "{} change(s) on {}; {} needed a fix or revert within {window_days} days.",
+        bt.changes.len(),
+        bt.branch,
+        bt.needed_fix
+    )?;
+    writeln!(
+        out,
+        "The model-free checks flagged {}: {} of them later needed a fix, {} did not (false alarms, or problems still there).",
+        bt.flagged, bt.flagged_and_needed_fix, bt.flagged_without_fix
+    )?;
+    writeln!(
+        out,
+        "Of the {} that needed a fix, {} were flagged.",
+        bt.needed_fix, bt.flagged_and_needed_fix
+    )?;
+    writeln!(out, "This covers the cheating detector only; reviews with proofs and hidden tests need a spec and models.")?;
+    writeln!(out, "Past changes have no spec, so every CI or lint configuration edit counts as unrequested here.")?;
+    Ok(())
+}

@@ -120,6 +120,22 @@ enum Command {
         #[command(subcommand)]
         command: ProofCommand,
     },
+    /// Replay the model-free checks on recent merged changes and compare
+    /// them with which changes later needed a fix or a revert.
+    Backtest {
+        #[arg(long, default_value = ".")]
+        repo: PathBuf,
+        #[arg(long, default_value = "main")]
+        branch: String,
+        /// How many of the latest changes to replay.
+        #[arg(long, default_value_t = 50)]
+        last: usize,
+        /// A fix this many days after a change still counts against it.
+        #[arg(long, default_value_t = 90)]
+        window_days: i64,
+        #[arg(long)]
+        json: bool,
+    },
     /// Model-free checks on any branch: test cheating and risk. Fails on a
     /// blocking cheating finding.
     Check {
@@ -532,6 +548,18 @@ async fn main() -> Result<()> {
                 context::Context::load(&cli.config, cli.data_dir.as_deref(), cli.allow_same_model)
                     .await?;
             commands::proof_run(&ctx, &run, &finding, &mut out).await
+        }
+        Command::Backtest {
+            repo,
+            branch,
+            last,
+            window_days,
+            json,
+        } => {
+            let ctx =
+                context::Context::load(&cli.config, cli.data_dir.as_deref(), cli.allow_same_model)
+                    .await?;
+            commands::backtest(&ctx, &repo, &branch, last, window_days, json, &mut out)
         }
         Command::Check { base, head, repo } => {
             let ctx =

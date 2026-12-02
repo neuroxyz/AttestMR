@@ -181,8 +181,15 @@ impl StepHandler for OpenMrStep {
             policy: Some(policy.clone()),
             air_gapped: s.config.privacy.air_gapped,
         });
+        let shadow = s.config.policy.shadow;
         // Scanner messages and proofs can quote secrets from the code under review.
-        let body = s.redactor.redact_str(&report.markdown);
+        let mut body = s.redactor.redact_str(&report.markdown);
+        if shadow {
+            body = format!(
+                "> **Shadow mode.** AttestMR is being tried out on this repository: nothing here blocks the merge request, and findings are not posted as comments. {}\n\n{body}",
+                if report.ready() { "It would have passed." } else { "It would have blocked it." }
+            );
+        }
 
         let forge = s.forge.as_ref();
         let events = ctx.store.events(ctx.run.id).await?;
@@ -239,7 +246,12 @@ impl StepHandler for OpenMrStep {
         };
 
         let mut inline_posted = 0;
-        for item in report.inline.iter().filter(|i| !posted.contains(&i.id)) {
+        // Shadow mode keeps findings in the report and on the team page only.
+        for item in report
+            .inline
+            .iter()
+            .filter(|i| !shadow && !posted.contains(&i.id))
+        {
             let body = s.redactor.redact_str(&item.body);
             // A line outside the diff is rejected by the forge; fall back to a general comment.
             let id = match forge
@@ -281,13 +293,17 @@ impl StepHandler for OpenMrStep {
         forge.add_labels(&mr, &labels).await.map_err(failed)?;
 
         let sha = head_sha(&repo, &branch).await?;
-        let (state, description) = if report.ready() {
-            (StatusState::Success, "ready for human review".to_owned())
-        } else {
-            (
+        let (state, description) = match (report.ready(), shadow) {
+            (true, false) => (StatusState::Success, "ready for human review".to_owned()),
+            (false, false) => (
                 StatusState::Failure,
                 format!("blocked: {}", report.blocking.join("; ")),
-            )
+            ),
+            (true, true) => (StatusState::Success, "shadow: would pass".to_owned()),
+            (false, true) => (
+                StatusState::Success,
+                format!("shadow: would block: {}", report.blocking.join("; ")),
+            ),
         };
         forge
             .set_status(&sha, state, STATUS_CONTEXT, &description, Some(&mr.url))
@@ -323,7 +339,7 @@ impl StepHandler for OpenMrStep {
             }
         }
 
-        if report.ready() && !already_ready {
+        if report.ready() && !already_ready && !shadow {
             forge
                 .mark_ready(&mr, &format!("Draft: {title}"))
                 .await

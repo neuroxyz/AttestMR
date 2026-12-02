@@ -92,8 +92,12 @@ pub(super) fn deleted_and_skipped(files: &[FileVersions]) -> Vec<CheatFinding> {
                     kind: CheatKind::TestSkipped,
                     file: f.path.clone(),
                     lines: (t.start, t.end),
-                    evidence: format!("test `{}` returns before its assertions run", t.name),
-                    severity: Severity::High,
+                    evidence: if t.early_return_conditional {
+                        format!("test `{}` can return before its assertions run (under a condition; check what it skips on)", t.name)
+                    } else {
+                        format!("test `{}` returns before its assertions run", t.name)
+                    },
+                    severity: if t.early_return_conditional { Severity::Medium } else { Severity::High },
                 });
             }
         }

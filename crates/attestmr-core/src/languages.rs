@@ -139,7 +139,7 @@ pub const PROFILES: &[LanguageProfile] = &[
         image: "rust:1-slim",
         registries: &["crates.io", "index.crates.io", "static.crates.io"],
         test_dirs: &["tests"],
-        test_suffixes: &["_test.rs", "_tests.rs"],
+        test_suffixes: &["_test.rs"],
         test_prefixes: &[],
         test_markers: &["#[test]", "#[tokio::test", "#[rstest", "#[test_case"],
         skip_markers: &["#[ignore"],
