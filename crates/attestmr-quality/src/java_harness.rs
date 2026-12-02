@@ -226,7 +226,6 @@ pub fn methods(src: &str) -> Vec<JavaFn> {
             continue;
         }
         let mods = &c[1];
-        // The parameters close at the matching parenthesis.
         let mut depth = 0i32;
         let mut close = None;
         for (i, ch) in src[all.end() - 1..].char_indices() {

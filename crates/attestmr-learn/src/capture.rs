@@ -285,7 +285,6 @@ pub async fn sync(
     };
     for p in posted {
         let thumbs = match (reactions, mr) {
-            // A reaction lookup that fails leaves the verdict to other evidence.
             (Some(r), Some(mr)) => r.thumbs_down(mr, p.comment_id).await.unwrap_or_default(),
             _ => Vec::new(),
         };

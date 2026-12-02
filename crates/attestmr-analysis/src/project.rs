@@ -850,12 +850,6 @@ fn migrations(repo: &Repo) -> Vec<String> {
             || dir.ends_with("prisma/migrations")
             || dir.contains("/Migrations")
             || dir.ends_with("alembic/versions");
-        // Prisma keeps each migration in its own folder.
-        let dir = if dir.contains("prisma/migrations/") {
-            "prisma/migrations"
-        } else {
-            dir
-        };
         if is_migration_dir && !out.iter().any(|d| d == dir) {
             out.push(dir.to_owned());
         }

@@ -139,7 +139,6 @@ pub fn functions(src: &str) -> Vec<PhpFn> {
             continue;
         };
         let start = line_of(all.start());
-        // The body: from the first `{` after the parameters to its match.
         let Some(open) = src[close..].find(['{', ';']).map(|i| close + i) else {
             continue;
         };

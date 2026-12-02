@@ -128,8 +128,6 @@ fn fingerprint(body: &str, name: &str) -> String {
         .join(" ")
 }
 
-// ---------- Python ----------
-
 fn python_assertion(n: Node, src: &[u8]) -> Option<Assertion> {
     match n.kind() {
         "assert_statement" => {
@@ -344,8 +342,6 @@ fn unwrap_decorated<'a>(n: Node<'a>, src: &[u8]) -> (Node<'a>, Vec<String>) {
     (n.child_by_field_name("definition").unwrap_or(n), decorators)
 }
 
-// ---------- TypeScript / JavaScript ----------
-
 fn ts_assertion(n: Node, src: &[u8]) -> Option<Assertion> {
     if n.kind() != "call_expression" {
         return None;
@@ -498,8 +494,6 @@ fn ts_tests(root: Node, src: &[u8]) -> Vec<TestCase> {
     }
     out
 }
-
-// ---------- Rust ----------
 
 fn rust_assertion(n: Node, src: &[u8]) -> Option<Assertion> {
     if n.kind() != "macro_invocation" {

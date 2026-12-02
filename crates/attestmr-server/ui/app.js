@@ -43,7 +43,7 @@ async function api(path) {
   return body;
 }
 
-// ---------- a small Markdown renderer that only creates text nodes ----------
+// A small Markdown renderer that only creates text nodes.
 
 const ENTITIES = { "&lt;": "<", "&gt;": ">", "&amp;": "&", "&quot;": '"', "&#39;": "'", "&#47;": "/", "&#96;": "`", "&#124;": "|" };
 function decode(s) {
@@ -129,8 +129,6 @@ function markdown(src) {
   flush();
   return root;
 }
-
-// ---------- views ----------
 
 async function runsView(view) {
   $("where").textContent = "Runs";

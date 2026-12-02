@@ -37,8 +37,6 @@ pub struct GateCounts {
     pub security_findings: usize,
 }
 
-// ---------- symbol graph ----------
-
 /// Who calls whom, by name. Cached per commit because building it reads the whole repo.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct SymbolGraph {

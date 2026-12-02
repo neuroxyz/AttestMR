@@ -11,7 +11,6 @@ struct ListState {
 pub(crate) fn parse(text: &str) -> Vec<RawBlock> {
     let mut blocks = Vec::new();
     let mut lists: Vec<ListState> = Vec::new();
-    // The block currently being collected, if any.
     let mut current: Option<(BlockKind, String)> = None;
     // A list item's own text ends when a nested block starts; remember the label for it.
     let mut item_label: Option<(Option<String>, u8)> = None;

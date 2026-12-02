@@ -27,7 +27,6 @@ attestmr-forge = { path = "crates/attestmr-forge", version = "0.1.0" }
 attestmr-testkit = { path = "crates/attestmr-testkit" }
 attestmr-workers = { path = "crates/attestmr-workers", version = "0.1.0" }
 
-# Third-party crates.
 age = { version = "0.12", default-features = false }
 anyhow = "1"
 async-trait = "0.1"

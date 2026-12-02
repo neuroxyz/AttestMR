@@ -110,7 +110,7 @@ impl MutationReport {
     }
 }
 
-// ---------- StrykerJS: mutation-testing-report-schema JSON ----------
+// StrykerJS writes mutation-testing-report-schema JSON.
 
 pub fn parse_stryker(json: &str) -> Result<Vec<Mutant>, String> {
     let v: Value =
@@ -157,7 +157,7 @@ pub fn parse_stryker(json: &str) -> Result<Vec<Mutant>, String> {
     Ok(out)
 }
 
-// ---------- cargo-mutants: mutants.out/{caught,missed,timeout,unviable}.txt ----------
+// cargo-mutants writes mutants.out/{caught,missed,timeout,unviable}.txt.
 
 static LOCATED: LazyLock<Option<Regex>> = LazyLock::new(|| {
     Regex::new(r"^(?P<file>[^:\s]+):(?P<line>\d+)(?::\d+)?:\s*(?P<desc>.*)$").ok()
@@ -202,7 +202,7 @@ pub fn parse_cargo_mutants(files: &BTreeMap<String, String>) -> Vec<Mutant> {
     out
 }
 
-// ---------- cosmic-ray: `cr-report --show-diff` text ----------
+// cosmic-ray reports as `cr-report --show-diff` text.
 
 pub fn parse_cosmic_ray(report: &str) -> Vec<Mutant> {
     let mut out = Vec::new();
@@ -253,8 +253,6 @@ fn diff_line(block: &str) -> Option<u32> {
     }
     None
 }
-
-// ---------- commands ----------
 
 /// Evenly spaced, deterministic subset of changed lines when there are too many.
 pub fn sample(changed: &ChangedLines, max_lines: usize) -> (ChangedLines, Option<String>) {
