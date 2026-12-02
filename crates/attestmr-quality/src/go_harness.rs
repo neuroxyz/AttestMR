@@ -12,26 +12,127 @@ use serde_json::Value;
 
 use crate::equivalence::{compare, inputs, FunctionResult, Gen, Verdict};
 
-/// A function's parameters (Go type and generator) and result count.
+/// A function's parameters (Go type and generator) and result count. A
+/// method's receiver is built like a parameter and passed first.
 #[derive(Debug, Clone, PartialEq)]
 pub struct GoSig {
+    pub receiver: Option<(String, Gen)>,
     pub params: Vec<(String, Gen)>,
     pub results: usize,
 }
 
+impl GoSig {
+    /// Generators in input order: the receiver, then the parameters.
+    pub fn gens(&self) -> Vec<Gen> {
+        self.receiver
+            .iter()
+            .chain(&self.params)
+            .map(|(_, g)| g.clone())
+            .collect()
+    }
+}
+
 static FUNC: LazyLock<Option<Regex>> = LazyLock::new(|| {
-    // Plain functions only: methods need a receiver value we cannot build.
-    Regex::new(r"(?m)^func\s+([A-Za-z_]\w*)\s*(\[[^\]]*\])?\s*\(([^)]*)\)\s*([^{]*)\{").ok()
+    // Groups: receiver type, name, type parameters, parameters, results.
+    // A generic receiver (`Stack[T]`) does not match and is left out.
+    Regex::new(r"(?m)^func\s+(?:\(\s*(?:\w+\s+)?\*?(\w+)\s*\)\s*)?([A-Za-z_]\w*)\s*(\[[^\]]*\])?\s*\(([^)]*)\)\s*([^{]*)\{").ok()
 });
 
+/// A named type declared in the package.
+#[derive(Debug, Clone, PartialEq)]
+pub enum GoType {
+    /// Exported fields: JSON key and Go type. Unexported fields cannot be
+    /// set through encoding/json and stay at their zero value.
+    Struct(Vec<(String, String)>),
+    /// `type Cents int` and the like.
+    Named(String),
+}
+
+pub type Types = std::collections::BTreeMap<String, GoType>;
+
+static STRUCT: LazyLock<Option<Regex>> =
+    LazyLock::new(|| Regex::new(r"(?ms)^type\s+([A-Za-z_]\w*)\s+struct\s*\{(.*?)^\}").ok());
+static NAMED: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    Regex::new(r"(?m)^type\s+([A-Za-z_]\w*)\s+(\[\]\w+|map\[string\]\w+|\w+)\s*$").ok()
+});
+static TAG: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r#"json:"([^",]*)"#).ok());
+
+/// Struct and named types declared in the sources of one package.
+pub fn package_types(sources: &[String]) -> Types {
+    let mut out = Types::new();
+    for src in sources {
+        for c in STRUCT
+            .as_ref()
+            .into_iter()
+            .flat_map(|r| r.captures_iter(src))
+        {
+            let mut fields = Vec::new();
+            for line in c[2].lines() {
+                let line = line.split("//").next().unwrap_or("").trim();
+                let (decl, tag) = match line.find('`') {
+                    Some(i) => (&line[..i], &line[i..]),
+                    None => (line, ""),
+                };
+                // `Qty, Max int`: the type is the last word, the names come before.
+                let Some((names, ty)) = decl.trim().rsplit_once(char::is_whitespace) else {
+                    continue; // embedded field or blank line
+                };
+                let (names, ty) = (names.trim(), ty.trim());
+                if names.is_empty() {
+                    continue;
+                }
+                let key = TAG
+                    .as_ref()
+                    .and_then(|r| r.captures(tag))
+                    .map(|t| t[1].to_owned())
+                    .filter(|k| !k.is_empty());
+                if key.as_deref() == Some("-") {
+                    continue;
+                }
+                for name in names.split(',').map(str::trim).filter(|n| !n.is_empty()) {
+                    if name.starts_with(|ch: char| ch.is_ascii_uppercase()) {
+                        fields.push((
+                            key.clone().unwrap_or_else(|| name.to_owned()),
+                            ty.to_owned(),
+                        ));
+                    }
+                }
+            }
+            out.insert(c[1].to_owned(), GoType::Struct(fields));
+        }
+        for c in NAMED
+            .as_ref()
+            .into_iter()
+            .flat_map(|r| r.captures_iter(src))
+        {
+            if &c[2] != "struct" && &c[2] != "interface" {
+                out.entry(c[1].to_owned())
+                    .or_insert_with(|| GoType::Named(c[2].to_owned()));
+            }
+        }
+    }
+    out
+}
+
 /// A generator for a Go type, if it is one we can fill.
-pub fn gen_for(ty: &str) -> Option<Gen> {
+pub fn gen_for(ty: &str, types: &Types) -> Option<Gen> {
+    gen_depth(ty, types, 0)
+}
+
+fn gen_depth(ty: &str, types: &Types, depth: u32) -> Option<Gen> {
     let t = ty.trim();
+    // Self-referencing types (a tree node) would recurse for ever.
+    if depth > 8 {
+        return None;
+    }
+    if let Some(inner) = t.strip_prefix('*') {
+        return gen_depth(inner, types, depth + 1).map(|g| Gen::Optional(Box::new(g)));
+    }
     if let Some(inner) = t.strip_prefix("[]") {
-        return gen_for(inner).map(|g| Gen::List(Box::new(g)));
+        return gen_depth(inner, types, depth + 1).map(|g| Gen::List(Box::new(g)));
     }
     if let Some(rest) = t.strip_prefix("map[string]") {
-        return gen_for(rest).map(|g| Gen::Dict(Box::new(g)));
+        return gen_depth(rest, types, depth + 1).map(|g| Gen::Dict(Box::new(g)));
     }
     match t {
         // Unsigned types are left out: generated inputs include negatives.
@@ -39,7 +140,14 @@ pub fn gen_for(ty: &str) -> Option<Gen> {
         "float64" | "float32" => Some(Gen::Float),
         "bool" => Some(Gen::Bool),
         "string" => Some(Gen::Str),
-        _ => None,
+        _ => match types.get(t)? {
+            GoType::Named(under) => gen_depth(under, types, depth + 1),
+            GoType::Struct(fields) => fields
+                .iter()
+                .map(|(k, ft)| gen_depth(ft, types, depth + 1).map(|g| (k.clone(), g)))
+                .collect::<Option<Vec<_>>>()
+                .map(Gen::Object),
+        },
     }
 }
 
@@ -101,15 +209,16 @@ fn result_count(s: &str) -> usize {
 
 /// Top-level functions: name, first and last line, and the signature when
 /// every parameter can be generated.
-pub fn functions(src: &str) -> Vec<(String, u32, u32, Option<GoSig>)> {
+pub fn functions(src: &str, types: &Types) -> Vec<(String, u32, u32, Option<GoSig>)> {
     let Some(re) = FUNC.as_ref() else {
         return Vec::new();
     };
     let mut out = Vec::new();
     for c in re.captures_iter(src) {
-        let (Some(all), Some(name)) = (c.get(0), c.get(1)) else {
+        let (Some(all), Some(name)) = (c.get(0), c.get(2)) else {
             continue;
         };
+        let receiver = c.get(1).map(|m| m.as_str().to_owned());
         let line_of = |pos: usize| src[..pos].matches('\n').count() as u32 + 1;
         let start = line_of(all.start());
         // The body ends where its braces balance.
@@ -129,21 +238,32 @@ pub fn functions(src: &str) -> Vec<(String, u32, u32, Option<GoSig>)> {
             }
         }
         // Generic functions need type arguments we cannot pick.
-        let sig = if c.get(2).is_some() {
+        let sig = if c.get(3).is_some() {
             None
         } else {
-            param_types(c.get(3).map_or("", |m| m.as_str())).and_then(|types| {
-                let params: Option<Vec<(String, Gen)>> = types
-                    .into_iter()
-                    .map(|t| gen_for(&t).map(|g| (t, g)))
-                    .collect();
-                params.map(|params| GoSig {
-                    params,
-                    results: result_count(c.get(4).map_or("", |m| m.as_str())),
+            let recv = match &receiver {
+                Some(r) => gen_for(r, types).map(|g| Some((r.clone(), g))),
+                None => Some(None),
+            };
+            recv.and_then(|receiver| {
+                param_types(c.get(4).map_or("", |m| m.as_str())).and_then(|types_| {
+                    let params: Option<Vec<(String, Gen)>> = types_
+                        .into_iter()
+                        .map(|t| gen_for(&t, types).map(|g| (t, g)))
+                        .collect();
+                    params.map(|params| GoSig {
+                        receiver,
+                        params,
+                        results: result_count(c.get(5).map_or("", |m| m.as_str())),
+                    })
                 })
             })
         };
-        out.push((name.as_str().to_owned(), start, end.max(start), sig));
+        let name = match &receiver {
+            Some(r) => format!("{r}.{}", name.as_str()),
+            None => name.as_str().to_owned(),
+        };
+        out.push((name, start, end.max(start), sig));
     }
     out
 }
@@ -162,17 +282,35 @@ fn package_of(src: &str) -> Option<String> {
 pub fn harness(package: &str, function: &str, sig: &GoSig) -> String {
     let mut decode = String::new();
     let mut args = Vec::new();
-    for (i, (ty, _)) in sig.params.iter().enumerate() {
+    // Inputs: the receiver first (for a method), then the parameters.
+    let offset = usize::from(sig.receiver.is_some());
+    if let Some((ty, _)) = &sig.receiver {
         decode.push_str(&format!(
-            "\tvar a{i} {ty}\n\tif err := json.Unmarshal(in[{i}], &a{i}); err != nil {{\n\t\treturn nil, false\n\t}}\n"
+            "\tvar rcv {ty}\n\tif err := json.Unmarshal(in[0], &rcv); err != nil {{\n\t\treturn nil, false\n\t}}\n"
+        ));
+    }
+    for (i, (ty, _)) in sig.params.iter().enumerate() {
+        let k = i + offset;
+        decode.push_str(&format!(
+            "\tvar a{i} {ty}\n\tif err := json.Unmarshal(in[{k}], &a{i}); err != nil {{\n\t\treturn nil, false\n\t}}\n"
         ));
         args.push(format!("a{i}"));
     }
     let args = args.join(", ");
+    // A method is called on the decoded receiver, whose state afterwards is
+    // part of the result: a pointer method's effect is its behaviour.
+    let (function, after_state) = match (&sig.receiver, function.rsplit_once('.')) {
+        (Some(_), Some((_, method))) => (format!("rcv.{method}"), vec!["rcv".to_owned()]),
+        _ => (function.to_owned(), Vec::new()),
+    };
     let results: Vec<String> = (0..sig.results).map(|i| format!("r{i}")).collect();
+    let shown_values: Vec<String> = results.iter().cloned().chain(after_state).collect();
     let (shown, discarded) = if results.is_empty() {
         (
-            format!("\t\t{function}({args})\n\t\treturn \"null\"\n"),
+            format!(
+                "\t\t{function}({args})\n\t\treturn attestmrShow({})\n",
+                shown_values.join(", ")
+            ),
             format!("\t\t{function}({args})\n"),
         )
     } else {
@@ -181,7 +319,7 @@ pub fn harness(package: &str, function: &str, sig: &GoSig) -> String {
             format!(
                 "\t\t{} := {function}({args})\n\t\treturn attestmrShow({})\n",
                 results.join(", "),
-                results.join(", ")
+                shown_values.join(", ")
             ),
             format!("\t\t{blanks} = {function}({args})\n"),
         )
@@ -296,7 +434,7 @@ func TestAttestmrPerf(t *testing.T) {{
 	fmt.Fprintf(f, "%f\n", ms)
 }}
 "#,
-        n = sig.params.len()
+        n = sig.params.len() + offset
     )
 }
 
@@ -310,6 +448,20 @@ pub struct GoTarget {
     pub sig: Option<GoSig>,
 }
 
+/// The non-test Go sources of the package in `dir`.
+fn package_sources(root: &Path, dir: &str) -> Vec<String> {
+    std::fs::read_dir(root.join(dir))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| {
+            let n = e.file_name().to_string_lossy().into_owned();
+            n.ends_with(".go") && !n.ends_with("_test.go")
+        })
+        .filter_map(|e| std::fs::read_to_string(e.path()).ok())
+        .collect()
+}
+
 /// Changed Go functions that exist in both the `before` and `after` trees.
 pub fn targets(
     changed: &attestmr_analysis::diff::ChangedLines,
@@ -317,7 +469,7 @@ pub fn targets(
     after: &Path,
 ) -> Vec<GoTarget> {
     let mut out = Vec::new();
-    for (file, lines) in &changed.files {
+    for (file, lines) in &changed.touched() {
         if !file.ends_with(".go") || file.ends_with("_test.go") {
             continue;
         }
@@ -327,8 +479,13 @@ pub fn targets(
         ) else {
             continue;
         };
-        let old: BTreeSet<String> = functions(&b).into_iter().map(|f| f.0).collect();
-        for (name, start, end, sig) in functions(&a) {
+        let dir = file.rsplit_once('/').map(|(d, _)| d).unwrap_or("");
+        let old: BTreeSet<String> = functions(&b, &package_types(&package_sources(before, dir)))
+            .into_iter()
+            .map(|f| f.0)
+            .collect();
+        let types = package_types(&package_sources(after, dir));
+        for (name, start, end, sig) in functions(&a, &types) {
             if old.contains(&name)
                 && name != "main"
                 && name != "init"
@@ -452,7 +609,7 @@ pub async fn check(
             });
             continue;
         };
-        let gens: Vec<Gen> = sig.params.iter().map(|(_, g)| g.clone()).collect();
+        let gens: Vec<Gen> = sig.gens();
         let seed = t.function.bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| {
             (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3)
         });
@@ -519,7 +676,7 @@ pub async fn time(
     download(root, sandbox, config).await?;
     for t in targets {
         let Some(sig) = t.sig.clone() else { continue };
-        let gens: Vec<Gen> = sig.params.iter().map(|(_, g)| g.clone()).collect();
+        let gens: Vec<Gen> = sig.gens();
         std::fs::write(
             root.join(".pg-perf-in.json"),
             serde_json::to_string(&inputs(&gens, 50, 1)).unwrap_or_default(),
@@ -566,39 +723,59 @@ pub async fn time(
 mod tests {
     use super::*;
 
-    const SRC: &str = "package cart\n\nimport \"errors\"\n\nfunc Total(xs []int, discount float64) (float64, error) {\n\tif discount < 0 {\n\t\treturn 0, errors.New(\"negative\")\n\t}\n\tt := 0\n\tfor _, x := range xs {\n\t\tt += x\n\t}\n\treturn float64(t) * (1 - discount), nil\n}\n\nfunc join(a, b string) string { return a + b }\n\nfunc (c *Cart) Add(x int) {}\n\nfunc Store(c *Cart) {}\n";
+    const SRC: &str = "package cart\n\nimport \"errors\"\n\ntype Cents int\n\ntype Item struct {\n\tName  string `json:\"name\"`\n\tPrice Cents\n\tQty, Max int\n\tnote  string\n}\n\ntype Cart struct {\n\tItems []Item `json:\"items\"`\n\tCoupon *string\n}\n\nfunc Total(xs []int, discount float64) (float64, error) {\n\tif discount < 0 {\n\t\treturn 0, errors.New(\"negative\")\n\t}\n\tt := 0\n\tfor _, x := range xs {\n\t\tt += x\n\t}\n\treturn float64(t) * (1 - discount), nil\n}\n\nfunc join(a, b string) string { return a + b }\n\nfunc (c *Cart) Add(it Item) { c.Items = append(c.Items, it) }\n\nfunc Store(c *Cart) {}\n\nfunc Each(f func(int)) {}\n\nfunc Max[T int | float64](a, b T) T { return a }\n";
 
     #[test]
-    fn signatures_and_ranges() {
-        let f = functions(SRC);
-        let names: Vec<&str> = f.iter().map(|x| x.0.as_str()).collect();
-        assert_eq!(names, ["Total", "join", "Store"], "methods are skipped");
-        assert_eq!((f[0].1, f[0].2), (5, 14));
-        let total = f[0].3.as_ref().unwrap();
+    fn signatures_ranges_and_types() {
+        let types = package_types(&[SRC.to_owned()]);
+        assert_eq!(types["Cents"], GoType::Named("int".into()));
         assert_eq!(
-            total
-                .params
-                .iter()
-                .map(|p| p.0.as_str())
-                .collect::<Vec<_>>(),
-            ["[]int", "float64"]
+            types["Item"],
+            GoType::Struct(vec![
+                ("name".into(), "string".into()),
+                ("Price".into(), "Cents".into()),
+                ("Qty".into(), "int".into()),
+                ("Max".into(), "int".into())
+            ]),
+            "json tags, grouped names, unexported fields left out"
         );
+        let f = functions(SRC, &types);
+        let names: Vec<&str> = f.iter().map(|x| x.0.as_str()).collect();
+        assert_eq!(names, ["Total", "join", "Cart.Add", "Store", "Each", "Max"]);
+        assert_eq!((f[0].1, f[0].2), (19, 28));
+        let total = f[0].3.as_ref().unwrap();
+        assert_eq!(total.params.len(), 2);
         assert_eq!(total.results, 2);
-        let join = f[1].3.as_ref().unwrap();
-        assert_eq!(join.params.len(), 2, "a, b string");
-        assert_eq!(join.results, 1);
-        assert!(f[2].3.is_none(), "pointer parameter");
+        assert_eq!(f[1].3.as_ref().unwrap().params.len(), 2, "a, b string");
+        let add = f[2].3.as_ref().unwrap();
+        assert_eq!(add.receiver.as_ref().map(|r| r.0.as_str()), Some("Cart"));
+        assert!(matches!(add.params[0].1, Gen::Object(ref fields) if fields.len() == 4));
+        assert!(
+            matches!(f[3].3.as_ref().unwrap().params[0].1, Gen::Optional(_)),
+            "*Cart"
+        );
+        assert!(f[4].3.is_none(), "function parameter");
+        assert!(f[5].3.is_none(), "generic");
     }
 
     #[test]
-    fn harness_calls_the_function() {
-        let sig = functions(SRC)[0].3.clone().unwrap();
-        let h = harness("cart", "Total", &sig);
+    fn harness_calls_functions_and_methods() {
+        let types = package_types(&[SRC.to_owned()]);
+        let f = functions(SRC, &types);
+        let h = harness("cart", "Total", f[0].3.as_ref().unwrap());
         assert!(h.starts_with("package cart\n"));
         assert!(
             h.contains("r0, r1 := Total(a0, a1)") && h.contains("_, _ = Total(a0, a1)"),
             "{h}"
         );
-        assert!(h.contains("var a0 []int") && h.contains("var a1 float64"));
+        let m = harness("cart", "Cart.Add", f[2].3.as_ref().unwrap());
+        assert!(
+            m.contains("var rcv Cart") && m.contains("json.Unmarshal(in[1], &a0)"),
+            "{m}"
+        );
+        assert!(
+            m.contains("rcv.Add(a0)\n\t\treturn attestmrShow(rcv)"),
+            "{m}"
+        );
     }
 }

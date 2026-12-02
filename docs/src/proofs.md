@@ -46,25 +46,36 @@ blocking. Run it in CI on every push to the work branch; see
 
 When a requirement says the change keeps behaviour ("refactor", "no
 behaviour change", "no functional change", ...), the test step checks the
-promise. Every changed Python, JavaScript, TypeScript or Go function that exists
-in both versions is called with 200 generated inputs on the old code and on
-the new, each in its own sandbox with the network off. The first input
-where the results differ, or where one raises and the other does not, is the
-proof, and it blocks the merge request:
+promise. Every changed function that exists in both versions is called with
+200 generated inputs on the old code and on the new, each in its own
+sandbox with the network off. The first input where the results differ, or
+where one raises and the other does not, is the proof, and it blocks the
+merge request:
 
 ```
 src/cart.py::total  CHANGED: input [[],2] gave {"ok":"-2"} before, {"ok":"0"} after
 ```
 
-Inputs come from the parameters' type annotations (`int`, `str`,
-`list[int]`, `dict[str, float]`, `Optional[...]`, `number[]`,
-`Record<string, T>`, ...) and Go parameter types (`int`, `float64`,
-`string`, `bool`, `[]T`, `map[string]T`), edge values first, with a fixed seed per function
-so a result can be reproduced. A function whose parameters cannot be
-generated (custom classes; Go structs, pointers, interfaces, methods and
-generic functions) is listed as not compared, never as equivalent.
-A function that returns different results for the same input on the old code
-(time, randomness) is listed as nondeterministic.
+Inputs are generated from parameter types, edge values first, with a fixed
+seed per function so a result can be reproduced:
+
+| Language | What is compared | Types inputs are generated for |
+|---|---|---|
+| Python | top-level functions | annotations: `int`, `float`, `str`, `bool`, `list[...]`, `dict[str, ...]`, `Optional[...]`; unannotated parameters get integers |
+| JavaScript, TypeScript | exported functions | `number`, `string`, `boolean`, `T[]`, `Array<T>`, `Record<string, T>`, `T \| null` |
+| Go | functions and methods, exported or not (the harness is a test file in the package) | `int`, `int64`, `float64`, `string`, `bool`, `[]T`, `map[string]T`, `*T`, structs (exported fields, `json` tags) and named types of the package; a method's receiver is generated too and its state after the call is part of the result |
+| PHP | functions and public static methods | `int`, `float`, `string`, `bool`, `?T`, and `array` refined by `@param` docblocks (`int[]`, `list<T>`, `array<string, T>`) |
+| Java | static methods that are not private or overloaded, compiled with Maven, Gradle or plain `javac` | primitives, boxed types, `String`, arrays, `List<T>`, `Map<String, T>` |
+| Rust | public free functions of a library crate reachable through `pub mod`, results compared by `Debug` output | `i32`, `i64`, `f64`, `bool`, `String`, `&str`, `&[T]`, `Vec<T>`, `Option<T>`, `HashMap<String, T>` |
+
+A function whose parameters cannot be generated (custom classes, interfaces,
+closures, unsigned integers, generic functions, Java instance methods) is
+listed as not compared, never as equivalent. So are Kotlin, C#, Ruby,
+Swift, Dart and C++ functions: Ruby has no parameter types to generate
+from, and the others need a harness project of their own, which is not
+built yet. A function that returns different results for the same input on
+the old code (time, randomness) is listed as nondeterministic. A function
+whose body only lost lines counts as changed.
 
 `attestmr equivalence --base main --head my-branch` runs the same check on
 any two revisions.
@@ -102,10 +113,10 @@ paths = ["src/pricing/**", "src/search/**"]   # hot paths; all changed files whe
 # block = true                                 # make a measured slowdown block
 ```
 
-Changed Python, JavaScript, TypeScript and Go functions that exist in both
-versions are timed with the same generated inputs (Go through a test file
-generated into the function's package, with the arguments decoded before
-the clock starts). The old and new code sit side by side in one
+Changed functions that exist in both versions are timed with the same
+generated inputs, in the languages and with the types of the table above.
+Arguments are built before the clock starts. Java is warmed up for 300 ms
+first, and Rust is built in release mode. The old and new code sit side by side in one
 sandbox and are timed in alternating runs (seven each), so both see the
 same machine. A function counts as slower only when the new code's times
 rank higher with p < 0.01 (exact one-sided Mann-Whitney U test) and its

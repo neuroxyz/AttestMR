@@ -18,6 +18,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   test and serve commands, sensitive paths and migration folders. It notes
   what the Linux sandbox cannot run (iOS apps, Android instrumented tests).
   `--no-detect` writes the plain template.
+- PHP, Java and Rust in the refactor check and performance timing; Go
+  structs, pointers, named types and methods; a function whose body only
+  lost lines counts as changed.
+- `policy.api.headers` gives old-client API calls test credentials from
+  the environment, for endpoints behind authentication.
 - Go in the refactor check and performance timing, through a test file
   generated into the function's package; JavaScript and TypeScript in
   performance timing.

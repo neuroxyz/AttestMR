@@ -52,6 +52,8 @@ pub enum Gen {
     List(Box<Gen>),
     Dict(Box<Gen>),
     Optional(Box<Gen>),
+    /// A record with these fields (JSON key, generator), e.g. a Go struct.
+    Object(Vec<(String, Gen)>),
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -234,6 +236,13 @@ fn value(g: &Gen, rng: &mut Rng, edge: Option<usize>) -> Value {
                 value(inner, rng, edge)
             }
         }
+        Gen::Object(fields) => Value::Object(
+            fields
+                .iter()
+                .enumerate()
+                .map(|(k, (name, g))| (name.clone(), value(g, rng, edge.map(|e| e + k))))
+                .collect(),
+        ),
     }
 }
 
@@ -459,7 +468,7 @@ pub async fn check(
 
     let mut targets: Vec<(Target, Option<String>)> = Vec::new();
     let mut results = Vec::new();
-    for (file, lines) in &changed.files {
+    for (file, lines) in &changed.touched() {
         let Some(lang) = attestmr_analysis::syntax::language_for_path(Path::new(file)) else {
             continue;
         };
@@ -509,6 +518,9 @@ pub async fn check(
         }
     }
     results.extend(crate::go_harness::check(&changed, tmp.path(), sandbox, config, count).await?);
+    results.extend(crate::php_harness::check(&changed, tmp.path(), sandbox, config, count).await?);
+    results.extend(crate::java_harness::check(&changed, tmp.path(), sandbox, config, count).await?);
+    results.extend(crate::rust_harness::check(&changed, tmp.path(), sandbox, config, count).await?);
     if targets.is_empty() {
         return Ok(results);
     }

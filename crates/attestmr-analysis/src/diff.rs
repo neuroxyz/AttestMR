@@ -19,11 +19,26 @@ pub struct ChangedLines {
     pub files: BTreeMap<String, BTreeSet<u32>>,
     /// Files removed in head.
     pub deleted: BTreeSet<String>,
+    /// Where lines were removed without replacement: the head lines on
+    /// either side of the gap. Not in `files`, which holds only lines that
+    /// exist in head.
+    #[serde(default)]
+    pub removed_at: BTreeMap<String, BTreeSet<u32>>,
 }
 
 impl ChangedLines {
     pub fn total(&self) -> usize {
         self.files.values().map(BTreeSet::len).sum()
+    }
+
+    /// Head lines a change touched: added or modified, or next to a removal.
+    /// A function whose body only lost lines has still changed.
+    pub fn touched(&self) -> BTreeMap<String, BTreeSet<u32>> {
+        let mut out = self.files.clone();
+        for (f, lines) in &self.removed_at {
+            out.entry(f.clone()).or_default().extend(lines);
+        }
+        out
     }
 }
 
@@ -90,6 +105,14 @@ pub fn parse_unified(text: &str) -> ChangedLines {
             let mut parts = plus[1..].split(',');
             let start: u32 = parts.next().and_then(|s| s.parse().ok()).unwrap_or(0);
             let count: u32 = parts.next().and_then(|s| s.parse().ok()).unwrap_or(1);
+            if count == 0 {
+                // A pure removal after head line `start`.
+                out.removed_at
+                    .entry(file.clone())
+                    .or_default()
+                    .extend([start.max(1), start + 1]);
+                continue;
+            }
             let set = out.files.entry(file.clone()).or_default();
             for l in start..start.saturating_add(count) {
                 set.insert(l);
@@ -224,5 +247,15 @@ mod tests {
         assert_eq!(c.files["new.py"], BTreeSet::from([1, 2, 3]));
         assert!(c.deleted.contains("old.py"));
         assert_eq!(c.total(), 6);
+        assert!(c.removed_at.is_empty(), "replacements are not removals");
+    }
+
+    #[test]
+    fn removals_mark_the_lines_around_the_gap() {
+        let diff = "diff --git a/c.go b/c.go\n--- a/c.go\n+++ b/c.go\n@@ -4 +3,0 @@ func f() {\n-\tc.Seen++\n";
+        let c = parse_unified(diff);
+        assert!(c.files.is_empty(), "no line exists only in head");
+        assert_eq!(c.removed_at["c.go"], BTreeSet::from([3, 4]));
+        assert_eq!(c.touched()["c.go"], BTreeSet::from([3, 4]));
     }
 }

@@ -217,6 +217,7 @@ mod tests {
         let changed = ChangedLines {
             files: [("fees.py".to_owned(), [2, 3, 4].into())].into(),
             deleted: Default::default(),
+            removed_at: Default::default(),
         };
         let p = plant(r, &changed, 7).expect("a defect fits");
         assert_eq!(p.file, "fees.py");

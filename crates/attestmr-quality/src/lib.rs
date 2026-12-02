@@ -7,11 +7,14 @@ pub mod coverage;
 pub mod equivalence;
 pub mod flaky;
 pub mod go_harness;
+pub mod java_harness;
 pub mod migration_proof;
 pub mod mutation;
 pub mod mutation_step;
 pub mod perf;
+pub mod php_harness;
 pub mod risk_step;
+pub mod rust_harness;
 pub mod step;
 pub mod visible;
 

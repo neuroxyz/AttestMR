@@ -183,7 +183,10 @@ pub async fn measure(
             })
     };
     let mut out = crate::go_harness::time(&changed, tmp.path(), sandbox, config, &hot).await?;
-    for (file, lines) in &changed.files {
+    out.extend(crate::php_harness::time(&changed, tmp.path(), sandbox, config, &hot).await?);
+    out.extend(crate::java_harness::time(&changed, tmp.path(), sandbox, config, &hot).await?);
+    out.extend(crate::rust_harness::time(&changed, tmp.path(), sandbox, config, &hot).await?);
+    for (file, lines) in &changed.touched() {
         let Some(lang) = attestmr_analysis::syntax::language_for_path(Path::new(file)) else {
             continue;
         };
