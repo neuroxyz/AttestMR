@@ -20,6 +20,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `attestmr estimate <run>`: expected and upper model cost of the remaining
   steps, from past runs or assumed token counts. `run resume` asks before
   starting when the upper estimate passes the run budget.
+- Bitbucket Cloud and Azure DevOps forges: draft pull requests, inline
+  comments, build statuses, reviewers and thread resolution. Neither client
+  can merge or complete a pull request.
 - `attestmr-bench run --only/--limit` to pick merge requests.
 
 ### Fixed

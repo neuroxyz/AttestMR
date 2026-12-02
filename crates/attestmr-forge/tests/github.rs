@@ -251,6 +251,9 @@ fn no_merge_endpoint_anywhere_in_the_forge_clients() {
             "merge_when_pipeline_succeeds",
             "auto_merge",
             "/merges",
+            // Azure DevOps merges by completing a pull request or setting auto-complete.
+            "completionOptions",
+            "autoCompleteSetBy",
         ] {
             assert!(
                 !text.contains(forbidden),
@@ -290,4 +293,12 @@ async fn review_thread_resolution_comes_from_graphql() {
         body["variables"],
         json!({"owner": "acme", "name": "shop", "number": 7})
     );
+}
+
+#[test]
+fn the_azure_client_never_completes_a_pull_request() {
+    let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/azure.rs");
+    let text = std::fs::read_to_string(src).unwrap();
+    // Setting a pull request's status to completed is Azure's merge.
+    assert!(!text.contains("\"completed\""), "AttestMR never merges");
 }

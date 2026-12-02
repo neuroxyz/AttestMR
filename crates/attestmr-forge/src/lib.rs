@@ -1,8 +1,10 @@
-//! GitHub and GitLab clients.
+//! GitHub, GitLab, Bitbucket Cloud and Azure DevOps clients.
 //!
 //! AttestMR never merges: no client here has a merge operation, and a test
 //! scans the sources for merge endpoints. Humans merge.
 
+pub mod azure;
+pub mod bitbucket;
 pub mod github;
 pub mod gitlab;
 pub mod push;
@@ -182,6 +184,26 @@ pub fn from_config(
                 .as_deref()
                 .ok_or_else(|| ForgeError::Config("[forge] needs token_env for GitLab".into()))?;
             Ok(std::sync::Arc::new(gitlab::GitLab::new(
+                cfg.base_url.as_deref(),
+                &cfg.project,
+                env(t)?,
+            )?))
+        }
+        attestmr_core::config::ForgeKind::Bitbucket => {
+            let t = cfg.token_env.as_deref().ok_or_else(|| {
+                ForgeError::Config("[forge] needs token_env for Bitbucket".into())
+            })?;
+            Ok(std::sync::Arc::new(bitbucket::Bitbucket::new(
+                cfg.base_url.as_deref(),
+                &cfg.project,
+                env(t)?,
+            )?))
+        }
+        attestmr_core::config::ForgeKind::AzureDevops => {
+            let t = cfg.token_env.as_deref().ok_or_else(|| {
+                ForgeError::Config("[forge] needs token_env for Azure DevOps".into())
+            })?;
+            Ok(std::sync::Arc::new(azure::AzureDevOps::new(
                 cfg.base_url.as_deref(),
                 &cfg.project,
                 env(t)?,

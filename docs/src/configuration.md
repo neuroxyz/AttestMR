@@ -10,10 +10,10 @@ AttestMR reads `attestmr.toml` from the repository root. Every section is option
 |---|---|---|---|
 | `base_url` | string |  | API base URL for self-hosted instances; defaults to the public service. |
 | `bot_username` | string |  | AttestMR's own forge account; its comments are never treated as commands. |
-| `kind` | one of `"github"`, `"gitlab"` |  |  |
-| `project` | string |  | `owner/repo` on GitHub, `group/project` on GitLab. |
+| `kind` | one of `"github"`, `"gitlab"`, `"bitbucket"`, `"azure_devops"` |  |  |
+| `project` | string |  | `owner/repo` on GitHub, `group/project` on GitLab, `workspace/repo` on Bitbucket, `organization/project/repository` on Azure DevOps. |
 | `run_url` | string |  | Link to a run's event log in reports, with `{run}` for the run id (e.g. `https://attestmr.example.com/runs/{run}`). |
-| `token_env` | string |  | Environment variable with a token (GitHub PAT or GitLab project/group token). |
+| `token_env` | string |  | Environment variable with a token: a GitHub PAT, a GitLab project or group token, a Bitbucket access token, or an Azure DevOps personal access token. |
 | `webhook_secret_env` | string |  | Environment variable with the webhook secret (GitHub HMAC key or GitLab secret token). |
 
 ## `[forge.github_app]`

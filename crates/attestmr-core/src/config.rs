@@ -814,6 +814,10 @@ impl Default for IngestConfig {
 pub enum ForgeKind {
     Github,
     Gitlab,
+    /// Bitbucket Cloud.
+    Bitbucket,
+    /// Azure DevOps Services or Server.
+    AzureDevops,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -823,9 +827,11 @@ pub struct ForgeConfig {
     /// API base URL for self-hosted instances; defaults to the public service.
     #[serde(default)]
     pub base_url: Option<String>,
-    /// `owner/repo` on GitHub, `group/project` on GitLab.
+    /// `owner/repo` on GitHub, `group/project` on GitLab, `workspace/repo` on
+    /// Bitbucket, `organization/project/repository` on Azure DevOps.
     pub project: String,
-    /// Environment variable with a token (GitHub PAT or GitLab project/group token).
+    /// Environment variable with a token: a GitHub PAT, a GitLab project or group
+    /// token, a Bitbucket access token, or an Azure DevOps personal access token.
     #[serde(default)]
     pub token_env: Option<String>,
     /// GitHub App authentication, used instead of `token_env` when set.

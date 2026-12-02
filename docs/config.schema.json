@@ -341,7 +341,7 @@
           "$ref": "#/$defs/ForgeKind"
         },
         "project": {
-          "description": "`owner/repo` on GitHub, `group/project` on GitLab.",
+          "description": "`owner/repo` on GitHub, `group/project` on GitLab, `workspace/repo` on\nBitbucket, `organization/project/repository` on Azure DevOps.",
           "type": "string"
         },
         "run_url": {
@@ -354,7 +354,7 @@
         },
         "token_env": {
           "default": null,
-          "description": "Environment variable with a token (GitHub PAT or GitLab project/group token).",
+          "description": "Environment variable with a token: a GitHub PAT, a GitLab project or group\ntoken, a Bitbucket access token, or an Azure DevOps personal access token.",
           "type": [
             "string",
             "null"
@@ -376,11 +376,25 @@
       "type": "object"
     },
     "ForgeKind": {
-      "enum": [
-        "github",
-        "gitlab"
-      ],
-      "type": "string"
+      "oneOf": [
+        {
+          "enum": [
+            "github",
+            "gitlab"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "bitbucket",
+          "description": "Bitbucket Cloud.",
+          "type": "string"
+        },
+        {
+          "const": "azure_devops",
+          "description": "Azure DevOps Services or Server.",
+          "type": "string"
+        }
+      ]
     },
     "GithubAppConfig": {
       "additionalProperties": false,
