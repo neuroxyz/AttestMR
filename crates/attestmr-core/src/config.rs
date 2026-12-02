@@ -715,6 +715,8 @@ pub enum AgentKind {
     ClaudeCode,
     Codex,
     Opencode,
+    /// Google's Gemini CLI; use the agent image in docker/agents.
+    GeminiCli,
     /// Any CLI, configured as a command template.
     Command,
 }

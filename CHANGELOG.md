@@ -23,6 +23,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Bitbucket Cloud and Azure DevOps forges: draft pull requests, inline
   comments, build statuses, reviewers and thread resolution. Neither client
   can merge or complete a pull request.
+- A `gemini_cli` worker for Google's Gemini CLI, with an agent image whose
+  system settings keep the repository's own hooks, MCP servers, extensions
+  and skills from running.
 - `attestmr-bench run --only/--limit` to pick merge requests.
 
 ### Fixed

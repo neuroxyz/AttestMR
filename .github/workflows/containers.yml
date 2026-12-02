@@ -27,6 +27,8 @@ jobs:
             file: docker/sandbox/node.Dockerfile
           - name: attestmr-sandbox-rust
             file: docker/sandbox/rust.Dockerfile
+          - name: attestmr-agent-gemini
+            file: docker/agents/gemini.Dockerfile
     steps:
       - uses: actions/checkout@v7
       - uses: docker/setup-qemu-action@v4

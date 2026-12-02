@@ -115,6 +115,11 @@
           "type": "string"
         },
         {
+          "const": "gemini_cli",
+          "description": "Google's Gemini CLI; use the agent image in docker/agents.",
+          "type": "string"
+        },
+        {
           "const": "command",
           "description": "Any CLI, configured as a command template.",
           "type": "string"

@@ -3,6 +3,7 @@
 pub mod claude_code;
 pub mod codex;
 pub mod command;
+pub mod gemini;
 pub mod opencode;
 
 use std::sync::Arc;
@@ -17,6 +18,7 @@ pub fn adapter_for(kind: AgentKind) -> Option<Arc<dyn CoderWorker>> {
         AgentKind::ClaudeCode => Some(Arc::new(claude_code::ClaudeCode)),
         AgentKind::Codex => Some(Arc::new(codex::Codex)),
         AgentKind::Opencode => Some(Arc::new(opencode::OpenCode)),
+        AgentKind::GeminiCli => Some(Arc::new(gemini::GeminiCli)),
         AgentKind::Command => Some(Arc::new(command::GenericCommand)),
     }
 }

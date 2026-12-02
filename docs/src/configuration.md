@@ -275,7 +275,7 @@ Coding agents AttestMR drives. AttestMR has no coding agent of its own.
 | `command` | list of string | `[]` | For `command`: argv template. Placeholders: {task_file}, {workdir}, {model}. |
 | `endpoints` | list of string | `[]` | Hosts the agent may reach (its model API). Package registries are added from [sandbox]. |
 | `image` | string |  | Container image with the agent CLI installed. |
-| `kind` | one of `"claude_code"`, `"codex"`, `"opencode"`, `"command"` |  |  |
+| `kind` | one of `"claude_code"`, `"codex"`, `"opencode"`, `"gemini_cli"`, `"command"` |  |  |
 | `max_budget_usd` | number |  | Spend cap passed to agents that support one. |
 | `max_turns` | integer |  |  |
 | `model` | string |  | Model id passed to the agent; also used to keep the hidden-test author independent. |

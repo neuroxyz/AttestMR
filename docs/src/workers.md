@@ -93,6 +93,27 @@ does not cover them.
 
 **Codex.** `codex` runs Codex CLI with an OpenAI key.
 
+**Gemini CLI.** `gemini_cli` runs Google's Gemini CLI with a Gemini API key.
+Use the agent image from `docker/agents/gemini.Dockerfile`
+(`ghcr.io/neuroxyz/attestmr-agent-gemini`):
+
+```toml
+[workers.agents.gemini]
+kind = "gemini_cli"
+image = "ghcr.io/neuroxyz/attestmr-agent-gemini:0.1.0"
+model = "gemini-2.5-pro"
+api_key_env = "GEMINI_API_KEY"
+endpoints = ["generativelanguage.googleapis.com"]
+```
+
+The CLI only edits files in a folder it trusts, and trusting the folder also
+loads the repository's own `.gemini/` settings. AttestMR turns off their MCP
+servers and extensions with command-line flags, and the image's root-owned
+system settings turn off hooks and skills, so a change under review cannot
+run code through them. Use that image, or copy its
+`/etc/gemini-cli/settings.json` into yours. `max_turns` sets the CLI's
+`maxSessionTurns`.
+
 **OpenCode.** `opencode` runs any provider that OpenCode supports. Set the
 `model` in `provider/model` form, for example a Gemini, DeepSeek or Kimi
 model. For local models or custom endpoints, pass OpenCode provider
