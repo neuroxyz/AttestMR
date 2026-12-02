@@ -158,11 +158,51 @@ async fn triage_advises_humans_dismiss_and_missing_packages_block() {
         StepKind::Code,
         Arc::new(Fixed(serde_json::json!({"branch": "work"}))),
     );
-    reg.register(StepKind::Security, Arc::new(SecurityStep(services)));
-    let run = Pipeline::new(store, reg, BudgetConfig::default())
-        .drive(run.id)
+    reg.register(StepKind::Security, Arc::new(SecurityStep(services.clone())));
+    let pipeline = Pipeline::new(store.clone(), reg, BudgetConfig::default());
+    let run = pipeline.drive(run.id).await.unwrap();
+    // A second run of the same, unchanged branch reuses every file's scan.
+    let again = store
+        .create_run(NewRun {
+            repo: repo.path().display().to_string(),
+            base_ref: "main".into(),
+            plan: vec![StepKind::Code, StepKind::Security],
+        })
         .await
         .unwrap();
+    let again = pipeline.drive(again.id).await.unwrap();
+    let reused = again
+        .step(StepKind::Security)
+        .unwrap()
+        .output
+        .as_ref()
+        .unwrap()["reused_scans"]
+        .clone();
+    assert_eq!(
+        reused,
+        serde_json::json!(2),
+        "both changed files came from the cache"
+    );
+    assert_eq!(
+        again
+            .step(StepKind::Security)
+            .unwrap()
+            .output
+            .as_ref()
+            .unwrap()["findings"]
+            .as_array()
+            .unwrap()
+            .len(),
+        run.step(StepKind::Security)
+            .unwrap()
+            .output
+            .as_ref()
+            .unwrap()["findings"]
+            .as_array()
+            .unwrap()
+            .len(),
+        "the same findings, from the cache"
+    );
     assert_eq!(run.status, RunStatus::Completed, "{:?}", run.steps);
 
     let out = run

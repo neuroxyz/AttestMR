@@ -37,3 +37,14 @@ so someone can fix or quarantine the test. A command that keeps failing is
 a real failure. Hidden acceptance tests and proofs already run several
 times, and inconsistent results there mean the test is rejected, not that
 the code is wrong.
+
+## After a push: only what changed
+
+When a merge request is checked again after a push, files whose content
+(and base version) did not change since an earlier scan with the same
+scanner configuration reuse that scan's findings; only the other files are
+scanned again. The step output says how many scans were reused
+(`reused_scans`). Secret scanning and dependency checks look at commits and
+manifests and always run. Proven review findings are replayed rather than
+rediscovered: `attestmr verify` re-runs their proofs on the new head and
+drops the ones that now pass.

@@ -86,6 +86,38 @@ impl StepHandler for SecurityStep {
             .map(String::from)
             .collect();
 
+        // Files whose content (and base) is unchanged since an earlier scan with
+        // the same configuration reuse that scan's findings; only the rest are
+        // scanned again. Gitleaks works on commits and always runs.
+        let cache_dir = s.data_dir.join("cache").join("scan");
+        let cfg_hash = {
+            use sha2::Digest;
+            hex::encode(sha2::Sha256::digest(
+                serde_json::to_vec(cfg).unwrap_or_default(),
+            ))
+        };
+        let key_for = |path: &str| {
+            use sha2::Digest;
+            let mut h = sha2::Sha256::new();
+            h.update(cfg_hash.as_bytes());
+            h.update(path.as_bytes());
+            h.update(std::fs::read(head_dir.join(path)).unwrap_or_default());
+            h.update([0u8]);
+            h.update(std::fs::read(base_dir.join(path)).unwrap_or_default());
+            hex::encode(h.finalize())
+        };
+        let mut cached: Vec<crate::finding::Finding> = Vec::new();
+        let mut todo: Vec<String> = Vec::new();
+        for path in &changed {
+            match std::fs::read(cache_dir.join(format!("{}.json", key_for(path))))
+                .ok()
+                .and_then(|b| serde_json::from_slice::<Vec<crate::finding::Finding>>(&b).ok())
+            {
+                Some(found) => cached.extend(found),
+                None => todo.push(path.clone()),
+            }
+        }
+        let reused = changed.len() - todo.len();
         let scan = run(
             cfg,
             s.sandbox.as_ref(),
@@ -95,12 +127,28 @@ impl StepHandler for SecurityStep {
                 head: &head_dir,
                 base: &base_dir,
                 merge_base: &merge_base,
-                changed: &changed,
+                changed: &todo,
             },
         )
         .await
         .map_err(failed)?;
+        // Only a run where every file scanner worked is worth remembering.
+        if scan.tools.iter().all(|t| t.ok) {
+            let _ = std::fs::create_dir_all(&cache_dir);
+            for path in &todo {
+                let mine: Vec<&crate::finding::Finding> = scan
+                    .findings
+                    .iter()
+                    .filter(|f| &f.file == path && f.tool != "gitleaks")
+                    .collect();
+                let _ = std::fs::write(
+                    cache_dir.join(format!("{}.json", key_for(path))),
+                    serde_json::to_vec(&mine).unwrap_or_default(),
+                );
+            }
+        }
         let mut findings = scan.findings;
+        findings.extend(cached);
 
         // Dependencies added or changed in any manifest.
         let mut deps = Vec::new();
@@ -175,6 +223,7 @@ impl StepHandler for SecurityStep {
             "gate": gate,
             "blocking": gate.blocks(),
             "notes": notes,
+            "reused_scans": reused,
         });
         ctx.store
             .append_event(
