@@ -217,3 +217,61 @@ fn git(dir: &Path, args: &[&str]) {
         .unwrap()
         .success());
 }
+
+#[tokio::test]
+async fn builtin_mutants_in_tested_code_die_and_in_untested_code_survive() {
+    use attestmr_quality::builtin_mutation::{candidates, status};
+    use attestmr_quality::mutation::MutantStatus;
+    if std::env::var("ATTESTMR_LANG_E2E").as_deref() != Ok("1") {
+        eprintln!("skipping: set ATTESTMR_LANG_E2E=1");
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let work = dir.path();
+    std::fs::write(work.join("go.mod"), "module example.com/fee\n\ngo 1.22\n").unwrap();
+    let src = "package fee\n\nfunc Fee(total int, days int) int {\n\tif days > 30 {\n\t\treturn total / 5\n\t}\n\treturn total * 2 / 100\n}\n\nfunc Add(a int, b int) int {\n\treturn a + b\n}\n";
+    std::fs::write(work.join("fee.go"), src).unwrap();
+    // Add is tested; Fee's late branch is not.
+    std::fs::write(work.join("fee_test.go"), "package fee\n\nimport \"testing\"\n\nfunc TestAdd(t *testing.T) {\n\tif Add(2, 3) != 5 {\n\t\tt.Fatal(\"add\")\n\t}\n}\n").unwrap();
+    let config = SandboxConfig {
+        runtime: ContainerRuntime::Auto,
+        timeout_secs: 300,
+        ..SandboxConfig::default()
+    };
+    let sandbox = ContainerSandbox::from_config(&config, Redactor::new())
+        .await
+        .unwrap();
+    let env = attestmr_core::languages::sandbox_env(&[Language::Go]);
+    let mut verdicts = Vec::new();
+    for c in candidates("fee.go", src, &[4, 11].into()) {
+        std::fs::write(work.join("fee.go"), &c.mutated).unwrap();
+        let out = attestmr_sandbox::Sandbox::run(
+            &sandbox,
+            &attestmr_sandbox::SandboxSpec {
+                image: config.images[&Language::Go].clone(),
+                command: vec!["sh".into(), "-c".into(), "go test ./...".into()],
+                workdir: work.to_path_buf(),
+                env: env.clone(),
+                network: attestmr_sandbox::Network::Off,
+                limits: attestmr_sandbox::Limits::from_config(&config),
+                output_limit: 64 * 1024,
+                mounts: vec![],
+            },
+        )
+        .await
+        .unwrap();
+        let st = status(
+            Language::Go,
+            out.success(),
+            out.timed_out,
+            &format!("{}{}", out.stdout, out.stderr),
+        );
+        eprintln!("line {} {} -> {st:?}", c.line, c.description);
+        verdicts.push((c.line, st));
+    }
+    std::fs::write(work.join("fee.go"), src).unwrap();
+    assert_eq!(
+        verdicts,
+        vec![(4, MutantStatus::Survived), (11, MutantStatus::Killed)]
+    );
+}

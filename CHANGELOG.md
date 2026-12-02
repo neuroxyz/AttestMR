@@ -21,6 +21,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Hidden acceptance tests for services in any language: black-box Python
   tests against the HTTP endpoints, with the service built in its own image
   and served from a second container on a private network.
+- A built-in mutator for languages without a mutation tool: operator flips
+  on changed lines, with build failures counted as invalid.
 - Dependency checks for Go modules, Maven Central (Maven and Gradle),
   Packagist, NuGet, pub.dev and RubyGems: manifests are parsed and new
   packages looked up, so invented names block the merge request.

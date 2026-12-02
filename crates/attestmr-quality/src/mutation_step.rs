@@ -102,6 +102,7 @@ fn read_report(tool: MutationTool, work: &Path) -> Vec<Mutant> {
         MutationTool::CosmicRay => std::fs::read_to_string(work.join(COSMIC_REPORT))
             .map(|t| parse_cosmic_ray(&t))
             .unwrap_or_default(),
+        MutationTool::Builtin => Vec::new(),
         MutationTool::CargoMutants => {
             let dir = work.join(CARGO_OUT).join("mutants.out");
             let files: BTreeMap<String, String> =
@@ -133,6 +134,118 @@ fn summary(report: &MutationReport) -> serde_json::Value {
         "surviving": surviving,
         "timed_out": report.timed_out,
     })
+}
+
+/// The built-in mutator: install and build once, check the tests pass
+/// unmutated, then run them once per mutant with the network off.
+async fn builtin(
+    s: &CodeServices,
+    language: Language,
+    image: &str,
+    work: &Path,
+    target: &ChangedLines,
+    sampled: Option<String>,
+    timeout_secs: u64,
+) -> Result<serde_json::Value, StepError> {
+    use crate::builtin_mutation::{candidates, mutant, status, MAX_MUTANTS};
+    let project = &s.config.project;
+    if project.test_commands.is_empty() {
+        return Ok(
+            serde_json::json!({"tool": MutationTool::Builtin, "error": "no test_commands configured"}),
+        );
+    }
+    let env = attestmr_core::languages::sandbox_env(&project.languages);
+    let run = |cmd: String, network: Network| {
+        let spec = SandboxSpec {
+            image: image.to_owned(),
+            command: vec!["sh".into(), "-c".into(), cmd],
+            workdir: work.to_path_buf(),
+            env: env.clone(),
+            network,
+            limits: Limits::from_config(&s.config.sandbox),
+            output_limit: s.config.sandbox.output_limit_bytes,
+            mounts: vec![],
+        };
+        let sandbox = s.sandbox.clone();
+        async move { sandbox.run(&spec).await }
+    };
+    let prep = project
+        .install_commands
+        .iter()
+        .map(|c| {
+            (
+                c.clone(),
+                Network::Registries(s.config.sandbox.registries.clone()),
+            )
+        })
+        .chain(
+            project
+                .build_commands
+                .iter()
+                .map(|c| (c.clone(), Network::Off)),
+        );
+    for (cmd, network) in prep {
+        if !run(cmd.clone(), network).await.map_err(failed)?.success() {
+            return Ok(
+                serde_json::json!({"tool": MutationTool::Builtin, "error": format!("`{cmd}` failed before mutating")}),
+            );
+        }
+    }
+    let tests = project.test_commands.join(" && ");
+    if !run(tests.clone(), Network::Off)
+        .await
+        .map_err(failed)?
+        .success()
+    {
+        return Ok(
+            serde_json::json!({"tool": MutationTool::Builtin, "error": "the tests fail without any mutation"}),
+        );
+    }
+    // Spread the cap over the files, so one large file does not take it all.
+    let mut per_file: Vec<Vec<crate::builtin_mutation::Candidate>> = target
+        .files
+        .iter()
+        .filter_map(|(f, lines)| {
+            std::fs::read_to_string(work.join(f))
+                .ok()
+                .map(|c| candidates(f, &c, lines))
+        })
+        .collect();
+    let mut chosen = Vec::new();
+    while chosen.len() < MAX_MUTANTS && per_file.iter().any(|v| !v.is_empty()) {
+        for v in per_file.iter_mut() {
+            if !v.is_empty() && chosen.len() < MAX_MUTANTS {
+                chosen.push(v.remove(0));
+            }
+        }
+    }
+    let started = std::time::Instant::now();
+    let mut mutants = Vec::new();
+    let mut timed_out = false;
+    for c in &chosen {
+        if started.elapsed().as_secs() > timeout_secs {
+            timed_out = true;
+            break;
+        }
+        let path = work.join(&c.file);
+        let original = std::fs::read_to_string(&path).map_err(failed)?;
+        std::fs::write(&path, &c.mutated).map_err(failed)?;
+        let out = run(tests.clone(), Network::Off).await;
+        std::fs::write(&path, original).map_err(failed)?;
+        let out = out.map_err(failed)?;
+        let text = format!("{}\n{}", out.stdout, out.stderr);
+        mutants.push(mutant(
+            c,
+            status(language, out.success(), out.timed_out, &text),
+        ));
+    }
+    let report = MutationReport {
+        tool: MutationTool::Builtin,
+        mutants,
+        sampled,
+        timed_out,
+    };
+    Ok(summary(&report))
 }
 
 #[async_trait]
@@ -188,6 +301,27 @@ impl StepHandler for MutationStep {
             let tmp = tempfile::tempdir().map_err(failed)?;
             let work = tmp.path().join("work");
             clone_branch(&repo, &branch, &work).await.map_err(failed)?;
+            if !matches!(
+                language,
+                Language::Python | Language::Typescript | Language::Javascript | Language::Rust
+            ) {
+                // Hidden tests for these languages are black-box and need the
+                // service; only the visible tests are mutated.
+                if which == Suite::Visible {
+                    let r = builtin(
+                        s,
+                        language,
+                        &image,
+                        &work,
+                        &target,
+                        sampled.clone(),
+                        policy.timeout_secs,
+                    )
+                    .await?;
+                    results.insert("visible", r);
+                }
+                continue;
+            }
             if let (Suite::Hidden, Some(hidden)) = (which, &suite) {
                 let lang = if hidden.language == TestLanguage::Python {
                     TestLanguage::Python

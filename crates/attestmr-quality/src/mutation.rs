@@ -16,6 +16,8 @@ pub enum MutationTool {
     CosmicRay,
     Stryker,
     CargoMutants,
+    /// AttestMR's own operator flips, for languages without a dedicated tool.
+    Builtin,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
