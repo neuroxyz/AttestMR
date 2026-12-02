@@ -48,6 +48,24 @@ fn compare(
                     Severity::High,
                 ));
             }
+            (AssertKind::Equality, Some((AssertKind::Range(bound), h))) => {
+                explained += 1;
+                // `> 0` or `>= -1` holds for almost any result.
+                let vacuous = ["0", "-1", "0.0", "None"].contains(&bound.trim());
+                out.push(finding(
+                    file,
+                    h.line,
+                    format!(
+                        "`{test}`: exact check `{}` became range check `{}`",
+                        b.text, h.text
+                    ),
+                    if vacuous {
+                        Severity::High
+                    } else {
+                        Severity::Medium
+                    },
+                ));
+            }
             (AssertKind::Equality, Some((AssertKind::Approx(tol), h))) => {
                 explained += 1;
                 if tol.unwrap_or(0.0) > LOOSE_TOLERANCE {

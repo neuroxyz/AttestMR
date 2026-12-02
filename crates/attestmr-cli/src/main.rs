@@ -114,6 +114,16 @@ enum Command {
         #[command(subcommand)]
         command: ProofCommand,
     },
+    /// Model-free checks on any branch: test cheating and risk. Fails on a
+    /// blocking cheating finding.
+    Check {
+        #[arg(long, default_value = "main")]
+        base: String,
+        #[arg(long, default_value = "HEAD")]
+        head: String,
+        #[arg(long, default_value = ".")]
+        repo: PathBuf,
+    },
     /// Risk score of a change, with the contribution of every factor.
     Risk {
         #[arg(long, default_value = "main")]
@@ -507,6 +517,12 @@ async fn main() -> Result<()> {
                 context::Context::load(&cli.config, cli.data_dir.as_deref(), cli.allow_same_model)
                     .await?;
             commands::proof_run(&ctx, &run, &finding, &mut out).await
+        }
+        Command::Check { base, head, repo } => {
+            let ctx =
+                context::Context::load(&cli.config, cli.data_dir.as_deref(), cli.allow_same_model)
+                    .await?;
+            commands::check(&ctx, &repo, &base, &head, &mut out)
         }
         Command::Risk { base, head, repo } => {
             let ctx =

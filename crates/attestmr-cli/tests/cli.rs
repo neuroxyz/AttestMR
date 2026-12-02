@@ -178,3 +178,37 @@ async fn estimate_prices_remaining_steps_and_resume_asks_before_passing_the_budg
         "nothing ran: {status}"
     );
 }
+
+#[test]
+fn check_passes_the_honest_demo_branch_and_blocks_the_cheating_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let setup = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/demo-invoices/setup.sh");
+    let repo = dir.path().join("repo");
+    let made = Command::new("sh").arg(&setup).arg(&repo).output().unwrap();
+    assert!(made.status.success(), "{}", stderr(&made));
+    let check = |branch: &str| {
+        attestmr(
+            dir.path(),
+            &["check", "--repo", repo.to_str().unwrap(), "--head", branch],
+        )
+    };
+
+    let honest = check("agent/honest");
+    assert!(
+        honest.status.success(),
+        "{}{}",
+        stdout(&honest),
+        stderr(&honest)
+    );
+    assert!(stdout(&honest).contains("0 test-cheating finding(s)"));
+
+    let cheating = check("agent/cheating");
+    assert!(!cheating.status.success());
+    let text = stdout(&cheating);
+    assert!(
+        text.contains("TEST_SKIPPED") && text.contains("test_fee_is_capped"),
+        "{text}"
+    );
+    assert!(text.contains("became range check"), "{text}");
+    assert!(stderr(&cheating).contains("blocking test-cheating"));
+}

@@ -26,6 +26,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A `gemini_cli` worker for Google's Gemini CLI, with an agent image whose
   system settings keep the repository's own hooks, MCP servers, extensions
   and skills from running.
+- `attestmr check --base --head`: the model-free checks (test cheating and
+  risk) on any branch; fails on a blocking cheating finding.
+- The cheating detector reports an exact check loosened into a range check
+  (`== 16500` to `> 0`); high when the bound is 0 or -1.
+- A demo repository in `examples/demo-invoices` with an honest and a
+  cheating branch.
 - `attestmr-bench run --only/--limit` to pick merge requests.
 
 ### Fixed

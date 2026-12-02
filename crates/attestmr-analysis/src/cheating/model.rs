@@ -15,6 +15,8 @@ pub enum AssertKind {
     Approx(Option<f64>),
     /// Expects an exception or error; `type_name` is what is expected.
     Raises(Option<String>),
+    /// Ordering comparison against a bound: `assert a > 0`, `toBeGreaterThan(0)`.
+    Range(String),
     Other,
 }
 
@@ -125,6 +127,8 @@ fn python_assertion(n: Node, src: &[u8]) -> Option<Assertion> {
                     && (right == "None" || right == "False")
                 {
                     (AssertKind::Truthiness, left)
+                } else if ops.len() == 1 && ["<", ">", "<=", ">="].contains(&ops[0].as_str()) {
+                    (AssertKind::Range(right.clone()), left)
                 } else {
                     (AssertKind::Other, left)
                 }
@@ -362,6 +366,9 @@ fn ts_assertion(n: Node, src: &[u8]) -> Option<Assertion> {
         }
         "toBeTruthy" | "toBeDefined" | "toBeFalsy" | "toBeUndefined" | "toBeNull" => {
             AssertKind::Truthiness
+        }
+        "toBeGreaterThan" | "toBeGreaterThanOrEqual" | "toBeLessThan" | "toBeLessThanOrEqual" => {
+            AssertKind::Range(arg(0).unwrap_or_default())
         }
         // toBeCloseTo(x, digits): tolerance is 10^-digits / 2; jest's default is 2 digits.
         "toBeCloseTo" => {

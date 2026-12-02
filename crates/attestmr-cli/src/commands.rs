@@ -438,6 +438,17 @@ pub fn risk(
     head: &str,
     out: &mut impl Write,
 ) -> Result<()> {
+    risk_with_gates(ctx, repo, base, head, Default::default(), out)
+}
+
+fn risk_with_gates(
+    ctx: &Context,
+    repo: &Path,
+    base: &str,
+    head: &str,
+    gates: attestmr_analysis::risk::GateCounts,
+    out: &mut impl Write,
+) -> Result<()> {
     let changed = attestmr_analysis::diff::changed_lines(repo, base, head)?;
     let files: Vec<String> = attestmr_analysis::diff::changed_files(repo, base, head)?
         .into_iter()
@@ -451,7 +462,7 @@ pub fn risk(
         changed: &changed,
         changed_files: &files,
         sensitive_globs: &ctx.config.paths.sensitive,
-        gates: Default::default(),
+        gates,
         cache_dir: Some(&ctx.data_dir.join("cache").join("symbols")),
     });
     let route = ctx
@@ -1143,6 +1154,64 @@ pub async fn check_budget(
     std::io::stdin().read_line(&mut answer)?;
     if !matches!(answer.trim(), "y" | "Y" | "yes") {
         bail!("not started");
+    }
+    Ok(())
+}
+
+/// The model-free checks on any branch: the cheating detector and the risk
+/// score. Fails when a cheating finding reaches `policy.cheating.block_at`.
+pub fn check(
+    ctx: &Context,
+    repo: &Path,
+    base: &str,
+    head: &str,
+    out: &mut impl Write,
+) -> Result<()> {
+    use attestmr_analysis::cheating::{detect, DetectOptions, Severity};
+    let files = attestmr_analysis::diff::file_versions(repo, base, head)?;
+    let opts = DetectOptions {
+        config_changes_required: false,
+        severity: Default::default(),
+        head_files: attestmr_analysis::diff::code_files_at(repo, head, 8 << 20).unwrap_or_default(),
+    };
+    let mut findings = detect(&files, &opts);
+    findings.sort_by_key(|f| std::cmp::Reverse(f.severity));
+    let block_at = match ctx.config.policy.cheating.block_at {
+        attestmr_core::config::FindingSeverity::Low => Severity::Low,
+        attestmr_core::config::FindingSeverity::Medium => Severity::Medium,
+        attestmr_core::config::FindingSeverity::High => Severity::High,
+    };
+    writeln!(
+        out,
+        "{} changed file(s), {} test-cheating finding(s)",
+        files.len(),
+        findings.len()
+    )?;
+    for f in &findings {
+        let kind = serde_json::to_value(f.kind)?
+            .as_str()
+            .unwrap_or_default()
+            .to_owned();
+        let sev = serde_json::to_value(f.severity)?
+            .as_str()
+            .unwrap_or_default()
+            .to_uppercase();
+        writeln!(
+            out,
+            "  {sev:<6} {kind:<26} {}:{}-{}",
+            f.file, f.lines.0, f.lines.1
+        )?;
+        writeln!(out, "         {}", f.evidence.lines().next().unwrap_or(""))?;
+    }
+    writeln!(out)?;
+    let gates = attestmr_analysis::risk::GateCounts {
+        cheating_findings: findings.len(),
+        security_findings: 0,
+    };
+    risk_with_gates(ctx, repo, base, head, gates, out)?;
+    let blocking = findings.iter().filter(|f| f.severity >= block_at).count();
+    if blocking > 0 {
+        bail!("{blocking} blocking test-cheating finding(s)");
     }
     Ok(())
 }
