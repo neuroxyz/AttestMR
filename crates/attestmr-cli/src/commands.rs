@@ -167,6 +167,30 @@ fn config_for(p: &attestmr_analysis::project::ProjectProfile) -> String {
         }
         _ => project.push_str("# serve_command = \"...\"\n# serve_port = 8000\n"),
     }
+    // Collected across components: the sandbox setting is project-wide.
+    let mut images: std::collections::BTreeSet<&String> = p.container_images.iter().collect();
+    let mut env = p.env.clone();
+    for c in &p.components {
+        images.extend(&c.profile.container_images);
+        env.extend(c.profile.env.clone());
+    }
+    if !images.is_empty() {
+        let images: Vec<String> = images.into_iter().cloned().collect();
+        project.push_str(&format!(
+            "# Images the tests start through Testcontainers; any other image is refused.\ncontainer_images = {}\n",
+            toml_list(&images)
+        ));
+    }
+    if !env.is_empty() {
+        let pairs: Vec<String> = env
+            .iter()
+            .map(|(k, v)| format!("{k} = {}", toml_str(v)))
+            .collect();
+        project.push_str(&format!(
+            "# Spring Boot would start the Compose file itself; the services below run instead.\nenv = {{ {} }}\n",
+            pairs.join(", ")
+        ));
+    }
     let mut text = CONFIG_TEMPLATE.to_owned();
     if let (Some(a), Some(b)) = (
         text.find("[project]\n"),

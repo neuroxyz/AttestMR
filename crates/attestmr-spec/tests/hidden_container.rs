@@ -91,6 +91,7 @@ async fn coder_sandbox_cannot_see_the_data_directory() {
             },
             output_limit: 64 * 1024,
             mounts: vec![],
+            docker: None,
         })
         .await
         .unwrap();

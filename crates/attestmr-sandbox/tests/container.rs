@@ -52,6 +52,7 @@ fn spec(dir: &tempfile::TempDir, script: &str) -> SandboxSpec {
         },
         output_limit: 64 * 1024,
         mounts: Vec::new(),
+        docker: None,
     }
 }
 
@@ -289,4 +290,71 @@ async fn stock_database_and_cache_images_start_next_to_the_tests() {
     let out = sb.run(&s).await.unwrap();
     assert!(out.stdout.contains("db open"), "{out:?}");
     assert!(out.stdout.contains("cache +PONG"), "{out:?}");
+}
+
+/// Tests that start containers themselves get a filtered Docker API: an
+/// allowed image starts and is reached on localhost; other images, host
+/// mounts and containers the test did not create are refused; everything
+/// it started is gone afterwards.
+#[tokio::test]
+async fn tests_can_start_allowed_containers_and_nothing_else() {
+    let Some(sb) = sandbox().await else { return };
+    let cli = "docker:27-cli";
+    let have = std::process::Command::new("docker")
+        .args(["image", "inspect", cli])
+        .output()
+        .is_ok_and(|o| o.status.success());
+    if !have {
+        eprintln!("skipping: {cli} not present");
+        return;
+    }
+    let outsider = std::process::Command::new("docker")
+        .args(["run", "-d", "--rm", "alpine:3.21", "sleep", "120"])
+        .output()
+        .unwrap();
+    let outsider = String::from_utf8_lossy(&outsider.stdout).trim().to_owned();
+    let dir = tempfile::tempdir().unwrap();
+    let mut s = spec(
+        &dir,
+        &format!(
+            r#"docker run -d --name web -v /:/host --privileged -p 8080:80 nginx:alpine >/dev/null || echo START-FAILED
+for i in $(seq 1 30); do wget -qO- http://localhost:80/ 2>/dev/null | grep -q nginx && break; sleep 1; done
+wget -qO- http://localhost:80/ | grep -q nginx && echo REACHED || docker logs web 2>&1 | tail -5
+docker inspect web --format '{{{{.HostConfig.Privileged}}}} {{{{len .HostConfig.Binds}}}}'
+docker inspect web --format '{{{{json .NetworkSettings.Ports}}}}'
+docker run --rm alpine:3.21 true 2>&1 | grep -q 'not allowed' && echo IMAGE-REFUSED
+docker stop {outsider} 2>&1 | grep -q 'not created by this test run' && echo OUTSIDER-HIDDEN
+docker ps -q | wc -l
+"#
+        ),
+    );
+    s.image = cli.into();
+    s.limits.memory_mb = 512;
+    s.limits.pids = 256;
+    s.limits.timeout = Duration::from_secs(180);
+    s.docker = Some(attestmr_sandbox::docker_proxy::DockerAccess {
+        images: vec!["nginx".into()],
+    });
+    let out = sb.run(&s).await.unwrap();
+    let _ = std::process::Command::new("docker")
+        .args(["rm", "-f", &outsider])
+        .output();
+    let text = format!("{}\n{}", out.stdout, out.stderr);
+    assert!(text.contains("REACHED"), "{text}");
+    assert!(text.contains("false 0"), "no privileges or binds: {text}");
+    assert!(
+        text.contains("\"80/tcp\""),
+        "exposed ports reported: {text}"
+    );
+    assert!(text.contains("IMAGE-REFUSED"), "{text}");
+    assert!(text.contains("OUTSIDER-HIDDEN"), "{text}");
+    assert!(!text.contains("START-FAILED"), "{text}");
+    let left = std::process::Command::new("docker")
+        .args(["ps", "-aq", "--filter", "name=^web$"])
+        .output()
+        .unwrap();
+    assert!(
+        String::from_utf8_lossy(&left.stdout).trim().is_empty(),
+        "containers removed after the run"
+    );
 }

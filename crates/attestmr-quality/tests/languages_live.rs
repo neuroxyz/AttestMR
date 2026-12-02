@@ -257,6 +257,7 @@ async fn builtin_mutants_in_tested_code_die_and_in_untested_code_survive() {
                 limits: attestmr_sandbox::Limits::from_config(&config),
                 output_limit: 64 * 1024,
                 mounts: vec![],
+                docker: None,
             },
         )
         .await
@@ -1639,6 +1640,7 @@ async fn narrowed_test_commands_run_only_the_related_tests() {
             limits: attestmr_sandbox::Limits::from_config(&config),
             output_limit: 256 * 1024,
             mounts: vec![],
+            docker: None,
         }
     };
 

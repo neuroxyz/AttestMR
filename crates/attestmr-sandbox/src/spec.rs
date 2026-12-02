@@ -110,6 +110,9 @@ pub struct SandboxSpec {
     /// Bytes kept from each of stdout and stderr.
     pub output_limit: usize,
     pub mounts: Vec<Mount>,
+    /// A filtered Docker API for tests that start containers themselves.
+    /// Only steps that run tests set it; agents and scanners never do.
+    pub docker: Option<crate::docker_proxy::DockerAccess>,
 }
 
 impl SandboxSpec {
@@ -132,6 +135,7 @@ impl SandboxSpec {
             limits: Limits::from_config(config),
             output_limit: config.output_limit_bytes,
             mounts: Vec::new(),
+            docker: None,
         })
     }
 

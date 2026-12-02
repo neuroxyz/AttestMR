@@ -462,6 +462,7 @@ pub async fn prove(
         limits: Limits::from_config(config),
         output_limit: config.output_limit_bytes,
         mounts: vec![],
+        docker: None,
     };
     let out = sandbox.run(&spec).await?;
     let read = |n: &str| std::fs::read_to_string(dir.join(n)).unwrap_or_default();

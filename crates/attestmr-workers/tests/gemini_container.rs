@@ -74,6 +74,7 @@ async fn repository_mcp_servers_and_hooks_do_not_run() {
             },
             output_limit: 64 * 1024,
             mounts: vec![],
+            docker: None,
         };
         async move { sb.run(&spec).await.unwrap() }
     };

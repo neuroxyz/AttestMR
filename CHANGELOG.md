@@ -33,6 +33,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Tests that start their own containers (Testcontainers) run in the sandbox.
+  They talk to a filtered Docker API, never the real socket: only the images
+  in `[project] container_images` (detected by `init`), confined containers
+  on the test's own network, removed when the command ends.
 - `attestmr doctor`: installs, builds and tests every component in the
   sandbox with its services and names failing commands and tests, without
   calling a model.

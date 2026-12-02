@@ -482,6 +482,10 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "attestmr-core",
+ "bytes",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
  "serde_json",
  "serde_norway",
  "tempfile",

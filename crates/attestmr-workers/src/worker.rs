@@ -179,6 +179,7 @@ impl Worker {
                     read_only: false,
                 },
             ],
+            docker: None,
         };
         let out = self.sandbox.run(&spec).await?;
 

@@ -344,6 +344,7 @@ fn spec(
         limits: attestmr_sandbox::Limits::from_config(config),
         output_limit: config.output_limit_bytes,
         mounts: vec![],
+        docker: None,
     }
 }
 

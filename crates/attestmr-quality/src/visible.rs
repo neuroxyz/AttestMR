@@ -104,6 +104,20 @@ pub fn sandbox_env(project: &ProjectConfig) -> BTreeMap<String, String> {
     env
 }
 
+/// Docker access for commands that build or run tests: only when the
+/// project lists images its tests may start, and never while installing,
+/// when the network is open.
+pub fn test_docker(
+    project: &ProjectConfig,
+    network: &Network,
+) -> Option<attestmr_sandbox::docker_proxy::DockerAccess> {
+    (!project.container_images.is_empty() && !matches!(network, Network::Registries(_))).then(
+        || attestmr_sandbox::docker_proxy::DockerAccess {
+            images: project.container_images.clone(),
+        },
+    )
+}
+
 /// The services the project's tests need, with the Compose file read from
 /// `base`: a merge request cannot change what runs during its own check.
 pub fn project_services(
@@ -239,6 +253,7 @@ pub async fn run_visible(
         command: vec!["sh".into(), "-c".into(), cmd.to_owned()],
         workdir: work.clone(),
         env: env.clone(),
+        docker: test_docker(project, &network),
         network,
         limits: Limits::from_config(config),
         output_limit: config.output_limit_bytes,

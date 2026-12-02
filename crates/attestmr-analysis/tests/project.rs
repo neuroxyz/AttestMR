@@ -392,3 +392,24 @@ fn infrastructure_from_compose_becomes_services() {
     );
     assert_eq!(p.services[1].env["POSTGRES_PASSWORD"], "pw");
 }
+
+#[test]
+fn testcontainers_images_and_spring_compose_are_detected() {
+    let (_d, p) = repo(&[
+        ("pom.xml", "<project><dependencies><dependency><artifactId>spring-boot-docker-compose</artifactId></dependency></dependencies></project>"),
+        ("src/main/java/App.java", &"class App {}\n".repeat(20)),
+        ("src/test/java/DbTest.java", "import org.testcontainers.mysql.MySQLContainer;\nstatic MySQLContainer c = new MySQLContainer(DockerImageName.parse(\"mysql:9.1\"));\nnew GenericContainer<>(\"redis:7-alpine\");\n"),
+        ("it/test_queue.py", "from testcontainers.kafka import KafkaContainer\nk = KafkaContainer(\"confluentinc/cp-kafka:7.6.1\")\n"),
+        ("src/main/java/Setup.java", "// testcontainers\nDockerImageName.parse(\"busybox:1\")\n"),
+    ]);
+    assert_eq!(
+        p.container_images,
+        ["confluentinc/cp-kafka", "mysql", "redis"]
+    );
+    assert_eq!(
+        p.env
+            .get("SPRING_DOCKER_COMPOSE_ENABLED")
+            .map(String::as_str),
+        Some("false")
+    );
+}

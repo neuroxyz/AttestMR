@@ -58,9 +58,37 @@ The service list and the Compose file are read from the run's **base
 branch**. A merge request that edits them gets its changes applied once it
 is merged, not during its own check.
 
-## Testcontainers
+## Tests that start containers (Testcontainers)
 
-Tests that start containers themselves (Testcontainers) need a Docker
-daemon, which the sandbox does not give the code under test. Run the same
-images as services instead and point the tests at them, for example with a
-Spring profile that reads `SPRING_DATASOURCE_URL`.
+Tests that start their own containers work once their images are listed:
+
+```toml
+[project]
+container_images = ["mysql", "postgres:16", "confluentinc/cp-kafka"]
+```
+
+`attestmr init` fills this in from the images the test code names. An entry
+without a tag allows every tag of that image.
+
+The tests never get the real Docker socket. `DOCKER_HOST` points at a
+filtered Docker API that AttestMR serves for that one test command:
+
+- Only listed images can be pulled or started.
+- A started container gets no host mounts, devices, privileges or host
+  namespaces. It gets the test command's CPU, memory and process limits,
+  and only the capabilities a database needs to drop to its own account.
+- It shares the test container's network, so the test reaches it on
+  `localhost` at its own port, and it has no network the test lacks.
+- The tests can see and control only the containers they started.
+  Everything they started is removed when the command ends.
+- Image builds, Docker Compose, volumes on host paths and every other
+  Docker call are refused, with a message naming the call.
+
+Only commands that build or run tests get this API: never installs (which
+have registry access) and never the coding agent.
+
+Spring Boot's own Docker Compose support (`spring-boot-docker-compose`)
+needs the `docker compose` command and is not supported. `init` turns it off
+with `SPRING_DOCKER_COMPOSE_ENABLED = "false"`, and the Compose services run
+as services instead. Tests that expect them on `localhost` need the service
+name in their URL, e.g. `POSTGRES_URL = "jdbc:postgresql://postgres/app"`.

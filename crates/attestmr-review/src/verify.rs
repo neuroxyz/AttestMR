@@ -390,6 +390,7 @@ impl SandboxRunner<'_> {
             },
             output_limit: 64 * 1024,
             mounts: vec![],
+            docker: None,
         };
         match self.sandbox.run(&spec).await {
             Ok(out) if out.timed_out => RunOutcome::Timeout,

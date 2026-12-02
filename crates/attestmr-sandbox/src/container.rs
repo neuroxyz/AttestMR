@@ -204,6 +204,39 @@ impl ContainerSandbox {
 
 impl ContainerSandbox {
     /// Internal network plus the service container on it; returns the network.
+    /// The container engine's own API socket, for the Docker proxy.
+    async fn engine_socket(&self) -> std::path::PathBuf {
+        if let Some(p) = std::env::var("DOCKER_HOST")
+            .ok()
+            .and_then(|h| h.strip_prefix("unix://").map(String::from))
+        {
+            return p.into();
+        }
+        let args: &[&str] = match self.runtime.kind {
+            runtime::RuntimeKind::Docker => &[
+                "context",
+                "inspect",
+                "--format",
+                "{{.Endpoints.docker.Host}}",
+            ],
+            runtime::RuntimeKind::Podman => &["info", "--format", "{{.Host.RemoteSocket.Path}}"],
+        };
+        let found = self
+            .cli()
+            .args(args)
+            .output()
+            .await
+            .ok()
+            .map(|o| {
+                String::from_utf8_lossy(&o.stdout)
+                    .trim()
+                    .trim_start_matches("unix://")
+                    .to_owned()
+            })
+            .filter(|p| !p.is_empty());
+        found.map_or_else(|| "/var/run/docker.sock".into(), Into::into)
+    }
+
     async fn start_services(
         &self,
         id: &str,
@@ -339,8 +372,10 @@ struct Cleanup {
 impl Drop for Cleanup {
     fn drop(&mut self) {
         for c in &self.containers {
+            // -v: database images declare volumes; without it every service
+            // container leaves its data volume behind.
             let _ = std::process::Command::new(&self.binary)
-                .args(["rm", "-f", c])
+                .args(["rm", "-f", "-v", c])
                 .stdout(Stdio::null())
                 .stderr(Stdio::null())
                 .status();
@@ -394,6 +429,34 @@ impl Sandbox for ContainerSandbox {
             }
         };
 
+        // Tests that start containers get a filtered Docker API on a socket
+        // mounted into this container, never the runtime's own socket.
+        let mut spec_with_docker = spec.clone();
+        let proxy = match &spec.docker {
+            Some(access) => {
+                let upstream = self.engine_socket().await;
+                let proxy = crate::docker_proxy::DockerProxy::start(
+                    upstream,
+                    access,
+                    &id,
+                    &name,
+                    &spec.limits,
+                )
+                .await
+                .map_err(SandboxError::from)?;
+                for (k, v) in crate::docker_proxy::DockerProxy::env() {
+                    env.insert(k.into(), v);
+                }
+                spec_with_docker.mounts.push(crate::spec::Mount {
+                    host: proxy.dir().to_path_buf(),
+                    container: crate::docker_proxy::SOCKET_DIR.into(),
+                    read_only: false,
+                });
+                Some(proxy)
+            }
+            None => None,
+        };
+
         let mut env_file = tempfile::Builder::new().prefix("pg-env-").tempfile()?;
         for (k, v) in &env {
             writeln!(env_file, "{k}={v}")?;
@@ -401,7 +464,14 @@ impl Sandbox for ContainerSandbox {
         env_file.flush()?;
 
         let user = runtime::container_user(&spec.workdir)?;
-        let args = runtime::run_args(&self.runtime, spec, &name, &user, env_file.path(), &network);
+        let args = runtime::run_args(
+            &self.runtime,
+            &spec_with_docker,
+            &name,
+            &user,
+            env_file.path(),
+            &network,
+        );
         cleanup.containers.push(name.clone());
 
         let started = Instant::now();
@@ -479,6 +549,9 @@ impl Sandbox for ContainerSandbox {
                 stderr.push_str(&String::from_utf8_lossy(&l.stdout));
                 stderr.push_str(&String::from_utf8_lossy(&l.stderr));
             }
+        }
+        if let Some(p) = proxy {
+            p.shutdown(&self.runtime.binary).await;
         }
         Ok(Output {
             exit_code,

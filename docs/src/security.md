@@ -50,6 +50,13 @@ Dependency installation reaches only allow-listed registries, through an
 egress proxy. The coding agent cannot see the data directory where hidden
 tests are sealed.
 
+No sandboxed command gets the container runtime's socket. Test commands in
+a project that lists `container_images` get a filtered Docker API instead.
+It allows only those images, confines what they start and hides every other
+container (see [Services](services.md#tests-that-start-containers-testcontainers)).
+Pulling an allowed image goes through the host's runtime, so the images
+listed are the ones trusted to run.
+
 ## No auto-merge
 
 AttestMR opens drafts and marks them ready for review. It has no merge

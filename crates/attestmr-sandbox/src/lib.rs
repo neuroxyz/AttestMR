@@ -6,6 +6,7 @@
 
 mod capture;
 pub mod container;
+pub mod docker_proxy;
 pub mod egress;
 pub mod error;
 pub mod runtime;

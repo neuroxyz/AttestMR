@@ -73,6 +73,7 @@ async fn via_sandbox(
         },
         output_limit: config.output_limit_bytes,
         mounts: Vec::new(),
+        docker: None,
     };
     let out = sandbox
         .run(&spec)

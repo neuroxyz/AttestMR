@@ -131,6 +131,11 @@ pub struct ProjectConfig {
     /// "jdbc:postgresql://db:5432/app"`.
     #[serde(default)]
     pub env: BTreeMap<String, String>,
+    /// Images that tests may start themselves (Testcontainers), e.g.
+    /// `["postgres:16", "confluentinc/cp-kafka"]`. When set, test commands
+    /// get a filtered Docker API; empty means tests cannot start containers.
+    #[serde(default)]
+    pub container_images: Vec<String>,
     /// Parts of a monorepo, each with its own folder, toolchain and
     /// commands. A run checks the components its change touches; the
     /// top-level commands apply when there are none.
@@ -220,6 +225,7 @@ impl ProjectConfig {
             services: self.services.clone(),
             compose_file: self.compose_file.clone(),
             env,
+            container_images: self.container_images.clone(),
             components: Vec::new(),
         }
     }
@@ -325,6 +331,7 @@ impl Default for ProjectConfig {
             services: Vec::new(),
             compose_file: None,
             env: BTreeMap::new(),
+            container_images: Vec::new(),
             components: Vec::new(),
         }
     }

@@ -52,6 +52,11 @@ pub struct ProjectProfile {
     pub java_version: Option<u32>,
     /// Databases, caches and brokers from the repository's Compose file.
     pub services: Vec<DetectedService>,
+    /// Images the tests start themselves (Testcontainers), without tags so
+    /// an upgrade does not need a configuration change.
+    pub container_images: Vec<String>,
+    /// Environment the test commands need in the sandbox.
+    pub env: BTreeMap<String, String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -1201,5 +1206,62 @@ fn detect_one(root: &Path, with_components: bool) -> ProjectProfile {
         } else {
             Vec::new()
         },
+        container_images: testcontainer_images(&repo),
+        env: test_env(&repo),
     }
+}
+
+/// Images started from test code with Testcontainers, in the forms the
+/// Java, Kotlin, Python, Go, .NET and Node libraries use.
+fn testcontainer_images(repo: &Repo) -> Vec<String> {
+    static IMAGE: LazyLock<Option<Regex>> = LazyLock::new(|| {
+        Regex::new(
+            r#"(?:DockerImageName\.parse|Container(?:<[^>()]*>)?|ContainerBuilder\(\)\.WithImage|GenericContainer|Image:)\s*\(?\s*"([a-z0-9][a-z0-9._/-]*(?::[A-Za-z0-9._-]+)?)""#,
+        )
+        .ok()
+    });
+    let Some(re) = IMAGE.as_ref() else {
+        return Vec::new();
+    };
+    let mut found = std::collections::BTreeSet::new();
+    for f in &repo.files {
+        let lower = f.to_ascii_lowercase();
+        let code = [".java", ".kt", ".py", ".go", ".cs", ".ts", ".js"]
+            .iter()
+            .any(|e| lower.ends_with(e));
+        if !code || !lower.contains("test") {
+            continue;
+        }
+        let text = repo.read(f);
+        if !text.contains("estcontainers") {
+            continue;
+        }
+        for c in re.captures_iter(&text) {
+            if let Some(m) = c.get(1) {
+                let image = m.as_str();
+                let repo_part = match image.rsplit_once(':') {
+                    Some((r, t)) if !t.contains('/') => r,
+                    _ => image,
+                };
+                found.insert(repo_part.to_owned());
+            }
+        }
+    }
+    found.into_iter().collect()
+}
+
+/// Spring Boot's Docker Compose support starts the Compose file itself,
+/// which the sandbox cannot do; AttestMR starts those services instead.
+fn test_env(repo: &Repo) -> BTreeMap<String, String> {
+    let mut env = BTreeMap::new();
+    if repo
+        .find_in(
+            &["pom.xml", "build.gradle", "build.gradle.kts"],
+            "spring-boot-docker-compose",
+        )
+        .is_some()
+    {
+        env.insert("SPRING_DOCKER_COMPOSE_ENABLED".into(), "false".into());
+    }
+    env
 }

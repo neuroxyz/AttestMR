@@ -10,6 +10,10 @@ repository.workspace = true
 
 [dependencies]
 async-trait.workspace = true
+bytes.workspace = true
+http-body-util.workspace = true
+hyper.workspace = true
+hyper-util.workspace = true
 attestmr-core.workspace = true
 serde_norway.workspace = true
 serde_json.workspace = true

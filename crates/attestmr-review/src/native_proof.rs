@@ -208,6 +208,8 @@ pub struct NativeProofs {
     pub image: String,
     pub env: BTreeMap<String, String>,
     pub services: Vec<ServiceSpec>,
+    /// Images the proof tests may start themselves (Testcontainers).
+    pub container_images: Vec<String>,
     pub install: Vec<String>,
     pub build: Vec<String>,
     /// The component's folder in a monorepo; empty for the whole repository.
@@ -261,6 +263,7 @@ impl NativeProofs {
             image: config.images.get(&image_lang).cloned().unwrap_or_default(),
             env,
             services: attestmr_sandbox::services::resolve(project, None).unwrap_or_default(),
+            container_images: project.container_images.clone(),
             install: project.install_commands.clone(),
             build: project.build_commands.clone(),
             subdir: subdir.trim_matches('/').trim_start_matches("./").to_owned(),
@@ -281,6 +284,12 @@ impl NativeProofs {
             command: vec!["sh".into(), "-c".into(), cmd],
             workdir: dir.to_path_buf(),
             env: self.env.clone(),
+            // Never while installing, when the network is open.
+            docker: (!self.container_images.is_empty()
+                && !matches!(network, Network::Registries(_)))
+            .then(|| attestmr_sandbox::docker_proxy::DockerAccess {
+                images: self.container_images.clone(),
+            }),
             network,
             limits: Limits::from_config(config),
             output_limit: 64 * 1024,

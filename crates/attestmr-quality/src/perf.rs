@@ -293,6 +293,7 @@ async fn measure_in(
                 limits: Limits::from_config(config),
                 output_limit: config.output_limit_bytes,
                 mounts: vec![],
+                docker: None,
             };
             sandbox.run(&spec).await?;
             let read = |side: &str| -> Vec<f64> {

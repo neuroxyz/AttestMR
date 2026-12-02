@@ -176,6 +176,7 @@ impl Ctx<'_> {
                 },
                 output_limit: 8 * 1024 * 1024,
                 mounts: vec![],
+                docker: None,
             })
             .await?)
     }

@@ -1216,6 +1216,14 @@
             "null"
           ]
         },
+        "container_images": {
+          "default": [],
+          "description": "Images that tests may start themselves (Testcontainers), e.g.\n`[\"postgres:16\", \"confluentinc/cp-kafka\"]`. When set, test commands\nget a filtered Docker API; empty means tests cannot start containers.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "coverage_command": {
           "default": null,
           "description": "Runs the tests with coverage. Defaults per language: coverage.py, c8, cargo-llvm-cov.",
@@ -2130,6 +2138,7 @@
         "cli_command": null,
         "components": [],
         "compose_file": null,
+        "container_images": [],
         "coverage_command": null,
         "coverage_format": null,
         "coverage_report": null,

@@ -646,6 +646,7 @@ async fn check_in(
             limits: Limits::from_config(config),
             output_limit: config.output_limit_bytes,
             mounts: vec![],
+            docker: None,
         }
     };
     let first_lang = targets[0].0.language;

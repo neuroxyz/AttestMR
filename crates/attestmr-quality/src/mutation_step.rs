@@ -164,6 +164,7 @@ async fn builtin(
             command: vec!["sh".into(), "-c".into(), cmd],
             workdir: work.to_path_buf(),
             env: env.clone(),
+            docker: crate::visible::test_docker(project, &network),
             network,
             limits: Limits::from_config(&s.config.sandbox),
             output_limit: s.config.sandbox.output_limit_bytes,
@@ -414,6 +415,7 @@ impl StepHandler for MutationStep {
                     },
                     output_limit: s.config.sandbox.output_limit_bytes,
                     mounts: vec![],
+                    docker: None,
                 })
                 .await
                 .map_err(failed)?;

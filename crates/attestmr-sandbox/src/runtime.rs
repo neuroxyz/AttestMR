@@ -255,6 +255,7 @@ mod tests {
                 container: "/fixtures".into(),
                 read_only: true,
             }],
+            docker: None,
         };
         let args = run_args(
             &rt,
@@ -296,6 +297,7 @@ mod tests {
             },
             output_limit: 10,
             mounts: vec![],
+            docker: None,
         };
         let args = run_args(&rt, &spec, "n", "1000:1000", Path::new("/e"), "none");
         assert!(args.contains(&"--userns=keep-id".to_owned()));
@@ -318,6 +320,7 @@ mod tests {
             },
             output_limit: 1000,
             mounts: vec![],
+            docker: None,
         };
         let svc = crate::spec::ServiceSpec {
             image: "postgres:16".into(),

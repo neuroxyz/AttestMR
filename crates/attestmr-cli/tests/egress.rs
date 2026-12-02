@@ -61,6 +61,7 @@ async fn only_allow_listed_registries_are_reachable() {
         },
         output_limit: 16 * 1024,
         mounts: Vec::new(),
+        docker: None,
     };
     let out = sandbox.run(&spec).await.unwrap();
     assert!(out.stdout.contains("allowed=200"), "{out:?}");

@@ -209,6 +209,7 @@ For organisations that cannot send code outside their network.
 | `cli_command` | string |  | How to invoke the project's CLI, for contracts with CLI commands (e.g. "python -m orders.cli"). |
 | `components` | list of table | `[]` | Parts of a monorepo, each with its own folder, toolchain and commands. A run checks the components its change touches; the top-level commands apply when there are none. |
 | `compose_file` | string |  | Also take services from this Compose file (entries with an `image`; the ones built from the repository are the application itself). |
+| `container_images` | list of string | `[]` | Images that tests may start themselves (Testcontainers), e.g. `["postgres:16", "confluentinc/cp-kafka"]`. When set, test commands get a filtered Docker API; empty means tests cannot start containers. |
 | `coverage_command` | string |  | Runs the tests with coverage. Defaults per language: coverage.py, c8, cargo-llvm-cov. |
 | `coverage_format` | one of `"coverage_py"`, `"istanbul"`, `"llvm_cov"` |  |  |
 | `coverage_report` | string |  | Report written by `coverage_command`, relative to the repository root. |
