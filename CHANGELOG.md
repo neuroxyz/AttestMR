@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Large merge requests are reviewed in parts, one per component or
+  top-level folder, above `policy.review.max_diff_chars`.
 - Mutation testing on large suites runs only the related tests per mutant
   (Maven, Gradle, go test, pytest, Jest, Vitest), with
   `policy.mutation.scope = "all"` to run everything.

@@ -28,6 +28,16 @@ Steps can be turned off where it makes sense, for example
 `[policy.hidden_tests] enabled = false` or `[policy.mutation] enabled =
 false`. The report says what did not run.
 
+## Large merge requests
+
+A diff larger than `[policy.review] max_diff_chars` (120,000 characters by
+default) is reviewed in parts: files are grouped by component, or by
+top-level folder when there are none, and each part goes to the reviewers
+with the same spec, related code and earlier findings. Findings are merged
+and numbered once. Each part costs a review, so the cost estimate before a
+run and the budget apply as usual; the step output says how many parts
+were reviewed (`parts_reviewed`).
+
 ## Mutation testing on large suites
 
 Each mutant needs a test run. On a large suite only the tests related to

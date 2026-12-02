@@ -186,6 +186,7 @@ impl StepHandler for ReviewStep {
         let mut privacy: Vec<attestmr_analysis::privacy::PiiFlow> = Vec::new();
         let mut diff_hashes = std::collections::BTreeMap::new();
         let mut reused_findings = 0usize;
+        let mut parts_reviewed = 1usize;
         for round in 0..=policy.max_fix_loops {
             let tmp = tempfile::tempdir().map_err(failed)?;
             let (base_dir, head_dir, _) = attestmr_security::scanners::checkouts(
@@ -293,7 +294,33 @@ impl StepHandler for ReviewStep {
                 // Nothing changed since the last review: its findings stand.
                 tiers = reused;
             } else {
-                tiers = debate(&input, &reviewers, &runner, policy.proof_runs).await?;
+                // A large change is reviewed in parts (one per component or
+                // top-level folder), so each fits the reviewers' attention.
+                let group_of = |f: &str| -> String {
+                    config
+                        .project
+                        .components
+                        .iter()
+                        .filter(|c| c.contains(f))
+                        .max_by_key(|c| c.path.len())
+                        .map(|c| c.name.clone())
+                        .unwrap_or_else(|| f.split('/').next().unwrap_or("").to_owned())
+                };
+                let parts =
+                    crate::incremental::chunks(&input.diff, policy.max_diff_chars, &group_of);
+                parts_reviewed = parts.len();
+                tiers = Vec::new();
+                for part in parts {
+                    let part_input = ReviewInput {
+                        diff: part,
+                        ..input.clone()
+                    };
+                    let mut found =
+                        debate(&part_input, &reviewers, &runner, policy.proof_runs).await?;
+                    crate::incremental::renumber(&mut found, &tiers);
+                    tiers.extend(found);
+                }
+                crate::incremental::renumber_new(&mut tiers, &reused);
                 tiers.extend(reused);
             }
             if round == 0
@@ -444,6 +471,7 @@ impl StepHandler for ReviewStep {
             "branch": branch,
             "diff_hashes": diff_hashes,
             "reused_findings": reused_findings,
+            "parts_reviewed": parts_reviewed,
         })))
     }
 }

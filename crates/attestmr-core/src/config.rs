@@ -1295,6 +1295,14 @@ pub struct ReviewPolicy {
     /// the last review of the same branch; findings elsewhere carry over.
     #[serde(default = "default_true")]
     pub incremental: bool,
+    /// A diff larger than this (in characters) is reviewed in parts, one
+    /// per component or top-level folder, and the findings are merged.
+    #[serde(default = "default_max_diff_chars")]
+    pub max_diff_chars: usize,
+}
+
+fn default_max_diff_chars() -> usize {
+    120_000
 }
 
 fn default_fix_loops() -> u32 {
@@ -1316,6 +1324,7 @@ impl Default for ReviewPolicy {
             proof_runs: default_proof_runs(),
             canary_rate: 0.0,
             incremental: true,
+            max_diff_chars: default_max_diff_chars(),
         }
     }
 }

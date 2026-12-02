@@ -1039,6 +1039,7 @@
             "canary_rate": 0.0,
             "context_budget_chars": 24000,
             "incremental": true,
+            "max_diff_chars": 120000,
             "max_fix_loops": 2,
             "proof_runs": 3
           }
@@ -1530,6 +1531,13 @@
           "default": true,
           "description": "After a push, review again only the files whose change differs from\nthe last review of the same branch; findings elsewhere carry over.",
           "type": "boolean"
+        },
+        "max_diff_chars": {
+          "default": 120000,
+          "description": "A diff larger than this (in characters) is reviewed in parts, one\nper component or top-level folder, and the findings are merged.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
         },
         "max_fix_loops": {
           "default": 2,
@@ -2062,6 +2070,7 @@
           "canary_rate": 0.0,
           "context_budget_chars": 24000,
           "incremental": true,
+          "max_diff_chars": 120000,
           "max_fix_loops": 2,
           "proof_runs": 3
         },
