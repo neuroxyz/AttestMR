@@ -18,6 +18,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   test and serve commands, sensitive paths and migration folders. It notes
   what the Linux sandbox cannot run (iOS apps, Android instrumented tests).
   `--no-detect` writes the plain template.
+- Performance regressions: changed Python functions are timed on both
+  versions in alternating runs; a slowdown is reported only at p < 0.01 and
+  20% or more (`policy.performance`, `attestmr perf`).
 - Personal data flows: personal fields reaching logs, analytics, outgoing
   requests or caches on new lines are listed and handed to the reviewers
   to prove.

@@ -434,3 +434,64 @@ async fn migrations_are_run_on_a_real_database() {
         "{fails:?}"
     );
 }
+
+#[tokio::test]
+async fn slowdowns_are_measured_and_noise_is_not() {
+    use attestmr_quality::perf::measure;
+    if std::env::var("ATTESTMR_LANG_E2E").as_deref() != Ok("1") {
+        eprintln!("skipping: set ATTESTMR_LANG_E2E=1");
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let r = dir.path();
+    let commit = |src: &str, branch: Option<&str>| {
+        if let Some(b) = branch {
+            git(r, &["checkout", "-q", "-B", b, "main"]);
+        }
+        std::fs::write(r.join("calc.py"), src).unwrap();
+        git(r, &["add", "-A"]);
+        git(
+            r,
+            &[
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@example.com",
+                "commit",
+                "-qm",
+                "c",
+            ],
+        );
+    };
+    git(r, &["init", "-q", "-b", "main"]);
+    commit(
+        "def score(xs: list[int]) -> int:\n    return sum(xs)\n",
+        None,
+    );
+    // Same work, different text: must not be called slower.
+    commit(
+        "def score(xs: list[int]) -> int:\n    total = sum(xs)\n    return total\n",
+        Some("same"),
+    );
+    // Quadratic extra work.
+    commit("def score(xs: list[int]) -> int:\n    t = 0\n    for _ in range(300):\n        t = sum(xs)\n    return t\n", Some("slow"));
+    let config = SandboxConfig {
+        runtime: ContainerRuntime::Auto,
+        timeout_secs: 600,
+        ..SandboxConfig::default()
+    };
+    let sandbox = ContainerSandbox::from_config(&config, Redactor::new())
+        .await
+        .unwrap();
+    let same = measure(r, "main", "same", &sandbox, &config, &[])
+        .await
+        .unwrap();
+    eprintln!("same: {same:?}");
+    let slow = measure(r, "main", "slow", &sandbox, &config, &[])
+        .await
+        .unwrap();
+    eprintln!("slow: {slow:?}");
+    assert_eq!(same.len(), 1);
+    assert!(!same[0].regression, "{same:?}");
+    assert!(slow[0].regression && slow[0].change > 1.0, "{slow:?}");
+}

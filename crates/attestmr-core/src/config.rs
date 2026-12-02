@@ -541,6 +541,20 @@ pub struct MemoryConfig {
     pub embeddings: Option<EmbeddingsConfig>,
 }
 
+/// Timing changed functions on the old and new code.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PerformancePolicy {
+    #[serde(default)]
+    pub enabled: bool,
+    /// Hot paths: only changed files matching these globs are timed (all when empty).
+    #[serde(default)]
+    pub paths: Vec<String>,
+    /// A measured slowdown blocks the merge request instead of only being reported.
+    #[serde(default)]
+    pub block: bool,
+}
+
 /// A rule of the team's own: when its condition holds for a change, its
 /// requirements must too.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -988,6 +1002,8 @@ pub struct PolicyConfig {
     pub budgets: BudgetConfig,
     #[serde(default)]
     pub migrations: MigrationPolicy,
+    #[serde(default)]
+    pub performance: PerformancePolicy,
     /// The team's own rules, enforced on every run and exported as evidence.
     #[serde(default)]
     pub rules: Vec<PolicyRule>,
@@ -1216,6 +1232,7 @@ impl Default for PolicyConfig {
             budgets: BudgetConfig::default(),
             shadow: false,
             migrations: MigrationPolicy::default(),
+            performance: PerformancePolicy::default(),
             rules: Vec::new(),
             routing: default_routing(),
             spec_approvers: Vec::new(),

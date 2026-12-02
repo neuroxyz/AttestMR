@@ -139,6 +139,16 @@ Database migrations: static rules always; with `database` set, new SQL migration
 | `max_changed_lines` | integer | `300` | Above this many changed lines, a deterministic sample is mutated and the report says so. |
 | `timeout_secs` | integer | `1800` | Time box for each mutation run (visible and hidden tests run separately). |
 
+## `[policy.performance]`
+
+Timing changed functions on the old and new code.
+
+| Key | Type | Default | Description |
+|---|---|---|---|
+| `block` | boolean | `false` | A measured slowdown blocks the merge request instead of only being reported. |
+| `enabled` | boolean | `false` |  |
+| `paths` | list of string | `[]` | Hot paths: only changed files matching these globs are timed (all when empty). |
+
 ## `[policy.quality]`
 
 | Key | Type | Default | Description |

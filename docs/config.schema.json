@@ -783,6 +783,30 @@
       },
       "type": "object"
     },
+    "PerformancePolicy": {
+      "additionalProperties": false,
+      "description": "Timing changed functions on the old and new code.",
+      "properties": {
+        "block": {
+          "default": false,
+          "description": "A measured slowdown blocks the merge request instead of only being reported.",
+          "type": "boolean"
+        },
+        "enabled": {
+          "default": false,
+          "type": "boolean"
+        },
+        "paths": {
+          "default": [],
+          "description": "Hot paths: only changed files matching these globs are timed (all when empty).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
     "PolicyConfig": {
       "additionalProperties": false,
       "properties": {
@@ -835,6 +859,14 @@
             "enabled": false,
             "max_changed_lines": 300,
             "timeout_secs": 1800
+          }
+        },
+        "performance": {
+          "$ref": "#/$defs/PerformancePolicy",
+          "default": {
+            "block": false,
+            "enabled": false,
+            "paths": []
           }
         },
         "quality": {
@@ -1783,6 +1815,11 @@
           "enabled": false,
           "max_changed_lines": 300,
           "timeout_secs": 1800
+        },
+        "performance": {
+          "block": false,
+          "enabled": false,
+          "paths": []
         },
         "quality": {
           "add_tests_attempts": 1,

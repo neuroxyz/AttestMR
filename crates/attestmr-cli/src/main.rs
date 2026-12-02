@@ -120,6 +120,15 @@ enum Command {
         #[command(subcommand)]
         command: ProofCommand,
     },
+    /// Time changed functions on two revisions; report clear slowdowns.
+    Perf {
+        #[arg(long, default_value = "main")]
+        base: String,
+        #[arg(long, default_value = "HEAD")]
+        head: String,
+        #[arg(long, default_value = ".")]
+        repo: PathBuf,
+    },
     /// Prove or disprove the comments other reviewers (CodeRabbit, Copilot,
     /// people) left on a run's merge request, and post a summary.
     ProveComments {
@@ -646,6 +655,12 @@ async fn main() -> Result<()> {
                 context::Context::load(&cli.config, cli.data_dir.as_deref(), cli.allow_same_model)
                     .await?;
             commands::proof_run(&ctx, &run, &finding, &mut out).await
+        }
+        Command::Perf { base, head, repo } => {
+            let ctx =
+                context::Context::load(&cli.config, cli.data_dir.as_deref(), cli.allow_same_model)
+                    .await?;
+            commands::perf(&ctx, &repo, &base, &head, &mut out).await
         }
         Command::ProveComments { run, authors } => {
             let ctx =

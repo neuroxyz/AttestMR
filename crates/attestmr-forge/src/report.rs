@@ -318,6 +318,15 @@ pub fn render(input: &ReportInput) -> Report {
     {
         blocking.push(format!("policy rule \"{}\" fails: {}", r.rule, r.detail));
     }
+    let slow: Vec<&Value> = test["performance"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|p| p["regression"] == Value::Bool(true))
+        .collect();
+    if !slow.is_empty() && test["performance_blocks"] == Value::Bool(true) {
+        blocking.push(format!("{} function(s) measurably slower", slow.len()));
+    }
     let api_breaks: Vec<&Value> = test["api_breaks"]
         .as_array()
         .into_iter()
@@ -529,6 +538,25 @@ pub fn render(input: &ReportInput) -> Report {
         md.push('\n');
     }
 
+    if !slow.is_empty() {
+        md.push_str("### Performance\n\nTimed on the old and the new code with the same inputs, alternating runs in one sandbox.\n\n");
+        for p in &slow {
+            let _ = writeln!(
+                md,
+                "- {}: {:.0}% slower (median {:.3} ms to {:.3} ms per pass, p = {:.4})",
+                code(&format!(
+                    "{}::{}",
+                    p["file"].as_str().unwrap_or(""),
+                    p["function"].as_str().unwrap_or("")
+                )),
+                p["change"].as_f64().unwrap_or(0.0) * 100.0,
+                p["base_ms"].as_f64().unwrap_or(0.0),
+                p["head_ms"].as_f64().unwrap_or(0.0),
+                p["p_value"].as_f64().unwrap_or(1.0)
+            );
+        }
+        md.push('\n');
+    }
     let pii: Vec<&Value> = review["personal_data_flows"]
         .as_array()
         .into_iter()

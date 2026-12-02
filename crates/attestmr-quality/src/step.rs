@@ -144,7 +144,26 @@ impl StepHandler for TestStep {
                 r.title_en, r.statement
             ))
         });
+        let perf_policy = &s.config.policy.performance;
+        let performance = if perf_policy.enabled {
+            Some(
+                crate::perf::measure(
+                    &repo,
+                    &ctx.run.base_ref,
+                    &branch,
+                    s.sandbox.as_ref(),
+                    &s.config.sandbox,
+                    &perf_policy.paths,
+                )
+                .await
+                .map_err(failed)?,
+            )
+        } else {
+            None
+        };
         let summary = serde_json::json!({
+            "performance": performance,
+            "performance_blocks": perf_policy.block,
             "api_breaks": api_breaks,
             "breaking_requested": breaking_requested,
             "migrations": migrations,

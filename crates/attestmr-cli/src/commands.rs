@@ -1892,3 +1892,43 @@ pub async fn prove_comments(
         .await?;
     Ok(())
 }
+
+/// Times changed Python functions on both revisions and reports clear slowdowns.
+pub async fn perf(
+    ctx: &Context,
+    repo: &Path,
+    base: &str,
+    head: &str,
+    out: &mut impl Write,
+) -> Result<()> {
+    let services = ctx.services().await?;
+    let results = attestmr_quality::perf::measure(
+        repo,
+        base,
+        head,
+        services.code.sandbox.as_ref(),
+        &ctx.config.sandbox,
+        &ctx.config.policy.performance.paths,
+    )
+    .await?;
+    for r in &results {
+        writeln!(
+            out,
+            "{}::{}  {:+.0}%  ({:.3} ms to {:.3} ms, p = {:.4}){}",
+            r.file,
+            r.function,
+            r.change * 100.0,
+            r.base_ms,
+            r.head_ms,
+            r.p_value,
+            if r.regression { "  SLOWER" } else { "" }
+        )?;
+    }
+    if results.is_empty() {
+        writeln!(
+            out,
+            "no changed Python function with generatable inputs exists in both revisions"
+        )?;
+    }
+    Ok(())
+}

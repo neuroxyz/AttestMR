@@ -9,6 +9,7 @@ authors.workspace = true
 repository.workspace = true
 
 [dependencies]
+globset.workspace = true
 async-trait.workspace = true
 attestmr-analysis.workspace = true
 attestmr-core.workspace = true

@@ -90,3 +90,21 @@ the change in the sandbox:
 One summary comment goes back on the merge request; the comments themselves
 are untouched. Comment text reaches the model as untrusted data, never as
 instructions.
+
+## Performance: measured, not guessed
+
+```toml
+[policy.performance]
+enabled = true
+paths = ["src/pricing/**", "src/search/**"]   # hot paths; all changed files when empty
+# block = true                                 # make a measured slowdown block
+```
+
+Changed Python functions that exist in both versions are timed with the
+same generated inputs. The old and new code sit side by side in one
+sandbox and are timed in alternating runs (seven each), so both see the
+same machine. A function counts as slower only when the new code's times
+rank higher with p < 0.01 (exact one-sided Mann-Whitney U test) and its
+median is at least 20% slower; the report gives both medians and the
+p-value. `attestmr perf --base main --head my-branch` runs the same
+measurement on any two revisions.

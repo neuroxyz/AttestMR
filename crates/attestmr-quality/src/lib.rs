@@ -7,6 +7,7 @@ pub mod equivalence;
 pub mod migration_proof;
 pub mod mutation;
 pub mod mutation_step;
+pub mod perf;
 pub mod risk_step;
 pub mod step;
 pub mod visible;
