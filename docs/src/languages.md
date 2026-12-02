@@ -36,9 +36,10 @@ project is installed and built in its own image, then started with
 `serve_command` in a second container that the tests reach as `app` over a
 private network with no internet. `init` fills in `serve_command` for Spring
 Boot, Laravel, Django, Flask, Rails, ASP.NET Core and Next.js; set it for
-other services. Requirements without an HTTP endpoint stay unverified and
-are listed as such in the report. A CLI cannot be called across containers,
-so CLI contracts get hidden tests only in Python and TypeScript repositories.
+other services. CLI commands in the contract are tested through a small
+bridge in the application's container (see "Hidden tests for command-line
+programs" below). Requirements with neither an HTTP endpoint nor a CLI
+command stay unverified and are listed as such in the report.
 `crates/attestmr-spec/tests/black_box_live.rs` checks this against a Go
 service: the correct branch passes and an off-by-one fails.
 

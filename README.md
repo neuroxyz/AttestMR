@@ -10,11 +10,10 @@ their work. It writes acceptance tests the agent never sees. It catches tests
 that were deleted or weakened, and runs security scanners and mutation
 testing. Two models from different families review the change blind, and a
 blocking comment needs a failing test behind it. It opens a **draft** merge
-request on GitHub or GitLab. **It never merges; people do.**
+request on GitHub, GitLab, Bitbucket or Azure DevOps. **It never merges;
+people do.**
 
 > Status: 0.1.0, early. See [Limitations](#limitations-and-roadmap).
-
-<!-- Demo GIF: record a 60-second run (upload a document, approve the spec, watch the MR appear) and save it as docs/assets/demo.gif. -->
 
 ## See it without an API key
 
@@ -78,6 +77,36 @@ pipeline adds hidden acceptance tests and reviews with executable proofs.
 
    The MR is marked ready only when nothing blocks.
 
+## Languages and frameworks
+
+| Language | Hidden acceptance tests | Refactor and performance proofs | Dependency checks |
+|---|---|---|---|
+| Python | functions, HTTP, CLI | ✓ | PyPI |
+| TypeScript, JavaScript | functions, HTTP, CLI | ✓ | npm |
+| Go | HTTP, CLI | ✓ | Go modules |
+| Java, Kotlin | HTTP, CLI | ✓ static methods, top-level functions | Maven |
+| C# | HTTP, CLI | ✓ public static methods | NuGet |
+| PHP | HTTP, CLI | ✓ | Packagist |
+| Rust | HTTP, CLI | ✓ public functions | crates.io |
+| Ruby | HTTP, CLI | ✓ with YARD or Sorbet types | RubyGems |
+| Swift | HTTP, CLI | ✓ public functions | – |
+| Dart | HTTP, CLI | ✓ pure Dart | pub.dev |
+| C, C++ | HTTP, CLI | – | – |
+
+Builds, tests, coverage, mutation testing, cheating detection, security
+scanners and the proof-based review run for all of them in the sandbox.
+"Functions" means hidden tests call the code directly; "HTTP, CLI" means
+they test the running service or the program from outside.
+
+`attestmr init` detects the language, the build tool and the framework, and
+writes a working configuration: Django, FastAPI, Flask, Next.js, Nuxt,
+Angular, SvelteKit, Remix, NestJS, React, Vue, React Native, Express,
+Spring Boot, Quarkus, Micronaut, Ktor, Android, Laravel, Symfony,
+ASP.NET Core, .NET MAUI, Gin, Echo, Fiber, Chi, Rails, Sinatra, Actix Web,
+Axum, Rocket, Vapor and Flutter. iOS apps and Android emulator tests cannot
+run in a Linux sandbox; `init` says so in the configuration. Details are in
+[Languages and frameworks](docs/src/languages.md).
+
 ## How it works
 
 ![AttestMR pipeline](docs/assets/pipeline.svg)
@@ -99,7 +128,9 @@ append-only event log, and reports are built from that log.
   - Nothing is built until a person approves the spec.
   - The approved spec is hashed and frozen.
 - **C. Hidden acceptance tests.**
-  - A different model writes tests from the spec alone.
+  - A different model writes tests from the spec alone: unit-level for
+    Python and TypeScript, black-box against the HTTP service or CLI for
+    the other languages.
   - Each test must fail against a do-nothing stub, otherwise it is useless.
   - The tests are encrypted and kept away from the coding agent.
   - On failure, the agent learns only which requirement failed, never the
@@ -143,6 +174,38 @@ append-only event log, and reports are built from that log.
     for proven findings.
   - Frequent dismissal reasons become repository conventions, once a
     person approves them.
+
+- **L. More proofs.** Each one runs in the sandbox, and a failure is
+  evidence, not an opinion.
+  - **Refactors:** when the spec promises unchanged behaviour, changed
+    functions are called with generated inputs on the old and new code.
+  - **Performance:** changed functions are timed on both versions; a
+    slowdown is reported only at p < 0.01 and 20% or more.
+  - **Migrations:** new migrations run up and down on Postgres, MySQL or
+    SQLite with synthetic data, catching data loss and failed rollbacks.
+  - **Breaking API changes:** OpenAPI, GraphQL and exported functions are
+    compared, and an old client's call shows the break on the running
+    service.
+  - **Personal data:** personal fields reaching logs, analytics or third
+    parties are handed to the reviewers to prove.
+  - **Other reviewers:** `attestmr prove-comments` proves or disproves
+    comments from CodeRabbit, Copilot or people.
+- **M. Measuring itself.**
+  - Canary bugs planted in a copy of a change measure the reviewers' catch
+    rate.
+  - Production incidents (from Sentry or any tool) are traced back to the
+    merge request that caused them, and whether it was flagged.
+  - `attestmr backtest` replays the checks over a repository's history, and
+    shadow mode runs everything without blocking.
+- **N. Governance.**
+  - Team rules in the configuration are enforced on every run.
+  - `attestmr evidence` exports change-management evidence for ISO 27001
+    and SOC 2 audits.
+  - Every run can carry a signed in-toto attestation.
+  - Air-gapped mode refuses any connection outside your network.
+- **O. Everyday use.**
+  - After a push, only what changed is scanned and reviewed again.
+  - Flaky tests are told apart from failing ones, per test.
 
 AttestMR also includes:
 - a VS Code extension (works in other VS Code-compatible editors);
@@ -254,25 +317,34 @@ the coding agent, or review alongside it.
 
 ## Limitations and roadmap
 
-- **Early software.** The full model comparison is not benchmarked yet, and
-  feature tasks are small and Python-only.
-- **Hidden tests** are written for Python (pytest) and TypeScript (vitest). Rust hidden tests are
-  not yet supported.
-- **Scanners and dependency installation** need an egress proxy image that
-  contains the `attestmr` binary.
+- **Early software.** Every language and proof has passed a live test, but
+  only on small sample projects, not yet on large real codebases. The model
+  comparison is not benchmarked yet, and the benchmark's feature tasks are
+  small and Python-only.
+- **Refactor and performance proofs** need parameter types to generate
+  inputs from. Functions taking custom classes, interfaces or closures,
+  generic or async functions, and instance methods (outside Go) are listed
+  as not compared, never as equivalent. C and C++ are not compared, and
+  Flutter code needs the Flutter SDK.
+- **Migration proofs** cover Postgres, MySQL/MariaDB and SQLite. SQL Server
+  and Oracle need their vendors' license terms accepted and are not
+  supported yet.
+- **The cheating detector** still misses about half of the hard-coded
+  outputs and special-cased inputs in the benchmark, and the scanners miss
+  most SQL injection outside Python and all path traversal (see
+  [the benchmark](bench/KNOWN_LIMITATIONS.md)).
+- **Mobile apps:** iOS builds and Android emulator tests cannot run in a
+  Linux sandbox.
 - **The OpenCode adapter** parses an output format that OpenCode does not
   document. It may break with OpenCode updates.
-- **The cheating detector** still misses about half of the hard-coded
-  outputs and special-cased inputs in the benchmark (see
-  [the benchmark](bench/KNOWN_LIMITATIONS.md)).
 - **GitLab approval rules** need GitLab Premium. On Free, reviewers are
   requested instead.
 - **Roadmap:**
+  - a pilot on real repositories in several languages, in shadow mode;
+  - an independent security review of the sandbox and egress proxy;
   - the full model benchmark;
-  - Rust and Go hidden tests;
-  - a published sandbox image with scanners;
-  - embedding search for incident memory;
-  - richer spec-mismatch checks on real-world documents.
+  - SQL Server and Oracle migration proofs;
+  - refactor and performance proofs for C and C++.
 
 ## Documentation
 
