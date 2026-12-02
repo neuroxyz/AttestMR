@@ -9,8 +9,11 @@ on:
 permissions:
   contents: read
 
+# Each job publishes somewhere public and runs only when the repository
+# owner turns it on (Settings > Secrets and variables > Actions > Variables).
 jobs:
   crates:
+    if: vars.PUBLISH_CRATES == 'true'
     runs-on: ubuntu-latest
     environment: release
     permissions:
@@ -27,6 +30,7 @@ jobs:
           CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
 
   vscode:
+    if: vars.PUBLISH_VSCODE == 'true'
     runs-on: ubuntu-latest
     environment: release
     permissions:

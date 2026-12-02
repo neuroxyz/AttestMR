@@ -13,8 +13,11 @@ concurrency:
   group: pages
   cancel-in-progress: false
 
+# The site is public; it is built and deployed only when the repository
+# owner turns it on with the PUBLISH_DOCS variable.
 jobs:
   build:
+    if: vars.PUBLISH_DOCS == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
