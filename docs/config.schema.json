@@ -1263,8 +1263,8 @@
           "type": "number"
         },
         "egress_proxy_image": {
-          "default": null,
-          "description": "Image that runs the egress proxy for allow-listed network steps.",
+          "default": "ghcr.io/neuroxyz/attestmr:0.1.0",
+          "description": "Image that runs the egress proxy for allow-listed network steps; the\nattestmr image of this release by default. Empty turns those steps off.",
           "type": [
             "string",
             "null"
@@ -1698,7 +1698,7 @@
       "$ref": "#/$defs/SandboxConfig",
       "default": {
         "cpus": 2.0,
-        "egress_proxy_image": null,
+        "egress_proxy_image": "ghcr.io/neuroxyz/attestmr:0.1.0",
         "images": {
           "javascript": "node:22-slim",
           "python": "python:3.13-slim",

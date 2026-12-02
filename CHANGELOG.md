@@ -42,6 +42,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `sandbox.egress_proxy_image` defaults to this release's attestmr image, so
+  scanners and dependency installation work without extra setup; `""`
+  turns them off.
 - The egress proxy container exited at once when its image had its own
   entrypoint, so every step that needs a package registry failed.
 - Security scanners report only findings on lines the change added, not

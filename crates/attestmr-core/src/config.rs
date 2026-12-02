@@ -449,8 +449,9 @@ pub struct SandboxConfig {
     /// Hosts reachable from dependency-installation steps. Everything else stays blocked.
     #[serde(default = "default_registries")]
     pub registries: Vec<String>,
-    /// Image that runs the egress proxy for allow-listed network steps.
-    #[serde(default)]
+    /// Image that runs the egress proxy for allow-listed network steps; the
+    /// attestmr image of this release by default. Empty turns those steps off.
+    #[serde(default = "default_egress_image", deserialize_with = "empty_is_none")]
     pub egress_proxy_image: Option<String>,
 }
 
@@ -505,7 +506,7 @@ impl Default for SandboxConfig {
             output_limit_bytes: default_output_limit(),
             tmpfs_mb: default_tmpfs_mb(),
             registries: default_registries(),
-            egress_proxy_image: None,
+            egress_proxy_image: default_egress_image(),
         }
     }
 }
@@ -542,6 +543,18 @@ pub struct EmbeddingsConfig {
     /// Texts per request.
     #[serde(default = "default_embed_batch")]
     pub batch: usize,
+}
+
+fn default_egress_image() -> Option<String> {
+    Some(format!(
+        "ghcr.io/neuroxyz/attestmr:{}",
+        env!("CARGO_PKG_VERSION")
+    ))
+}
+
+fn empty_is_none<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
+    let v = Option::<String>::deserialize(d)?;
+    Ok(v.filter(|s| !s.trim().is_empty()))
 }
 
 fn default_embed_batch() -> usize {
@@ -1419,6 +1432,21 @@ impl Config {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn egress_image_defaults_to_this_release_and_empty_turns_it_off() {
+        let image = format!("ghcr.io/neuroxyz/attestmr:{}", env!("CARGO_PKG_VERSION"));
+        assert_eq!(
+            Config::default().sandbox.egress_proxy_image.as_deref(),
+            Some(image.as_str())
+        );
+        assert_eq!(
+            Config::from_toml("").unwrap().sandbox.egress_proxy_image,
+            Some(image)
+        );
+        let off = Config::from_toml("[sandbox]\negress_proxy_image = \"\"\n").unwrap();
+        assert_eq!(off.sandbox.egress_proxy_image, None);
+    }
+
     use super::*;
 
     #[test]

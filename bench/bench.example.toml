@@ -27,10 +27,10 @@ api_key_env = "OPENAI_API_KEY"
 [sandbox]
 runtime = "auto"
 timeout_secs = 600
-# Scanners and dependency installation need an egress proxy image that
-# contains the attestmr binary; without it they are skipped and the report
-# says so.
-# egress_proxy_image = "your-registry/attestmr:0.1.0"
+# Scanners and dependency installation go through an egress proxy run from
+# the attestmr image of this release by default. A locally built image works
+# too (docker build -f docker/Dockerfile -t attestmr:dev .):
+# egress_proxy_image = "attestmr:dev"
 
 [sandbox.images]
 python = "python:3.13-slim"

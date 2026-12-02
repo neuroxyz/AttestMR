@@ -68,7 +68,8 @@ timeout_secs = 900
 registries = ["pypi.org", "files.pythonhosted.org", "registry.npmjs.org", "crates.io", "index.crates.io", "static.crates.io"]
 
 # Image that runs the allow-listing proxy for network steps (dependency
-# installation, scanners that fetch rules). Without it those steps are skipped.
+# installation, scanners that fetch rules). Defaults to this release's attestmr
+# image; set it to "" to skip those steps.
 # egress_proxy_image = "ghcr.io/neuroxyz/attestmr:0.1.0"
 
 # Plain language images work. The attestmr-sandbox-* images on GHCR also

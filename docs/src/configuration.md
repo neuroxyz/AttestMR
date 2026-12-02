@@ -217,7 +217,7 @@ Named LLM providers. The key is a free-form name used in reports.
 | Key | Type | Default | Description |
 |---|---|---|---|
 | `cpus` | number | `2.0` |  |
-| `egress_proxy_image` | string |  | Image that runs the egress proxy for allow-listed network steps. |
+| `egress_proxy_image` | string | `"ghcr.io/neuroxyz/attestmr:0.1.0"` | Image that runs the egress proxy for allow-listed network steps; the attestmr image of this release by default. Empty turns those steps off. |
 | `memory_mb` | integer | `4096` |  |
 | `output_limit_bytes` | integer | `262144` | Bytes kept from each of stdout and stderr. |
 | `pids_limit` | integer | `512` |  |
