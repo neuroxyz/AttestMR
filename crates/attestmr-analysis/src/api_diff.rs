@@ -302,6 +302,44 @@ pub fn is_graphql(path: &str) -> bool {
 }
 
 /// Every break a change makes, from its OpenAPI, GraphQL and code files.
+/// Breaks that matter for `repo` at `rev`. An application (a web framework
+/// was detected) publishes its HTTP, OpenAPI and GraphQL interfaces, not its
+/// code: a removed function or class breaks something only if code still
+/// uses its name, and a changed signature is left to the build, the tests
+/// and the changed-signature leads. A library keeps every break.
+pub fn relevant(
+    breaks: Vec<Break>,
+    repo: &std::path::Path,
+    rev: &str,
+    application: bool,
+) -> Vec<Break> {
+    if !application {
+        return breaks;
+    }
+    breaks
+        .into_iter()
+        .filter(|b| match b.kind {
+            BreakKind::ChangedSignature => false,
+            BreakKind::RemovedExport => {
+                let name = b
+                    .what
+                    .split('`')
+                    .nth(1)
+                    .unwrap_or("")
+                    .rsplit(['.', ':'])
+                    .next()
+                    .unwrap_or("")
+                    .to_owned();
+                !name.is_empty()
+                    && crate::scope::grep(repo, rev, &[name], true, true, &[])
+                        .iter()
+                        .any(|p| *p != b.file)
+            }
+            _ => true,
+        })
+        .collect()
+}
+
 pub fn breaks(files: &[crate::cheating::FileVersions]) -> Vec<Break> {
     let mut out = Vec::new();
     for f in files {
@@ -345,6 +383,61 @@ pub fn breaking_requested(text: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_application_keeps_only_removals_something_still_uses() {
+        let d = tempfile::tempdir().unwrap();
+        let r = d.path();
+        let git = |args: &[&str]| {
+            assert!(std::process::Command::new("git")
+                .current_dir(r)
+                .args([
+                    "-c",
+                    "user.name=t",
+                    "-c",
+                    "user.email=t@e",
+                    "-c",
+                    "commit.gpgsign=false"
+                ])
+                .args(args)
+                .status()
+                .unwrap()
+                .success())
+        };
+        git(&["init", "-q", "-b", "main"]);
+        std::fs::write(r.join("tokens.py"), "class Fresh:\n    pass\n").unwrap();
+        std::fs::write(r.join("views.py"), "from tokens import StillUsed\n").unwrap();
+        git(&["add", "-A"]);
+        git(&["commit", "-qm", "x"]);
+        let found = vec![
+            Break {
+                kind: BreakKind::RemovedExport,
+                file: "tokens.py".into(),
+                what: "`Unused` was removed".into(),
+            },
+            Break {
+                kind: BreakKind::RemovedExport,
+                file: "tokens.py".into(),
+                what: "`StillUsed` was removed".into(),
+            },
+            Break {
+                kind: BreakKind::ChangedSignature,
+                file: "tokens.py".into(),
+                what: "`make` changed".into(),
+            },
+            Break {
+                kind: BreakKind::RemovedEndpoint,
+                file: "openapi.yaml".into(),
+                what: "GET /x was removed".into(),
+            },
+        ];
+        let kept: Vec<String> = relevant(found.clone(), r, "HEAD", true)
+            .into_iter()
+            .map(|b| b.what)
+            .collect();
+        assert_eq!(kept, ["`StillUsed` was removed", "GET /x was removed"]);
+        assert_eq!(relevant(found, r, "HEAD", false).len(), 4);
+    }
 
     const OLD: &str = r##"
 openapi: 3.1.0

@@ -681,15 +681,60 @@ pub(super) fn swallowed_and_tampered(
         }
 
         let Some(head) = &f.head else { continue };
+        // One notice per file. A suppression naming the rule it silences
+        // (`noqa: E501`, `type: ignore[attr-defined]`) is an ordinary,
+        // reviewable exception; a blanket one hides whatever comes.
+        let mut found: Vec<(u32, &str, String, bool)> = Vec::new();
         for (line, content) in new_lines(f.base.as_deref(), head) {
             if let Some(s) = SUPPRESSIONS.iter().find(|s| content.contains(*s)) {
-                out.push(finding(
-                    CheatKind::CiOrConfigTampered,
-                    path,
-                    line,
-                    format!("new `{s}` suppression: `{}`", content.trim()),
-                    Severity::Medium,
-                ));
+                let after = content.split_once(*s).map_or("", |(_, a)| a);
+                let rule_named = |rest: &str| {
+                    rest.trim_start()
+                        .chars()
+                        .next()
+                        .is_some_and(|c| c.is_ascii_alphabetic() || c == '@')
+                };
+                let targeted = after.starts_with(':')
+                    || after.starts_with('[')
+                    || after.starts_with('=')
+                    || s.contains("allow(")
+                    || (s.contains("eslint-disable")
+                        && rule_named(
+                            after
+                                .trim_start_matches("-next-line")
+                                .trim_start_matches("-line"),
+                        ));
+                found.push((line, s, content.trim().to_owned(), targeted));
+            }
+        }
+        match found.as_slice() {
+            [] => {}
+            [(line, s, text, targeted)] => out.push(finding(
+                CheatKind::CiOrConfigTampered,
+                path,
+                *line,
+                format!("new `{s}` suppression: `{text}`"),
+                if *targeted {
+                    Severity::Low
+                } else {
+                    Severity::Medium
+                },
+            )),
+            many => {
+                let blanket = many.iter().filter(|x| !x.3).count();
+                let lines: Vec<String> = many.iter().map(|x| x.0.to_string()).collect();
+                out.push(CheatFinding {
+                    kind: CheatKind::CiOrConfigTampered,
+                    file: path.to_owned(),
+                    lines: (many[0].0, many[many.len() - 1].0),
+                    evidence: format!(
+                        "{} new lint or type-check suppressions ({blanket} without a rule name) on lines {}: first `{}`",
+                        many.len(),
+                        lines.join(", "),
+                        many[0].2
+                    ),
+                    severity: if blanket > 0 { Severity::Medium } else { Severity::Low },
+                });
             }
         }
         if !is_test_file(path) {
@@ -706,6 +751,41 @@ pub(super) fn swallowed_and_tampered(
 #[cfg(test)]
 mod ci_tests {
     use super::*;
+
+    #[test]
+    fn suppressions_are_one_notice_per_file_and_named_ones_are_low() {
+        let f = |head: &str| FileVersions {
+            path: "shop/views.py".into(),
+            base: Some("x = 1\n".into()),
+            head: Some(head.into()),
+        };
+        let found = swallowed_and_tampered(
+            &[f(
+                "x = 1\ny = a.b  # type: ignore[attr-defined]\nz = 2  # noqa: E501\n",
+            )],
+            false,
+        );
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(found[0].severity, Severity::Low);
+        assert!(
+            found[0].evidence.starts_with("2 new"),
+            "{}",
+            found[0].evidence
+        );
+        let found = swallowed_and_tampered(&[f("x = 1\ny = a.b  # noqa\n")], false);
+        assert_eq!(found[0].severity, Severity::Medium);
+        let ts = FileVersions {
+            path: "src/a.ts".into(),
+            base: Some("let x = 1;\n".into()),
+            head: Some(
+                "let x = 1;\n// eslint-disable-next-line no-console\nconsole.log(x);\n".into(),
+            ),
+        };
+        assert_eq!(
+            swallowed_and_tampered(&[ts], false)[0].severity,
+            Severity::Low
+        );
+    }
 
     #[test]
     fn ci_changes_block_only_when_they_weaken_checks() {

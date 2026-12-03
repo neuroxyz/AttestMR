@@ -50,6 +50,10 @@ pub struct BrokenCaller {
     pub removed_from: String,
     /// Where it is still called: `path:line`.
     pub called_at: Vec<String>,
+    /// Set when the function still exists but now needs more arguments
+    /// than these calls pass: `needs 3 arguments`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub signature: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -686,6 +690,15 @@ pub fn removed_and_added_names(files: &[FileVersions]) -> (Vec<String>, Vec<Stri
                     .filter(|n| !after.contains_key(*n) && !generic(n))
                     .cloned(),
             );
+            // Functions whose parameters changed: their callers are read too.
+            if let (Some(b), Some(h)) = (&f.base, &f.head) {
+                let (was, now) = (signatures(&f.path, b), signatures(&f.path, h));
+                removed.extend(
+                    now.iter()
+                        .filter(|(n, c)| was.get(*n).is_some_and(|w| *c > w))
+                        .map(|(n, _)| n.clone()),
+                );
+            }
         }
         added.extend(
             after
@@ -805,8 +818,194 @@ pub fn broken_callers(
             removed_from: missing.get(&symbol).cloned().unwrap_or_default(),
             symbol,
             called_at,
+            signature: None,
         })
         .collect()
+}
+
+static PY_DEF: LazyLock<Option<Regex>> =
+    LazyLock::new(|| Regex::new(r"^(?:async\s+)?def\s+(\w+)\s*(?:\[[^\]]*\])?\(").ok());
+static JS_DEF: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    Regex::new(r"^(?:export\s+)?(?:default\s+)?(?:async\s+)?(?:function\s*\*?\s*(\w+)\s*(?:<[^>]*>)?\(|(?:const|let|var)\s+(\w+)\s*=\s*(?:async\s*)?\()").ok()
+});
+
+/// The text between the brackets opening at `open` (a `(`), across lines.
+fn bracketed(src: &str, open: usize) -> Option<&str> {
+    let mut depth = 0;
+    for (i, c) in src[open..].char_indices() {
+        match c {
+            '(' | '[' | '{' => depth += 1,
+            ')' | ']' | '}' => {
+                depth -= 1;
+                if depth == 0 {
+                    return src.get(open + 1..open + i);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+/// Top-level parts of an argument or parameter list.
+fn split_top(list: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut depth = 0;
+    let mut cur = String::new();
+    for c in list.chars() {
+        match c {
+            '(' | '[' | '{' | '<' => depth += 1,
+            ')' | ']' | '}' | '>' => depth -= 1,
+            ',' if depth == 0 => {
+                out.push(std::mem::take(&mut cur));
+                continue;
+            }
+            _ => {}
+        }
+        cur.push(c);
+    }
+    out.push(cur);
+    out.into_iter()
+        .map(|p| p.trim().to_owned())
+        .filter(|p| !p.is_empty())
+        .collect()
+}
+
+/// Positional parameters a call must pass, or None when the function takes
+/// any number (`*args`, `...rest`) or positional count is not the point.
+fn required_positional(path: &str, params: &str) -> Option<usize> {
+    let mut n = 0;
+    for p in split_top(params) {
+        let name = p.split([':', '=']).next().unwrap_or("").trim();
+        if ext(path) == "py" {
+            if name == "*" || name == "/" {
+                if name == "*" {
+                    break;
+                }
+                continue;
+            }
+            if name.starts_with('*') {
+                return None;
+            }
+            if matches!(name, "self" | "cls") {
+                continue;
+            }
+        } else if name.starts_with("...") {
+            return None;
+        }
+        if !p.contains('=') && !p.trim_end().ends_with('?') && !name.ends_with('?') {
+            n += 1;
+        }
+    }
+    Some(n)
+}
+
+/// Top-level functions and their required positional parameter counts.
+fn signatures(path: &str, src: &str) -> BTreeMap<String, usize> {
+    let re = if ext(path) == "py" {
+        PY_DEF.as_ref()
+    } else {
+        JS_DEF.as_ref()
+    };
+    let Some(re) = re else {
+        return BTreeMap::new();
+    };
+    let mut out = BTreeMap::new();
+    let mut offset = 0;
+    for line in src.split_inclusive('\n') {
+        if let Some(c) = re.captures(line) {
+            let name = c.get(1).or_else(|| c.get(2)).map(|m| m.as_str().to_owned());
+            let open = offset + c.get(0).map_or(0, |m| m.end()) - 1;
+            if let (Some(name), Some(params)) = (name, bracketed(src, open)) {
+                if let Some(n) = required_positional(path, params) {
+                    out.insert(name, n);
+                }
+            }
+        }
+        offset += line.len();
+    }
+    out
+}
+
+/// Functions that now need more positional arguments, with the calls that
+/// still pass the old number. Only in languages checked at run time, and
+/// only calls passing positional arguments alone: a keyword or a spread may
+/// supply the new one.
+pub fn signature_breaks(
+    files: &[FileVersions],
+    head_sources: &[(String, String)],
+) -> Vec<BrokenCaller> {
+    let mut changed: BTreeMap<String, (String, usize)> = BTreeMap::new();
+    for f in files {
+        let (Some(base), Some(head)) = (&f.base, &f.head) else {
+            continue;
+        };
+        if !checked_at_runtime(&f.path)
+            || is_test_path(&f.path)
+            || ext(&f.path) == "rb"
+            || ext(&f.path) == "php"
+        {
+            continue;
+        }
+        let before = signatures(&f.path, base);
+        for (name, now) in signatures(&f.path, head) {
+            if before.get(&name).is_some_and(|was| now > *was) && !generic(&name) {
+                changed.insert(name, (f.path.clone(), now));
+            }
+        }
+    }
+    if changed.is_empty() {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    for (name, (defined_in, needs)) in &changed {
+        let Ok(call) = Regex::new(&format!(r"(?:^|[^\w$.]){}\s*\(", regex::escape(name))) else {
+            continue;
+        };
+        let mut called_at = Vec::new();
+        for (path, src) in head_sources {
+            if !checked_at_runtime(path) {
+                continue;
+            }
+            for m in call.find_iter(src) {
+                let open = m.end() - 1;
+                let line = src[..open].matches('\n').count() + 1;
+                let line_text = src.lines().nth(line - 1).unwrap_or("");
+                // The definition itself is not a call.
+                if line_text.trim_start().starts_with("def ")
+                    || line_text.contains("function ")
+                    || line_text.trim_start().starts_with("async def ")
+                {
+                    continue;
+                }
+                let Some(args) = bracketed(src, open) else {
+                    continue;
+                };
+                let parts = split_top(args);
+                let spread = parts
+                    .iter()
+                    .any(|a| a.starts_with('*') || a.starts_with("..."));
+                let keywords = parts.iter().any(|a| {
+                    a.split_once('=').is_some_and(|(k, v)| {
+                        !k.contains(['(', '[', '<', '>', '!']) && !v.starts_with('=')
+                    })
+                });
+                if !spread && !keywords && parts.len() < *needs {
+                    called_at.push(format!("{path}:{line}"));
+                }
+            }
+        }
+        if !called_at.is_empty() {
+            called_at.truncate(10);
+            out.push(BrokenCaller {
+                symbol: name.clone(),
+                removed_from: defined_in.clone(),
+                called_at,
+                signature: Some(format!("now needs {needs} argument(s)")),
+            });
+        }
+    }
+    out
 }
 
 /// A name followed by `(`, not after a word character.
@@ -934,7 +1133,11 @@ pub fn analyse(
     BlindSpots {
         query_loops: loops,
         unbounded_queries: crate::orm::unbounded_queries(files, changed),
-        broken_callers: broken_callers(files, head_sources),
+        broken_callers: {
+            let mut b = broken_callers(files, head_sources);
+            b.extend(signature_breaks(files, head_sources));
+            b
+        },
         duplicates: duplicates(files, head_sources),
     }
 }
@@ -1223,6 +1426,40 @@ mod tests {
             ),
         ];
         assert!(broken_callers(&files, &head).is_empty());
+    }
+
+    #[test]
+    fn calls_passing_too_few_arguments_after_a_new_parameter_are_found() {
+        let files = [file(
+            "billing/tax.py",
+            Some("def compute_tax(amount):\n    return amount * 0.2\n"),
+            "def compute_tax(amount, region,\n                rate=0.2):\n    return amount * rate\n",
+        )];
+        let head = vec![
+            ("billing/tax.py".to_owned(), files[0].head.clone().unwrap()),
+            (
+                "billing/invoice.py".to_owned(),
+                "def total(a):\n    x = compute_tax(a)\n    y = compute_tax(a, \"EU\")\n    z = compute_tax(a, region=\"EU\")\n    w = compute_tax(*args)\n    return x + y + z + w\n".to_owned(),
+            ),
+        ];
+        let b = signature_breaks(&files, &head);
+        assert_eq!(b.len(), 1, "{b:?}");
+        assert_eq!(b[0].called_at, ["billing/invoice.py:2"]);
+        assert_eq!(b[0].signature.as_deref(), Some("now needs 2 argument(s)"));
+        // A new parameter with a default breaks nobody.
+        let files = [file(
+            "src/tax.ts",
+            Some("export function computeTax(amount: number) {\n  return amount;\n}\n"),
+            "export function computeTax(amount: number, region = \"EU\") {\n  return amount;\n}\n",
+        )];
+        let head = vec![("src/a.ts".to_owned(), "computeTax(1);\n".to_owned())];
+        assert!(signature_breaks(&files, &head).is_empty());
+        let files = [file(
+            "src/tax.ts",
+            Some("export function computeTax(amount: number) {\n  return amount;\n}\n"),
+            "export function computeTax(amount: number, region: string) {\n  return amount;\n}\n",
+        )];
+        assert_eq!(signature_breaks(&files, &head).len(), 1);
     }
 
     #[test]

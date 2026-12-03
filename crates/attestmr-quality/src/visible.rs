@@ -152,13 +152,25 @@ pub fn coverage_plan(project: &ProjectConfig) -> Option<(String, String, Coverag
     }
     let tests = project.test_commands.join(" && ");
     match project.languages.first()? {
-        Language::Python => Some((
-            format!("python -m coverage run -m pytest -q -p no:cacheprovider; python -m coverage json -q -o /work/{REPORT}"),
-            REPORT.to_owned(),
-            CoverageFormat::CoveragePy,
-        )),
+        Language::Python => {
+            // The project's own pytest arguments, so a test command narrowed
+            // to the related tests is not followed by the whole suite again.
+            let args = project
+                .test_commands
+                .iter()
+                .find_map(|c| c.split_once("pytest").map(|(_, a)| a.trim().to_owned()))
+                .unwrap_or_else(|| "-q -p no:cacheprovider".to_owned());
+            Some((
+                format!("python -m coverage run -m pytest {args}; python -m coverage json -q -o /work/{REPORT}"),
+                REPORT.to_owned(),
+                CoverageFormat::CoveragePy,
+            ))
+        }
         Language::Typescript | Language::Javascript if !tests.is_empty() => Some((
-            format!("./node_modules/.bin/c8 --reporter=json --reports-dir=/work/.pg-cov sh -c {}", shell_quote(&tests)),
+            format!(
+                "./node_modules/.bin/c8 --reporter=json --reports-dir=/work/.pg-cov sh -c {}",
+                shell_quote(&tests)
+            ),
             ".pg-cov/coverage-final.json".to_owned(),
             CoverageFormat::Istanbul,
         )),
@@ -225,6 +237,12 @@ pub(crate) async fn clone_branch(
             String::from_utf8_lossy(&out.stderr).trim()
         )));
     }
+    // Installed dependencies and caches live in `.pg-*` folders of the
+    // checkout; linters that honour git's ignore rules must not check them.
+    let exclude = into.join(".git/info/exclude");
+    let mut text = std::fs::read_to_string(&exclude).unwrap_or_default();
+    text.push_str("\n.pg-*\n");
+    let _ = std::fs::write(&exclude, text);
     Ok(())
 }
 

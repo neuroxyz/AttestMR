@@ -516,3 +516,49 @@ fn shared_localhost_stays_off_when_ports_clash() {
     ]);
     assert!(p.shared_localhost);
 }
+
+#[test]
+fn python_pins_test_dependency_groups_and_devcontainer_services_are_found() {
+    let pyproject = r#"[project]
+name = "shop"
+requires-python = ">=3.12,<3.13"
+dependencies = ["django>=5"]
+
+[project.optional-dependencies]
+test = ["pytest-cov"]
+
+[dependency-groups]
+dev = ["pytest-django>=4", {include-group = "lint"}]
+lint = ["ruff"]
+"#;
+    let (_d, p) = repo(&[
+        ("pyproject.toml", pyproject),
+        ("shop/app.py", &"x = 1\n".repeat(20)),
+        (".devcontainer/docker-compose.yml", "services:\n  db:\n    image: postgres:15-alpine\n    environment:\n      - POSTGRES_USER=shop\n"),
+    ]);
+    assert_eq!(p.python_version.as_deref(), Some("3.12"));
+    let install = p.install_commands.join(" ");
+    assert!(install.contains("'.[test]'"), "{install}");
+    assert!(
+        install.contains("'pytest-django>=4'") && install.contains("'ruff'"),
+        "{install}"
+    );
+    assert_eq!(p.services.len(), 1);
+    assert_eq!(p.services[0].env["POSTGRES_USER"], "shop");
+
+    // No pin, or one the default image meets: nothing to change.
+    let (_d, p) = repo(&[
+        (
+            "pyproject.toml",
+            "[project]\nname = \"x\"\nrequires-python = \">=3.10\"\n",
+        ),
+        ("x/app.py", &"x = 1\n".repeat(20)),
+    ]);
+    assert_eq!(p.python_version, None);
+    let (_d, p) = repo(&[
+        (".python-version", "3.11.9\n"),
+        ("pyproject.toml", "[project]\nname = \"x\"\n"),
+        ("x/app.py", &"x = 1\n".repeat(20)),
+    ]);
+    assert_eq!(p.python_version.as_deref(), Some("3.11"));
+}

@@ -57,6 +57,8 @@ pub struct ProjectProfile {
     pub container_images: Vec<String>,
     /// Environment the test commands need in the sandbox.
     pub env: BTreeMap<String, String>,
+    /// The Python release the project pins, when not the sandbox's default.
+    pub python_version: Option<String>,
     /// The configuration reaches services on `localhost` and no two of them
     /// share a port, so they can share one network namespace.
     pub shared_localhost: bool,
@@ -102,17 +104,23 @@ const INFRASTRUCTURE: &[&str] = &[
 ];
 
 fn compose_services(repo: &Repo) -> Vec<DetectedService> {
-    let Some(file) = [
-        "docker-compose.yml",
-        "docker-compose.yaml",
-        "compose.yml",
-        "compose.yaml",
-    ]
-    .into_iter()
-    .find(|f| repo.has(f)) else {
+    // The root first, then where projects keep their development stack.
+    let Some(file) = ["", ".devcontainer/", "docker/", "deploy/", "dev/"]
+        .iter()
+        .flat_map(|dir| {
+            [
+                "docker-compose.yml",
+                "docker-compose.yaml",
+                "compose.yml",
+                "compose.yaml",
+            ]
+            .map(|f| format!("{dir}{f}"))
+        })
+        .find(|f| repo.has(f))
+    else {
         return Vec::new();
     };
-    let Ok(doc) = serde_norway::from_str::<serde_json::Value>(&repo.read(file)) else {
+    let Ok(doc) = serde_norway::from_str::<serde_json::Value>(&repo.read(&file)) else {
         return Vec::new();
     };
     let mut out = Vec::new();
@@ -154,6 +162,109 @@ fn compose_services(repo: &Repo) -> Vec<DetectedService> {
         });
     }
     out
+}
+
+/// Test extras of `[project.optional-dependencies]` and the requirements of
+/// the test or dev dependency groups, from a pyproject.toml.
+fn python_test_dependencies(pyproject: &str) -> (Vec<String>, Vec<String>) {
+    let Ok(doc) = pyproject.parse::<toml::Table>() else {
+        return (Vec::new(), Vec::new());
+    };
+    const NAMES: &[&str] = &["test", "tests", "testing", "dev"];
+    let extras: Vec<String> = doc
+        .get("project")
+        .and_then(|p| p.get("optional-dependencies"))
+        .and_then(|o| o.as_table())
+        .map(|t| {
+            NAMES
+                .iter()
+                .filter(|n| t.contains_key(**n))
+                .map(|n| (*n).to_owned())
+                .collect()
+        })
+        .unwrap_or_default();
+    let mut groups = Vec::new();
+    if let Some(table) = doc.get("dependency-groups").and_then(|g| g.as_table()) {
+        let mut seen = BTreeSet::new();
+        let mut stack: Vec<String> = NAMES
+            .iter()
+            .filter(|n| table.contains_key(**n))
+            .map(|n| (*n).to_owned())
+            .collect();
+        while let Some(name) = stack.pop() {
+            if !seen.insert(name.clone()) {
+                continue;
+            }
+            for item in table
+                .get(&name)
+                .and_then(|v| v.as_array())
+                .into_iter()
+                .flatten()
+            {
+                match item {
+                    toml::Value::String(req) => groups.push(req.clone()),
+                    toml::Value::Table(t) => {
+                        if let Some(inc) = t.get("include-group").and_then(|v| v.as_str()) {
+                            stack.push(inc.to_owned());
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+    (extras, groups)
+}
+
+/// The newest Python a pyproject.toml's `requires-python` (or a
+/// `.python-version` file) allows, when it is not the sandbox's default.
+fn python_version(repo: &Repo) -> Option<String> {
+    let pinned = repo.read(".python-version");
+    let pinned = pinned.trim();
+    if let Some(v) = pinned
+        .split('.')
+        .take(2)
+        .collect::<Vec<_>>()
+        .join(".")
+        .strip_prefix("3.")
+    {
+        if !v.is_empty() && v.chars().all(|c| c.is_ascii_digit()) {
+            return Some(format!("3.{v}"));
+        }
+    }
+    let doc = repo.read("pyproject.toml").parse::<toml::Table>().ok()?;
+    let spec = doc
+        .get("project")?
+        .get("requires-python")?
+        .as_str()?
+        .to_owned();
+    let minor = |v: &str| -> Option<u32> {
+        let mut parts = v.trim().trim_end_matches(".*").split('.');
+        (parts.next()? == "3").then_some(())?;
+        parts.next()?.parse().ok()
+    };
+    let mut low = 0u32;
+    let mut high = u32::MAX;
+    for clause in spec.split(',') {
+        let c = clause.trim();
+        if let Some(v) = c.strip_prefix(">=") {
+            low = low.max(minor(v)?);
+        } else if let Some(v) = c.strip_prefix("<=") {
+            high = high.min(minor(v)? + 1);
+        } else if let Some(v) = c.strip_prefix('<') {
+            // `<3.13` excludes 3.13; `<3.13.2` still allows 3.13.
+            let exact = v.trim().matches('.').count() >= 2;
+            high = high.min(minor(v)? + u32::from(exact));
+        } else if let Some(v) = c.strip_prefix("~=").or_else(|| c.strip_prefix("==")) {
+            low = low.max(minor(v)?);
+            high = high.min(minor(v)? + 1);
+        } else if let Some(v) = c.strip_prefix('>') {
+            low = low.max(minor(v)? + 1);
+        }
+    }
+    // The sandbox's default is 3.13; newer releases are taken as they come.
+    let chosen = (9..=13).rev().find(|m| *m >= low && *m < high)?;
+    (chosen != 13).then(|| format!("3.{chosen}"))
 }
 
 /// Java release pinned by a Gradle or Maven build.
@@ -700,7 +811,20 @@ fn commands_for(language: Language, repo: &Repo, fws: &[Framework], c: &mut Comm
                 }
             }
             if deps.is_empty() && (repo.has("pyproject.toml") || repo.has("setup.py")) {
-                deps.push(".".into());
+                let (extras, groups) = python_test_dependencies(&repo.read("pyproject.toml"));
+                deps.push(if extras.is_empty() {
+                    ".".into()
+                } else {
+                    format!("'.[{}]'", extras.join(","))
+                });
+                // Dependency groups (uv, PEP 735) are not installed by `pip
+                // install .`; their packages are listed instead, which any
+                // pip understands.
+                deps.extend(
+                    groups
+                        .into_iter()
+                        .map(|g| format!("'{}'", g.replace('\'', ""))),
+                );
             }
             deps.push("pytest".into());
             c.tools.push(if repo.has("poetry.lock") {
@@ -710,10 +834,19 @@ fn commands_for(language: Language, repo: &Repo, fws: &[Framework], c: &mut Comm
             } else {
                 "pip"
             });
-            c.install.push(format!(
-                "pip install --quiet --target /work/.pg-deps {}",
-                deps.join(" ")
-            ));
+            if repo.has("uv.lock") && !repo.has("requirements.txt") {
+                // The lock is the only set of versions known to fit together;
+                // installing exactly it needs no resolution, which pip can
+                // get wrong for projects that rely on uv's overrides.
+                c.install.push(
+                    "pip install --quiet --target /work/.pg-cache/uv uv && PYTHONPATH=/work/.pg-cache/uv python -m uv export --frozen --all-groups --all-extras --no-hashes --no-emit-project --quiet -o /work/.pg-cache/requirements.txt && pip install --quiet --no-deps --target /work/.pg-deps -r /work/.pg-cache/requirements.txt pytest".into(),
+                );
+            } else {
+                c.install.push(format!(
+                    "pip install --quiet --target /work/.pg-deps {}",
+                    deps.join(" ")
+                ));
+            }
             if has_framework(fws, "Django")
                 && repo.has("manage.py")
                 && !repo.read("pyproject.toml").contains("pytest-django")
@@ -859,14 +992,41 @@ fn commands_for(language: Language, repo: &Repo, fws: &[Framework], c: &mut Comm
             let mut slns = repo.ending(".sln");
             slns.sort_by_key(|p| p.matches('/').count());
             let projects = repo.ending(".csproj");
-            let target = match (slns.first(), projects.as_slice()) {
-                (Some(sln), _) if sln.contains('/') => format!(" {sln}"),
-                (None, [only]) if only.contains('/') => format!(" {only}"),
-                _ => String::new(),
+            let root_has_one = repo
+                .files
+                .iter()
+                .any(|f| !f.contains('/') && (f.ends_with(".sln") || f.ends_with(".csproj")));
+            // Without a solution, the test projects: they reference the
+            // libraries, so restoring and building them covers everything.
+            let test_projects: Vec<&String> = projects
+                .iter()
+                .copied()
+                .filter(|p| {
+                    let t = repo.read(p);
+                    ["Microsoft.NET.Test.Sdk", "xunit", "NUnit", "MSTest"]
+                        .iter()
+                        .any(|m| t.contains(m))
+                })
+                .collect();
+            let targets: Vec<String> = match (slns.first(), projects.as_slice()) {
+                _ if root_has_one => vec![String::new()],
+                (Some(sln), _) => vec![format!(" {sln}")],
+                (None, [only]) => vec![format!(" {only}")],
+                (None, _) if !test_projects.is_empty() => {
+                    test_projects.iter().map(|p| format!(" {p}")).collect()
+                }
+                _ => vec![String::new()],
             };
-            c.install.push(format!("dotnet restore{target}"));
-            c.build.push(format!("dotnet build --no-restore{target}"));
-            c.test.push(format!("dotnet test --no-restore{target}"));
+            let all = |cmd: &str| {
+                targets
+                    .iter()
+                    .map(|t| format!("{cmd}{t}"))
+                    .collect::<Vec<_>>()
+                    .join(" && ")
+            };
+            c.install.push(all("dotnet restore"));
+            c.build.push(all("dotnet build --no-restore"));
+            c.test.push(all("dotnet test --no-restore"));
             if has_framework(fws, "ASP.NET Core") {
                 c.serve = Some((
                     "dotnet run --no-restore --urls http://0.0.0.0:8080".into(),
@@ -1158,6 +1318,46 @@ fn api_specs(repo: &Repo) -> Vec<String> {
         .collect()
 }
 
+/// Whether the project is an application rather than a library: it starts
+/// a service (`serve_command`, its own or a component's), or the checkout at
+/// `root` uses a web application framework.
+pub fn is_application(project: &attestmr_core::config::ProjectConfig, root: &Path) -> bool {
+    const APP_FRAMEWORKS: &[&str] = &[
+        "Django",
+        "FastAPI",
+        "Flask",
+        "Spring Boot",
+        "Quarkus",
+        "Micronaut",
+        "Ktor",
+        "Rails",
+        "Sinatra",
+        "Laravel",
+        "Symfony",
+        "ASP.NET Core",
+        "Express",
+        "NestJS",
+        "Next.js",
+        "Nuxt",
+        "SvelteKit",
+        "Remix",
+        "Gin",
+        "Echo",
+        "Fiber",
+        "Chi",
+        "Actix Web",
+        "Axum",
+        "Rocket",
+        "Vapor",
+    ];
+    project.serve_command.is_some()
+        || project.components.iter().any(|c| c.serve_command.is_some())
+        || detect_one(root, false)
+            .frameworks
+            .iter()
+            .any(|f| APP_FRAMEWORKS.contains(&f.name))
+}
+
 pub fn detect(root: &Path) -> ProjectProfile {
     detect_one(root, true)
 }
@@ -1236,6 +1436,7 @@ fn detect_one(root: &Path, with_components: bool) -> ProjectProfile {
         },
         container_images: testcontainer_images(&repo),
         env: test_env(&repo),
+        python_version: python_version(&repo),
         shared_localhost: false,
     };
     if with_components {

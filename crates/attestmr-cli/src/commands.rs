@@ -252,6 +252,23 @@ fn config_for(p: &attestmr_analysis::project::ProjectProfile) -> String {
             &format!("# The build pins Java {v}.\njava = \"maven:3-eclipse-temurin-{v}\"\nkotlin = \"gradle:8-jdk{v}\"\n"),
         );
     }
+    // A project that requires an older Python gets that image.
+    if let Some(v) = &p.python_version {
+        // The full image: real projects often have a dependency that only
+        // ships as source and needs a compiler, which slim images lack.
+        let line = format!("# The project requires Python {v}.\npython = \"python:{v}\"");
+        match text.find("\npython = \"") {
+            Some(i) => {
+                let end = text[i + 1..].find('\n').map_or(text.len(), |e| i + 1 + e);
+                text.replace_range(i + 1..end, &line);
+            }
+            None => {
+                if let Some(i) = text.find("[sandbox.images]\n") {
+                    text.insert_str(i + "[sandbox.images]\n".len(), &format!("{line}\n"));
+                }
+            }
+        }
+    }
     for svc in &p.services {
         let env: Vec<String> = svc
             .env
@@ -1559,7 +1576,12 @@ pub fn check(
             )?;
         }
     }
-    let api = attestmr_analysis::api_diff::breaks(&files);
+    let api = attestmr_analysis::api_diff::relevant(
+        attestmr_analysis::api_diff::breaks(&files),
+        repo,
+        head,
+        attestmr_analysis::project::is_application(&ctx.config.project, repo),
+    );
     if !api.is_empty() {
         writeln!(out, "{} breaking API change(s)", api.len())?;
         for b in &api {
@@ -1606,14 +1628,24 @@ pub fn check(
             )?;
         }
         for b in &spots.broken_callers {
-            writeln!(
-                out,
-                "  {:<26} {} removed from {}, still called at {}",
-                "removed but still called",
-                b.symbol,
-                b.removed_from,
-                b.called_at.join(", ")
-            )?;
+            match &b.signature {
+                Some(sig) => writeln!(
+                    out,
+                    "  {:<26} {} in {} {sig}; called with fewer at {}",
+                    "called the old way",
+                    b.symbol,
+                    b.removed_from,
+                    b.called_at.join(", ")
+                )?,
+                None => writeln!(
+                    out,
+                    "  {:<26} {} removed from {}, still called at {}",
+                    "removed but still called",
+                    b.symbol,
+                    b.removed_from,
+                    b.called_at.join(", ")
+                )?,
+            }
         }
         for d in &spots.duplicates {
             writeln!(

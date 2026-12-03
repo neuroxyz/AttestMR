@@ -53,6 +53,10 @@ pub const PROFILES: &[LanguageProfile] = &[
         env: &[
             ("PYTHONPATH", "/work/.pg-deps:/work:/work/src"),
             ("PIP_DISABLE_PIP_VERSION_CHECK", "1"),
+            // /tmp is a small tmpfs; a large project's wheels do not fit.
+            ("PIP_CACHE_DIR", "/work/.pg-cache/pip"),
+            ("UV_CACHE_DIR", "/work/.pg-cache/uv-cache"),
+            ("TMPDIR", "/work"),
         ],
     },
     LanguageProfile {

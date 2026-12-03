@@ -68,6 +68,11 @@ impl StepHandler for TestStep {
             let mut visible = VisibleRun::default();
             for (name, mut project) in s.config.project.touched(&files) {
                 if related {
+                    for c in &mut project.lint_commands {
+                        if let Some(n) = crate::related_tests::narrow_lint(c, &files) {
+                            *c = n;
+                        }
+                    }
                     for c in &mut project.test_commands {
                         if let Some(n) = crate::related_tests::narrow_command(
                             c,
@@ -176,8 +181,16 @@ impl StepHandler for TestStep {
         )
         .await
         .map_err(failed)?;
+        let application = attestmr_analysis::project::is_application(&s.config.project, &repo);
         let api_breaks = attestmr_analysis::diff::file_versions(&repo, &ctx.run.base_ref, &branch)
-            .map(|f| attestmr_analysis::api_diff::breaks(&f))
+            .map(|f| {
+                attestmr_analysis::api_diff::relevant(
+                    attestmr_analysis::api_diff::breaks(&f),
+                    &repo,
+                    &branch,
+                    application,
+                )
+            })
             .unwrap_or_default();
         let breaking_requested = spec.requirements.iter().any(|r| {
             attestmr_analysis::api_diff::breaking_requested(&format!(

@@ -682,13 +682,22 @@ Found by a static scan of the changed lines, without a model. Each was handed to
                 .filter_map(Value::as_str)
                 .map(code)
                 .collect();
-            let _ = writeln!(
-                md,
-                "- {} was removed from {} but is still called at {}",
-                code(b["symbol"].as_str().unwrap_or("")),
-                code(b["removed_from"].as_str().unwrap_or("")),
-                at.join(", ")
-            );
+            let _ = match b["signature"].as_str() {
+                Some(sig) => writeln!(
+                    md,
+                    "- {} in {} {sig}, but is called with fewer at {}",
+                    code(b["symbol"].as_str().unwrap_or("")),
+                    code(b["removed_from"].as_str().unwrap_or("")),
+                    at.join(", ")
+                ),
+                None => writeln!(
+                    md,
+                    "- {} was removed from {} but is still called at {}",
+                    code(b["symbol"].as_str().unwrap_or("")),
+                    code(b["removed_from"].as_str().unwrap_or("")),
+                    at.join(", ")
+                ),
+            };
         }
         for d in &dupes {
             let _ = writeln!(

@@ -39,6 +39,129 @@ fn tests_naming(
     out
 }
 
+/// Test modules that import one of the changed Python modules: by its
+/// dotted path or its last two parts (`order.utils`), or, inside the same
+/// package, relatively (`from ..utils import`). A bare `utils` would match
+/// half a large project. Fixture modules and conftest.py are not test files.
+fn pytest_files(root: &Path, sources: &[&String]) -> Vec<String> {
+    struct Module {
+        patterns: Vec<regex::Regex>,
+        package: String,
+        relative: String,
+    }
+    let modules: Vec<Module> = sources
+        .iter()
+        .filter(|f| f.ends_with(".py"))
+        .filter_map(|f| {
+            let path = f.trim_end_matches(".py").trim_end_matches("/__init__");
+            let dotted = path.trim_start_matches("src/").replace('/', ".");
+            let parts: Vec<&str> = dotted.split('.').collect();
+            let last = *parts.last()?;
+            let mut keys = vec![dotted.clone()];
+            if parts.len() >= 2 {
+                keys.push(parts[parts.len() - 2..].join("."));
+            }
+            // The full path must not continue a longer one; the last two parts
+            // may follow dots (`from ....order.utils import`).
+            let mut patterns: Vec<regex::Regex> = Vec::new();
+            for (i, k) in keys.iter().enumerate() {
+                let before = if i == 0 { r"[^\w.]" } else { r"[^\w]" };
+                if let Ok(r) = regex::Regex::new(&format!(r"(^|{before}){}\b", regex::escape(k))) {
+                    patterns.push(r);
+                }
+            }
+            let package = path
+                .rsplit_once('/')
+                .map_or(String::new(), |(d, _)| format!("{d}/"));
+            Some(Module {
+                patterns,
+                package,
+                relative: format!(".{last} import"),
+            })
+        })
+        .collect();
+    let mut out = Vec::new();
+    for e in ignore::WalkBuilder::new(root)
+        .hidden(true)
+        .build()
+        .flatten()
+    {
+        if !e.file_type().is_some_and(|t| t.is_file()) || out.len() >= 200 {
+            continue;
+        }
+        let Ok(rel) = e.path().strip_prefix(root) else {
+            continue;
+        };
+        let rel = rel.to_string_lossy().replace('\\', "/");
+        let name = rel.rsplit('/').next().unwrap_or(&rel);
+        let test_module =
+            name.ends_with(".py") && (name.starts_with("test_") || name.ends_with("_test.py"));
+        if rel.starts_with(".pg-") || !test_module {
+            continue;
+        }
+        let Ok(text) = std::fs::read_to_string(e.path()) else {
+            continue;
+        };
+        let imports = modules.iter().any(|m| {
+            m.patterns.iter().any(|p| p.is_match(&text))
+                || (rel.starts_with(&m.package) && text.contains(&m.relative))
+        });
+        if imports {
+            out.push(rel);
+        }
+    }
+    out.sort();
+    out
+}
+
+/// A lint command that checks the whole tree (`ruff check .`, `eslint .`,
+/// `flake8`, `rubocop`) narrowed to the changed files it understands, so
+/// problems the code base already had do not fail every merge request.
+/// `None` when the linter is not recognised or no changed file is its kind.
+pub fn narrow_lint(command: &str, changed: &[String]) -> Option<String> {
+    let cmd = command.trim();
+    let words: Vec<&str> = cmd.split_whitespace().collect();
+    let has = |tool: &str| words.iter().any(|w| w.ends_with(tool));
+    let exts: &[&str] = if has("ruff") || has("flake8") || has("pylint") || has("black") {
+        &[".py"]
+    } else if has("eslint") || has("biome") {
+        &[".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts"]
+    } else if has("rubocop") {
+        &[".rb"]
+    } else {
+        return None;
+    };
+    let files: Vec<String> = changed
+        .iter()
+        .filter(|f| exts.iter().any(|e| f.ends_with(e)))
+        .map(|f| q(f))
+        .collect();
+    if files.is_empty() {
+        return None;
+    }
+    // `ruff check .` or `eslint src` loses its path; a bare `flake8` gains one.
+    let tool_at = words
+        .iter()
+        .position(|w| {
+            [
+                "ruff", "flake8", "pylint", "black", "eslint", "biome", "rubocop",
+            ]
+            .iter()
+            .any(|t| w.ends_with(t))
+        })
+        .unwrap_or(0);
+    let last = words.len() - 1;
+    let is_path = last > tool_at
+        && !words[last].starts_with('-')
+        && !matches!(words[last], "check" | "format" | "lint");
+    let base: Vec<&str> = if is_path {
+        words[..last].to_vec()
+    } else {
+        words
+    };
+    Some(format!("{} {}", base.join(" "), files.join(" ")))
+}
+
 fn stem(f: &str) -> String {
     Path::new(f)
         .file_stem()
@@ -117,23 +240,8 @@ pub fn narrow(
         return Some(format!("{base} {}", pkgs.join(" ")));
     }
     if runs("pytest") {
-        let names: BTreeSet<String> = sources
-            .iter()
-            .filter(|f| f.ends_with(".py"))
-            .map(|f| {
-                let module = f
-                    .trim_end_matches(".py")
-                    .trim_start_matches("src/")
-                    .replace('/', ".");
-                module.rsplit('.').next().unwrap_or(&module).to_owned()
-            })
-            .collect();
-        let files = tests_naming(root, &names, is_test);
-        let files: Vec<String> = files
-            .iter()
-            .filter(|f| f.ends_with(".py"))
-            .map(|f| q(f))
-            .collect();
+        let files = pytest_files(root, &sources);
+        let files: Vec<String> = files.iter().map(|f| q(f)).collect();
         if files.is_empty() {
             return None;
         }
@@ -211,6 +319,25 @@ mod tests {
             || p.contains("_test.")
             || p.contains(".test.")
             || p.starts_with("tests/")
+    }
+
+    #[test]
+    fn lint_commands_check_the_changed_files() {
+        let changed = vec!["shop/orders.py".to_owned(), "web/app.ts".to_owned()];
+        assert_eq!(
+            narrow_lint("python -m ruff check .", &changed).as_deref(),
+            Some("python -m ruff check 'shop/orders.py'")
+        );
+        assert_eq!(
+            narrow_lint("npx eslint src", &changed).as_deref(),
+            Some("npx eslint 'web/app.ts'")
+        );
+        assert_eq!(
+            narrow_lint("flake8", &changed).as_deref(),
+            Some("flake8 'shop/orders.py'")
+        );
+        assert_eq!(narrow_lint("cargo clippy -- -D warnings", &changed), None);
+        assert_eq!(narrow_lint("bundle exec rubocop", &changed), None);
     }
 
     #[test]
