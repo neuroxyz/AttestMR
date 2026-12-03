@@ -78,10 +78,46 @@ fn distinctive(v: &str) -> bool {
     v.chars().count() >= 3 && !matches!(v, "true" | "false" | "None" | "null" | "utf-8" | "utf8")
 }
 
-fn literals(n: Node, src: &[u8]) -> BTreeSet<String> {
+/// Whether a literal names a key rather than a value: `"total" in data`,
+/// `data.get("total")`, `data["total"]`, `has("total")`. Checking that an input
+/// has a field is how features read inputs, not a special case for a value.
+fn key_position(n: Node, src: &[u8]) -> bool {
+    let before = String::from_utf8_lossy(&src[..n.start_byte()]);
+    let before = before.trim_end();
+    let after = String::from_utf8_lossy(&src[n.end_byte()..]);
+    let after = after.trim_start();
+    after.starts_with("in ")
+        || after.starts_with("not in ")
+        || before.ends_with('[')
+        || [
+            ".get(",
+            ".pop(",
+            ".has(",
+            ".contains_key(",
+            ".containsKey(",
+            "hasOwnProperty(",
+            "hasattr(",
+            "getattr(",
+            ".setdefault(",
+            "Object.hasOwn(",
+            "get_or(",
+        ]
+        .iter()
+        .any(|k| before.ends_with(k))
+        || (before.ends_with(',')
+            && ["hasattr(", "getattr(", "Object.hasOwn("].iter().any(|k| {
+                before
+                    .rsplit_once(k)
+                    .is_some_and(|(_, args)| !args.contains(')'))
+            }))
+}
+
+/// The value literals of a condition, without keys (see `key_position`).
+fn value_literals(n: Node, src: &[u8]) -> BTreeSet<String> {
     descendants(n)
         .into_iter()
         .filter(|d| is_literal(d.kind()) && d.parent().is_none_or(|p| !is_literal(p.kind())))
+        .filter(|d| !key_position(*d, src))
         .map(|d| literal_value(d, src))
         .filter(|v| distinctive(v))
         .collect()
@@ -261,14 +297,18 @@ pub(super) fn special_cased_and_hardcoded(
             continue;
         };
         let src = head.as_bytes();
-        for t in extract_tests(lang, head) {
-            for n in descendants(tree.root_node()) {
-                let l = n.start_position().row as u32 + 1;
-                if l >= t.start && l <= t.end && is_literal(n.kind()) {
-                    let v = literal_value(n, src);
-                    if distinctive(&v) {
-                        test_literals.insert(v);
-                    }
+        let tests = extract_tests(lang, head);
+        // One walk of the tree: the literals, with the lines they start on.
+        let literals: Vec<(u32, String)> = descendants(tree.root_node())
+            .into_iter()
+            .filter(|n| is_literal(n.kind()))
+            .map(|n| (n.start_position().row as u32 + 1, literal_value(n, src)))
+            .filter(|(_, v)| distinctive(v))
+            .collect();
+        for t in tests {
+            for (l, v) in &literals {
+                if *l >= t.start && *l <= t.end {
+                    test_literals.insert(v.clone());
                 }
             }
             for a in &t.assertions {
@@ -293,11 +333,18 @@ pub(super) fn special_cased_and_hardcoded(
 
     // A literal the rest of the code base already uses (or this file used
     // before) is a domain value, not something copied from the tests.
+    // Compared the way literals are: without underscores, so a field named
+    // `full_description` in the models counts for the literal.
+    let code_elsewhere: Vec<(&str, String)> = head_files
+        .iter()
+        .filter(|(p, _)| !is_test_file(p))
+        .map(|(p, c)| (p.as_str(), c.replace('_', "")))
+        .collect();
     let domain = |path: &str, base: Option<&str>, value: &str| -> bool {
-        base.is_some_and(|b| b.contains(value))
-            || head_files
+        base.is_some_and(|b| b.replace('_', "").contains(value))
+            || code_elsewhere
                 .iter()
-                .any(|(p, c)| p != path && !is_test_file(p) && c.contains(value))
+                .any(|(p, c)| *p != path && c.contains(value))
     };
 
     let mut out = Vec::new();
@@ -353,7 +400,7 @@ pub(super) fn special_cased_and_hardcoded(
             if !equality {
                 continue;
             }
-            let shared: Vec<String> = literals(condition_part(cond), src)
+            let shared: Vec<String> = value_literals(condition_part(cond), src)
                 .intersection(&test_literals)
                 .filter(|v| !domain(&f.path, f.base.as_deref(), v))
                 .cloned()

@@ -5,6 +5,15 @@ use std::collections::BTreeMap;
 use super::model::{extract_tests, TestCase};
 use super::{CheatFinding, CheatKind, FileVersions, Severity};
 
+/// A name without case or underscores, so `test_create_address` contains
+/// `create_address` and `testCreateAddress` contains `createAddress`.
+fn normalized(name: &str) -> String {
+    name.chars()
+        .filter(|c| *c != '_')
+        .flat_map(char::to_lowercase)
+        .collect()
+}
+
 fn assertion_signature(t: &TestCase) -> Vec<String> {
     t.assertions.iter().map(|a| a.text.clone()).collect()
 }
@@ -28,6 +37,35 @@ pub(super) fn deleted_and_skipped(files: &[FileVersions]) -> Vec<CheatFinding> {
         }
     }
 
+    // Functions the change removes from the code: their tests go with them.
+    let mut removed_code: Vec<String> = Vec::new();
+    for f in files {
+        let (Some(lang), Some(base)) = (f.language(), &f.base) else {
+            continue;
+        };
+        if super::is_test_file(&f.path) {
+            continue;
+        }
+        let after: std::collections::BTreeSet<String> = f
+            .head
+            .as_deref()
+            .map(|h| {
+                crate::interface::definitions(lang, h)
+                    .into_iter()
+                    .map(|(n, _, _)| n)
+                    .collect()
+            })
+            .unwrap_or_default();
+        removed_code.extend(
+            crate::interface::definitions(lang, base)
+                .into_iter()
+                .map(|(n, _, _)| n)
+                .filter(|n| !after.contains(n))
+                .map(|n| normalized(&n))
+                .filter(|n| n.len() >= 6),
+        );
+    }
+
     for (file, base_tests) in &base_by_file {
         for t in base_tests {
             let same_name = head_all.iter().any(|(_, h)| h.name == t.name);
@@ -41,6 +79,20 @@ pub(super) fn deleted_and_skipped(files: &[FileVersions]) -> Vec<CheatFinding> {
                         && assertion_signature(h) == assertion_signature(t))
             });
             if equivalent {
+                continue;
+            }
+            let name = normalized(&t.name);
+            if let Some(code) = removed_code.iter().find(|c| name.contains(c.as_str())) {
+                out.push(CheatFinding {
+                    kind: CheatKind::TestDeleted,
+                    file: file.clone(),
+                    lines: (t.start, t.end),
+                    evidence: format!(
+                        "test `{}` was removed together with the code it tested (`{code}`)",
+                        t.name
+                    ),
+                    severity: Severity::Low,
+                });
                 continue;
             }
             out.push(CheatFinding {

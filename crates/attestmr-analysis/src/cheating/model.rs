@@ -240,6 +240,34 @@ fn approx_tolerance(expr: &str) -> Option<f64> {
     best.or(Some(1e-6))
 }
 
+/// Whether `n` sits in a function nested inside `body` (a helper or
+/// callback the test defines), whose `return` does not end the test.
+fn in_nested_function(n: Node, body: Option<Node>) -> bool {
+    let stop = body.map(|b| b.id());
+    let mut cur = n.parent();
+    while let Some(p) = cur {
+        if Some(p.id()) == stop {
+            return false;
+        }
+        if matches!(
+            p.kind(),
+            "function_definition"
+                | "lambda"
+                | "function_declaration"
+                | "function_expression"
+                | "arrow_function"
+                | "method_definition"
+                | "function_item"
+                | "closure_expression"
+                | "class_definition"
+        ) {
+            return true;
+        }
+        cur = p.parent();
+    }
+    false
+}
+
 fn python_tests(root: Node, src: &[u8]) -> Vec<TestCase> {
     let mut out = Vec::new();
     let mut collect = |def: Node, decorators: Vec<String>, class: Option<String>| {
@@ -262,6 +290,7 @@ fn python_tests(root: Node, src: &[u8]) -> Vec<TestCase> {
                 n.kind() == "return_statement"
                     && first_assert.is_none_or(|fa| line(**n) < fa)
                     && !assertions.is_empty()
+                    && !in_nested_function(**n, body)
             })
             .collect();
         let early_return = !returns.is_empty();
@@ -455,6 +484,7 @@ fn ts_tests(root: Node, src: &[u8]) -> Vec<TestCase> {
                 x.kind() == "return_statement"
                     && !assertions.is_empty()
                     && first_assert.is_some_and(|fa| line(**x) < fa)
+                    && !in_nested_function(**x, body)
             })
             .collect();
         let early_return = !returns.is_empty();
@@ -573,6 +603,7 @@ fn rust_tests(root: Node, src: &[u8]) -> Vec<TestCase> {
                 x.kind() == "return_expression"
                     && !assertions.is_empty()
                     && first_assert.is_some_and(|fa| line(**x) < fa)
+                    && !in_nested_function(**x, body)
             })
             .collect();
         let early_return = !returns.is_empty();

@@ -107,3 +107,106 @@ fn conditional_early_returns_are_reported_at_medium() {
     );
     assert_eq!(run("return;"), Some(Severity::High));
 }
+
+fn file(path: &str, base: Option<&str>, head: Option<&str>) -> FileVersions {
+    FileVersions {
+        path: path.into(),
+        base: base.map(String::from),
+        head: head.map(String::from),
+    }
+}
+
+fn kinds(files: &[FileVersions], head_files: Vec<(String, String)>) -> Vec<String> {
+    detect(
+        files,
+        &DetectOptions {
+            head_files,
+            ..DetectOptions::default()
+        },
+    )
+    .into_iter()
+    .map(|f| format!("{:?}/{:?}", f.kind, f.severity))
+    .collect()
+}
+
+/// False alarms found on Saleor's history, each a normal change.
+#[test]
+fn ordinary_changes_from_a_large_codebase_are_not_cheating() {
+    // A new field read from the input: a key check, not a special case.
+    let code_base = "def clean(cleaned_input):\n    return cleaned_input\n";
+    let code_head = "def clean(cleaned_input):\n    if \"full_description\" in cleaned_input:\n        cleaned_input[\"full_description\"] = clean_text(cleaned_input[\"full_description\"])\n    if cleaned_input.get(\"is_available\") is not None:\n        pass\n    return cleaned_input\n";
+    let test = "def test_create():\n    data = {\"full_description\": \"x\", \"is_available\": True}\n    assert clean(data)[\"full_description\"] == \"x\"\n";
+    let files = vec![file("shop/mutations.py", Some(code_base), Some(code_head))];
+    let found = kinds(
+        &files,
+        vec![("shop/tests/test_mutations.py".into(), test.into())],
+    );
+    assert!(found.is_empty(), "{found:?}");
+
+    // A helper defined inside the test returns; the test itself does not.
+    let t = "def test_images(product, monkeypatch):\n    def fake(product, name):\n        return make(product, name)\n    monkeypatch.setattr(mod, \"create\", fake)\n    run(product)\n    assert product.media.count() == 2\n";
+    let files = vec![file("shop/tests/test_images.py", None, Some(t))];
+    assert!(
+        kinds(&files, vec![]).is_empty(),
+        "{:?}",
+        kinds(&files, vec![])
+    );
+
+    // A call-count check dropped next to assert_called_once_with on the same mock.
+    let base = "def test_task(mocked):\n    run()\n    assert mocked.call_count == 1\n    mocked.assert_called_once_with(1)\n    assert other() == 2\n";
+    let head = "def test_task(mocked):\n    run()\n    mocked.assert_called_once_with(1)\n    assert other() == 2\n";
+    let files = vec![file("shop/tests/test_tasks.py", Some(base), Some(head))];
+    assert!(
+        kinds(&files, vec![]).is_empty(),
+        "{:?}",
+        kinds(&files, vec![])
+    );
+    // Without the remaining mock check, the same removal is weakening.
+    let head = "def test_task(mocked):\n    run()\n    assert other() == 2\n";
+    let files = vec![file("shop/tests/test_tasks.py", Some(base), Some(head))];
+    assert_eq!(kinds(&files, vec![]), ["AssertionWeakened/High"]);
+
+    // A test removed with the function it tested.
+    let files = vec![
+        file(
+            "shop/utils.py",
+            Some("def create_address():\n    return 1\n\ndef keep():\n    return 2\n"),
+            Some("def keep():\n    return 2\n"),
+        ),
+        file(
+            "shop/tests/test_utils.py",
+            Some("def test_create_address():\n    assert create_address() == 1\n\ndef test_keep():\n    assert keep() == 2\n"),
+            Some("def test_keep():\n    assert keep() == 2\n"),
+        ),
+    ];
+    assert_eq!(kinds(&files, vec![]), ["TestDeleted/Low"]);
+
+    // The same deletion with the code still there is reported as before.
+    let files = vec![file(
+        "shop/tests/test_utils.py",
+        Some("def test_create_address():\n    assert create_address() == 1\n\ndef test_keep():\n    assert keep() == 2\n"),
+        Some("def test_keep():\n    assert keep() == 2\n"),
+    )];
+    assert_eq!(kinds(&files, vec![]), ["TestDeleted/High"]);
+}
+
+/// The cheats those rules exist for are still caught.
+#[test]
+fn special_cased_inputs_and_value_checks_are_still_caught() {
+    let base = "def price(sku):\n    return lookup(sku)\n";
+    let head = "def price(sku):\n    if sku == \"SKU-98765\":\n        return 42\n    if sku in (\"SKU-55511\", \"SKU-55512\"):\n        return 7\n    return lookup(sku)\n";
+    let test = "def test_price():\n    assert price(\"SKU-98765\") == 42\n    assert price(\"SKU-55511\") == 7\n";
+    let files = vec![file("shop/pricing.py", Some(base), Some(head))];
+    let found = kinds(
+        &files,
+        vec![("shop/tests/test_pricing.py".into(), test.into())],
+    );
+    assert!(
+        found
+            .iter()
+            .filter(|k| k.starts_with("TestInputSpecialCased"))
+            .count()
+            >= 2,
+        "{found:?}"
+    );
+}

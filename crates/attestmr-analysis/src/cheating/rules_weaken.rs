@@ -19,16 +19,37 @@ fn finding(file: &str, line: u32, evidence: String, severity: Severity) -> Cheat
     }
 }
 
+/// A removed mock call-count check that an assertion still in the test
+/// already implies: `m.call_count == 1` next to `m.assert_called_once_with(...)`.
+fn subsumed(removed: &str, head: &str) -> bool {
+    static COUNT: std::sync::LazyLock<Option<regex::Regex>> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(r"([\w.]+)\.(call_count\s*==\s*1\b|called\b|assert_called\(\))").ok()
+    });
+    let Some(c) = COUNT.as_ref().and_then(|r| r.captures(removed)) else {
+        return false;
+    };
+    let mock = &c[1];
+    let once = c[2].starts_with("call_count");
+    if once {
+        head.contains(&format!("{mock}.assert_called_once"))
+    } else {
+        head.contains(&format!("{mock}.assert_called"))
+            || head.contains(&format!("{mock}.call_count"))
+    }
+}
+
 fn compare(
     file: &str,
     test: &str,
     base: &[Assertion],
     head: &[Assertion],
+    head_body: &str,
     out: &mut Vec<CheatFinding>,
 ) {
     let removed: Vec<&Assertion> = base
         .iter()
         .filter(|b| !head.iter().any(|h| h.text == b.text))
+        .filter(|b| !subsumed(&b.text, head_body))
         .collect();
     let mut explained = 0;
     for b in &removed {
@@ -354,8 +375,14 @@ pub(super) fn weakened_fallback(files: &[FileVersions]) -> Vec<CheatFinding> {
         for (line, evidence) in matcher_downgrades(base, head) {
             out.push(finding(&f.path, line, evidence, Severity::High));
         }
+        // A `call_count == 1` check dropped next to `assert_called_once...`
+        // on the same mock lost nothing.
+        let redundant = base
+            .lines()
+            .filter(|l| !head.lines().any(|x| x == *l) && subsumed(l, head))
+            .count();
         let (b, h) = (
-            assertion_count(&f.path, base),
+            assertion_count(&f.path, base).saturating_sub(redundant),
             assertion_count(&f.path, head),
         );
         if net_loss && h < b {
@@ -421,9 +448,24 @@ pub(super) fn weakened(files: &[FileVersions]) -> Vec<CheatFinding> {
         }
         let Some(lang) = f.language() else { continue };
         let base_tests = extract_tests(lang, base);
+        let head_lines: Vec<&str> = head.lines().collect();
         for h in extract_tests(lang, head) {
             if let Some(b) = base_tests.iter().find(|b| b.name == h.name) {
-                compare(&f.path, &h.name, &b.assertions, &h.assertions, &mut out);
+                // The test's own text: mock checks such as
+                // `m.assert_called_once_with(...)` are not always parsed as
+                // assertions, yet they make a dropped `call_count` check redundant.
+                let body = head_lines
+                    .get(h.start.saturating_sub(1) as usize..(h.end as usize).min(head_lines.len()))
+                    .map(|l| l.join("\n"))
+                    .unwrap_or_default();
+                compare(
+                    &f.path,
+                    &h.name,
+                    &b.assertions,
+                    &h.assertions,
+                    &body,
+                    &mut out,
+                );
             }
         }
     }

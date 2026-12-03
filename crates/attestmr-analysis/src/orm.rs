@@ -24,6 +24,8 @@ use crate::diff::ChangedLines;
 /// A lazily loaded association, and how code reads it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Lazy {
+    /// The entity's names, `|`-separated: the class and the interfaces it
+    /// implements, which code often uses instead (`OrderImpl|Order`).
     entity: String,
     field: String,
     framework: &'static str,
@@ -100,9 +102,18 @@ fn jpa_associations(path: &str, src: &str) -> Vec<Association> {
     if !src.contains("@Entity") {
         return Vec::new();
     }
-    let Some(entity) = class_re.captures(src).map(|c| c[1].to_owned()) else {
+    let Some(class) = class_re.captures(src).map(|c| c[1].to_owned()) else {
         return Vec::new();
     };
+    let mut names = vec![class];
+    if let Some(c) = IMPLEMENTS.as_ref().and_then(|r| r.captures(src)) {
+        names.extend(
+            c[1].split(',')
+                .map(|i| i.split('<').next().unwrap_or("").trim().to_owned())
+                .filter(|i| i.chars().next().is_some_and(char::is_uppercase)),
+        );
+    }
+    let entity = names.join("|");
     let lines: Vec<&str> = src.lines().collect();
     let mut out = Vec::new();
     for (i, line) in lines.iter().enumerate() {
@@ -147,6 +158,9 @@ fn jpa_associations(path: &str, src: &str) -> Vec<Association> {
     }
     out
 }
+
+static IMPLEMENTS: LazyLock<Option<Regex>> =
+    LazyLock::new(|| Regex::new(r"class\s+\w+[^{]*?\bimplements\s+([^{]+)\{").ok());
 
 static ORM_ENTITY: LazyLock<Option<Regex>> = LazyLock::new(|| {
     Regex::new(r#"(?s)<entity\s[^>]*class="(?:[\w$]+\.)*([\w$]+)"[^>]*>(.*?)</entity>"#).ok()
@@ -404,8 +418,15 @@ pub fn lazy_associations(
             .iter()
             .filter(|(l, _)| {
                 l.entity.is_empty()
-                    || Regex::new(&format!(r"\b{}\b", regex::escape(&l.entity)))
-                        .is_ok_and(|r| r.is_match(head))
+                    || Regex::new(&format!(
+                        r"\b(?:{})\b",
+                        l.entity
+                            .split('|')
+                            .map(regex::escape)
+                            .collect::<Vec<_>>()
+                            .join("|")
+                    ))
+                    .is_ok_and(|r| r.is_match(head))
             })
             .collect();
         if candidates.is_empty() {
@@ -413,7 +434,7 @@ pub fn lazy_associations(
         }
         let lines: Vec<&str> = head.lines().collect();
         let mut seen = BTreeSet::new();
-        for (loop_line, start, end) in loop_bodies(&f.path, head) {
+        for (loop_line, start, end, col) in loop_bodies(&f.path, head) {
             if fetched_before(&lines, loop_line, &fetching) {
                 continue;
             }
@@ -424,7 +445,11 @@ pub fn lazy_associations(
                 let Some(raw) = lines.get(n as usize - 1) else {
                     continue;
                 };
-                let code = code_only(raw, false);
+                let mut code = code_only(raw, false);
+                // The loop's header runs once.
+                if n == start && col > 0 {
+                    code = code.get(col..).unwrap_or("").to_owned();
+                }
                 let hit = candidates.iter().find(|(_, re)| {
                     re.find_iter(&code).any(|m| {
                         // A property read, not a call or an assignment to it.
@@ -445,7 +470,7 @@ pub fn lazy_associations(
                         evidence: format!(
                             "{} ({}.{} loads lazily)",
                             raw.trim().chars().take(140).collect::<String>(),
-                            l.entity,
+                            l.entity.split('|').next().unwrap_or(""),
                             l.field
                         ),
                     });
@@ -478,7 +503,12 @@ pub fn eager_list_loads(
     let mut eager: BTreeMap<String, Vec<String>> = BTreeMap::new();
     for a in all_jpa(head_sources) {
         if a.to_one && !a.lazy && !a.batched {
-            eager.entry(a.entity).or_default().push(a.field);
+            for name in a.entity.split('|') {
+                eager
+                    .entry(name.to_owned())
+                    .or_default()
+                    .push(a.field.clone());
+            }
         }
     }
     if eager.is_empty() {
@@ -607,7 +637,12 @@ static UNBOUNDED: LazyLock<Vec<Regex>> = LazyLock::new(|| {
 });
 
 static SQL_ALL: LazyLock<Option<Regex>> = LazyLock::new(|| {
-    Regex::new(r#"(?i)["'`]\s*select\s+[\w*,\s.]+?\s+from\s+\w+\s*;?\s*["'`]"#).ok()
+    // `SELECT * FROM orders`, or JPQL's `SELECT o FROM OrderImpl o`, with
+    // nothing after the table (or its alias) but the end of the string.
+    Regex::new(
+        r#"(?i)["'`]\s*select\s+[\w*,\s.]+?\s+from\s+\w+(?:\s+(?:as\s+)?[a-z_]\w*)?\s*;?\s*["'`]"#,
+    )
+    .ok()
 });
 
 /// Queries on changed lines that load a whole table: no filter, no limit,
@@ -618,7 +653,10 @@ pub fn unbounded_queries(files: &[FileVersions], changed: &ChangedLines) -> Vec<
         let (Some(head), Some(touched)) = (&f.head, changed.files.get(&f.path)) else {
             continue;
         };
-        if !is_source(&f.path) || is_test_path(&f.path) {
+        if !is_source(&f.path)
+            || is_test_path(&f.path)
+            || crate::blindspots::batch_or_dev_path(&f.path)
+        {
             continue;
         }
         let hash = matches!(ext(&f.path), "py" | "rb");
