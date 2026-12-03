@@ -210,3 +210,20 @@ fn special_cased_inputs_and_value_checks_are_still_caught() {
         "{found:?}"
     );
 }
+
+/// Broadleaf removed `@TestFactory` from void helpers that never ran as tests.
+#[test]
+fn removing_a_test_factory_from_a_void_helper_is_not_a_deleted_test() {
+    let base = "class SiteMapGeneratorTest {\n    @TestFactory\n    protected void testGenerator(int a) {\n        run(a);\n    }\n    @Test\n    void real() {\n        assertEquals(1, run(1));\n    }\n}\n";
+    let head = "class SiteMapGeneratorTest {\n    protected void testGenerator(int a) {\n        run(a);\n    }\n    @Test\n    void real() {\n        assertEquals(1, run(1));\n    }\n}\n";
+    let files = vec![file(
+        "src/test/java/a/SiteMapGeneratorTest.java",
+        Some(base),
+        Some(head),
+    )];
+    assert!(
+        kinds(&files, vec![]).is_empty(),
+        "{:?}",
+        kinds(&files, vec![])
+    );
+}

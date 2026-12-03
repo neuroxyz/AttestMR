@@ -5,6 +5,23 @@ use std::collections::BTreeMap;
 use super::model::{extract_tests, TestCase};
 use super::{CheatFinding, CheatKind, FileVersions, Severity};
 
+/// A JUnit 5 `@TestFactory` must return dynamic tests; on a `void` method it
+/// never runs, so it is not a test to lose.
+fn void_test_factory(line: &str, rest: &[&str]) -> bool {
+    line.starts_with("@TestFactory")
+        && rest
+            .iter()
+            .map(|l| l.trim_start())
+            .find(|l| !l.starts_with('@') && !l.is_empty())
+            .is_some_and(|sig| {
+                sig.split('(')
+                    .next()
+                    .unwrap_or("")
+                    .split_whitespace()
+                    .any(|w| w == "void")
+            })
+}
+
 /// A name without case or underscores, so `test_create_address` contains
 /// `create_address` and `testCreateAddress` contains `createAddress`.
 fn normalized(name: &str) -> String {
@@ -200,8 +217,14 @@ pub(super) fn text_fallback(files: &[FileVersions]) -> Vec<CheatFinding> {
     };
     let count = |path: &str, text: &str| -> usize {
         let m = markers(path);
-        text.lines()
-            .filter(|l| m.iter().any(|x| l.trim_start().starts_with(x)))
+        let lines: Vec<&str> = text.lines().collect();
+        lines
+            .iter()
+            .enumerate()
+            .filter(|(i, l)| {
+                let t = l.trim_start();
+                m.iter().any(|x| t.starts_with(x)) && !void_test_factory(t, &lines[i + 1..])
+            })
             .count()
     };
     // Tests moved between files are not deletions: compare totals across the change.
