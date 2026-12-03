@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Removed-function leads cover Python, Ruby, PHP, JavaScript and
+  TypeScript, where nothing else reports them before run time; compiled
+  languages report them in the build, and interface redeclarations made
+  them noisy.
 - The filtered Docker API for tests no longer reports the host: engine
   information shows the test's limits, and image listings and inspection
   only the allowed images.
@@ -37,6 +41,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Review mode fetches the merge request through the forge's API (head and
+  base, from forks too) on GitHub, GitLab, Bitbucket and Azure DevOps, so
+  `pull_request_target` workflows, `/attestmr review` comments and the
+  webhook server can review it. The server keeps a checkout per repository
+  and reviews one push of a merge request at a time.
+- `/attestmr review` reviews a merge request again, for listed approvers.
+- The review comment records which findings it posted, so later reviews
+  need no stored state.
+- JPA mappings on getters and in `orm.xml` are read, and Spring Data list
+  queries on entities with `EAGER` single associations are listed as
+  N+1 leads unless they fetch them.
 - Lazy-loading leads read the ORM mapping: Hibernate/JPA associations
   (Java and Kotlin, respecting `EAGER`, `@BatchSize`, `SUBSELECT`,
   `JOIN FETCH`, `@EntityGraph`), Entity Framework lazy-loading proxies

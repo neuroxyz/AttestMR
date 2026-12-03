@@ -53,10 +53,12 @@ them. `/attestmr dismiss <id> <reason>` works on these comments as on any
 run. Without `--mr`, the report is printed. `--check` makes the command fail
 when something blocks, for CI.
 
-The resolved list and the once-only inline comments compare with the
-previous review in AttestMR's store. In CI, keep the data directory between
-jobs (a cache) or use a shared database (`ATTESTMR_DATABASE_URL`); without
-that, each push still edits the same review comment.
+The review comment also records, hidden, which findings it posted, so the
+next review knows them even in a CI job that starts with an empty data
+directory.
+
+`/attestmr review` in a comment, from someone listed in `spec_approvers` or
+`required_approvers`, reviews the merge request again as it is now.
 
 ## Files the reviewers skip
 
@@ -71,10 +73,10 @@ reviewers or the static leads. The report lists them. Add your own:
 ignore = ["src/api/client/**", "**/*.snap"]
 ```
 
-## In CI
+## In CI and from the webhook server
 
-The simplest setup reviews every merge request AttestMR did not open, when
-it is opened, reopened, marked ready or pushed to:
+Review every merge request AttestMR did not open, when it is opened,
+reopened, marked ready or pushed to:
 
 ```toml
 [policy.review]
@@ -82,54 +84,59 @@ review_merge_requests = true
 # review_drafts = true     # drafts are skipped by default
 ```
 
-and in the pull request's CI job, after checking out the change with its
-history and installing AttestMR, `attestmr ci-event`. It reads the event
-(GitHub's event payload, or GitLab's merge request pipeline variables) and
-runs the review with the title and description. Use GitHub's
-`pull_request` trigger, not `pull_request_target`: the review builds and
-tests the change, which must not run with the base repository's secrets.
-The webhook server (`attestmr serve`) has no checkout, so it leaves this to
-CI.
+AttestMR reads the merge request through the forge's API (title,
+description, head and base) and fetches its head, from a fork too, with the
+forge token. It reviews that commit, whatever the job has checked out.
 
-Or call `attestmr review` yourself. GitHub Actions, on every pull request:
+**GitHub Actions.** A workflow from the base branch, so it also covers pull
+requests from forks:
 
 ```yaml
-on: pull_request
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened, ready_for_review]
+  issue_comment:
+    types: [created]
 permissions:
   contents: read
   pull-requests: write
+  issues: write
   statuses: write
 jobs:
-  attestmr-review:
+  attestmr:
     runs-on: ubuntu-latest
     steps:
+      # The base branch only. AttestMR fetches the change itself and builds
+      # and tests it in its sandbox, never on the runner.
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
       - run: curl --proto '=https' --tlsv1.2 -LsSf https://github.com/neuroxyz/AttestMR/releases/latest/download/attestmr-cli-installer.sh | sh
-      - name: Review
+      - run: attestmr ci-event
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          # Through the environment, never pasted into the script: a title
-          # or description is text anyone opening a pull request controls.
-          PR_TITLE: ${{ github.event.pull_request.title }}
-          PR_BODY: ${{ github.event.pull_request.body }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-          BASE_REF: ${{ github.base_ref }}
-        run: |
-          printf '%s' "$PR_BODY" > "$RUNNER_TEMP/pr-body.md"
-          attestmr review --base "origin/$BASE_REF" --head HEAD \
-            --title "$PR_TITLE" --description-file "$RUNNER_TEMP/pr-body.md" \
-            --mr "$PR_NUMBER"
 ```
 
-GitLab CI works the same way with `CI_MERGE_REQUEST_TITLE`,
-`CI_MERGE_REQUEST_DESCRIPTION`, `CI_MERGE_REQUEST_IID` and
-`CI_MERGE_REQUEST_TARGET_BRANCH_NAME`. A base that exists only as a remote
-branch or a commit is fine: review mode points a temporary local branch at
-it, and at the head, and deletes both afterwards.
+Do not check out the pull request's head in this workflow or run anything
+from it outside AttestMR: the job has the repository's secrets. AttestMR
+runs the change's build, tests and installs only in containers without
+those secrets or the runtime's socket, and takes its configuration from the
+base branch.
+
+**GitLab CI.** A job in merge request pipelines running `attestmr ci-event`
+reviews on every push; GitLab's merge request variables say which one.
+
+**Webhook server.** `attestmr serve` reviews too, without CI: it keeps a
+checkout per repository under its data directory, fetches each merge
+request into it, and reviews one push of a merge request at a time.
+
+**By hand.** `attestmr review --mr <number>` with `--base` and `--head`
+reviews a checked-out change; `--title` and `--description-file` give it
+the description. A base or head that is a remote branch or a commit is
+fine: review mode points temporary local branches at them and deletes them
+afterwards.
 
 ## Where model reviews go wrong
 
@@ -153,9 +160,9 @@ needs context:
 | What gets missed | What AttestMR adds |
 |---|---|
 | **N+1 queries and DB-heavy code**: a query, lazy load or HTTP call per loop iteration, which is fast in tests and slow in production | A static scan of the changed lines for database and remote calls inside loops and Python comprehensions (Django, SQLAlchemy, Spring Data, JPA, JDBC, Prisma, TypeORM, Sequelize, Mongoose, ActiveRecord, Eloquent, Entity Framework, GORM, sqlx and plain drivers). Each is handed to the reviewers to prove with a test that counts queries. |
-| **Lazy loading**: `owner.getPets()` in a loop, one query per owner | The ORM mapping is read from the repository. **Hibernate/JPA** (Java and Kotlin): `@OneToMany` and `@ManyToMany` unless `EAGER`, `@ManyToOne` and `@OneToOne` marked `LAZY`, except associations with `@BatchSize` or `SUBSELECT`; not reported when the rows came from a query with `JOIN FETCH`, an `@EntityGraph` repository method or `Hibernate.initialize`. **Entity Framework** navigation properties with lazy-loading proxies on, unless `Include` loaded them. **Eloquent** relations read as properties, unless `with` or `load` loaded them. **Django** and **Rails** relations, unless `select_related`, `prefetch_related` or `includes`. |
+| **Lazy loading**: `owner.getPets()` in a loop, one query per owner | The ORM mapping is read from the repository. **Hibernate/JPA** (Java and Kotlin, annotations on fields or getters, or `orm.xml`): `@OneToMany` and `@ManyToMany` unless `EAGER`, `@ManyToOne` and `@OneToOne` marked `LAZY`, except associations with `@BatchSize` or `SUBSELECT`; not reported when the rows came from a query with `JOIN FETCH`, an `@EntityGraph` repository method or `Hibernate.initialize`. A Spring Data list query whose entity has `EAGER` single associations (the default for `@ManyToOne`) is listed too: Hibernate loads each row's association with a query of its own unless the query fetches it. **Entity Framework** navigation properties with lazy-loading proxies on, unless `Include` loaded them. **Eloquent** relations read as properties, unless `with` or `load` loaded them. **Django** and **Rails** relations, unless `select_related`, `prefetch_related` or `includes`. |
 | **Whole-table loads**: a page that is fast with ten rows | Queries on changed lines with no filter, limit or page: `findAll()` without a `Pageable`, `list(Model.objects.all())`, `Model.all.each`, `Model::all()`, `findMany()` without `take`, a whole `DbSet` into a list, `SELECT * FROM t` without `WHERE`. |
-| **Broken existing features**: a function removed or renamed while other code still calls it, or a caller relying on old behaviour | A scan for removed functions still called anywhere in the repository; the existing breaking-API check; call sites of every changed function in the reviewers' context; the repository's own tests; refactor proofs that call old and new code with the same inputs. |
+| **Broken existing features**: a function removed or renamed while other code still calls it, or a caller relying on old behaviour | In Python, Ruby, PHP, JavaScript and TypeScript, where such a call fails only when it runs, a scan for removed functions still called anywhere in the repository; in compiled languages the build reports it. Also the breaking-API check, call sites of every changed function in the reviewers' context, the repository's own tests, and refactor proofs that call old and new code with the same inputs. |
 | **Ignoring the codebase's structure**: logic in the wrong layer, a helper reimplemented | A map of the repository's folders and the neighbours of each changed file, given to the reviewers, and a scan for new functions named like one that already exists elsewhere. |
 | **Slow code generally** | Performance proofs time changed functions on both versions and report slowdowns of 20% or more at p < 0.01. |
 
@@ -169,13 +176,14 @@ They block nothing on their own; a reviewer's proof does.
   helper with an unusual name is missed, and a call that only looks like a
   query is listed. Only loops and calls on changed lines are reported.
 - Lazy loading is recognised for Hibernate/JPA, Entity Framework,
-  Eloquent, Django and Rails. JPA mappings are read from field annotations;
-  mappings on getters or in `orm.xml`, and eager `@ManyToOne` associations
-  loaded per row by a list query, are left to the reviewers. A loop over
-  rows from a fetching query in another method is still listed.
+  Eloquent, Django and Rails. A loop over rows that a fetching query in
+  another method produced is still listed; the reviewers decide.
 - Broken callers are found for removed or renamed functions. A changed
   signature, default or behaviour is left to compilers, the tests, the
   breaking-API check and the reviewers.
+- Pull requests from forks are reviewed with `pull_request_target`, which
+  runs with the base repository's secrets; follow the workflow above, which
+  never runs the change outside the sandbox.
 - Duplicate helpers are matched by name, not by what they do.
 - Proof-based review only blocks on what a model can write a failing test
   for. A problem no reviewer notices is not reported. Review mode makes a

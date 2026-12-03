@@ -53,7 +53,9 @@ tests are hidden from the coding agent. See
 
 **Can I use it only as a reviewer, on pull requests it did not write?** Yes:
 `attestmr review` runs the checks and the proof-based review on any branch
-and can post on the pull request. See
+and can post on the pull request. With `review_merge_requests`, every pull
+request is reviewed on each push, from CI or the webhook server, forks
+included, and `/attestmr review` asks for a new review. See
 [Using AttestMR as a reviewer](review-mode.md).
 
 **Model reviews are often useless, or miss N+1 queries and broken callers.

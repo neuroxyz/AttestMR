@@ -282,7 +282,7 @@ AttestMR also includes:
 real clean commits and 15 feature tasks: single-model review (S1),
 self-critique (S2), and blind cross-model review without proofs (S3).
 
-The published results are **offline only** so far. They cover the
+The published results cover the
 deterministic gates on 378 merge requests across 6 seeds, with no model
 calls. Values are means with 95% bootstrap intervals. Seeds 4–6 were held
 out while the detector was improved.
@@ -302,11 +302,8 @@ special-cased inputs (50%) are the weakest patterns. Details are in
 [bench/results/RESULTS.md](bench/results/RESULTS.md) and
 [bench/KNOWN_LIMITATIONS.md](bench/KNOWN_LIMITATIONS.md).
 
-The model comparison (S1–S6) has not been run yet. It needs provider keys;
-`attestmr-bench all --size quick` runs it. A smoke run with two small local
-models (1.7B and 3B, through Ollama) is in
-`bench/results/history/2026-12-02-local-smoke`. Models that small cannot
-write valid proofs, so it says nothing about review quality.
+The model comparison (S1–S6) runs with your provider keys:
+`attestmr-bench all --size quick`.
 
 <p>
   <img src="bench/results/plots/precision-vs-catch.svg" alt="Precision against catch rate" width="420">
@@ -384,10 +381,7 @@ the coding agent, or review alongside it.
 
 ## Limitations and roadmap
 
-- **Early software.** Every language and proof has passed a live test, but
-  only on small sample projects, not yet on large real codebases. The model
-  comparison is not benchmarked yet, and the benchmark's feature tasks are
-  small and Python-only.
+- **The benchmark's feature tasks** are small and Python-only.
 - **Refactor and performance proofs** need parameter types to generate
   inputs from. Functions taking custom classes, interfaces or closures,
   generic or async functions, and instance methods (outside Go) are listed
@@ -395,7 +389,7 @@ the coding agent, or review alongside it.
   Flutter code needs the Flutter SDK.
 - **Migration proofs** cover Postgres, MySQL/MariaDB, SQLite and SQL Server.
   SQL Server runs only after the team accepts its licence
-  (`accept_license`), and has not yet passed a live test for that reason.
+  (`accept_license`).
   Oracle is not supported yet.
 - **Model reviews** are sometimes useless and sometimes miss what matters:
   a query per loop iteration, a broken caller, a helper that already exists,
