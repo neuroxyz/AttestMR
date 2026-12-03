@@ -45,17 +45,56 @@ static KT_PROPERTY: LazyLock<Option<Regex>> =
     LazyLock::new(|| Regex::new(r"\b(?:val|var)\s+(\w+)\s*:").ok());
 static JPA_CLASS: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r"\bclass\s+(\w+)").ok());
 
-/// JPA associations that load lazily: `@OneToMany` and `@ManyToMany`
-/// unless eager, `@ManyToOne` and `@OneToOne` when marked lazy; not those
-/// batched or subselected, which do not cost a query per row.
-fn jpa_lazy(path: &str, src: &str) -> Vec<Lazy> {
+/// A JPA association as the mapping declares it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Association {
+    entity: String,
+    field: String,
+    lazy: bool,
+    to_one: bool,
+    /// `@BatchSize` or `SUBSELECT`: not a query per row.
+    batched: bool,
+}
+
+static JPA_GETTER: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    // `public Set<Pet> getPets() {`, mapped with property access
+    Regex::new(r"^\s*(?:(?:public|protected)\s+)?[\w<>,.?\[\]\s]+?\s+(?:get|is)([A-Z]\w*)\s*\(\s*\)\s*\{?\s*$").ok()
+});
+
+fn decapitalised(s: &str) -> String {
+    let mut c = s.chars();
+    c.next()
+        .map(|f| f.to_lowercase().chain(c).collect())
+        .unwrap_or_default()
+}
+
+fn association(entity: &str, field: String, mapping: &str) -> Option<Association> {
+    let to_many = mapping.contains("@OneToMany") || mapping.contains("@ManyToMany");
+    let to_one = mapping.contains("@ManyToOne") || mapping.contains("@OneToOne");
+    if !to_many && !to_one {
+        return None;
+    }
+    Some(Association {
+        entity: entity.to_owned(),
+        field,
+        lazy: (to_many && !mapping.contains("FetchType.EAGER"))
+            || (to_one && mapping.contains("FetchType.LAZY")),
+        to_one,
+        batched: mapping.contains("@BatchSize") || mapping.contains("SUBSELECT"),
+    })
+}
+
+/// The associations an annotated entity maps, on fields or on getters.
+fn jpa_associations(path: &str, src: &str) -> Vec<Association> {
     let kotlin = ext(path) == "kt";
     let field_re = if kotlin {
         KT_PROPERTY.as_ref()
     } else {
         JPA_FIELD.as_ref()
     };
-    let (Some(field_re), Some(class_re)) = (field_re, JPA_CLASS.as_ref()) else {
+    let (Some(field_re), Some(class_re), Some(getter_re)) =
+        (field_re, JPA_CLASS.as_ref(), JPA_GETTER.as_ref())
+    else {
         return Vec::new();
     };
     if !src.contains("@Entity") {
@@ -71,14 +110,20 @@ fn jpa_lazy(path: &str, src: &str) -> Vec<Lazy> {
         if t.is_empty() || (t.starts_with('@') && !kotlin) {
             continue;
         }
-        let Some(name) = field_re
+        let name = field_re
             .captures(line)
             .and_then(|c| c.get(1))
             .map(|m| m.as_str().to_owned())
-        else {
+            .or_else(|| {
+                (!kotlin)
+                    .then(|| getter_re.captures(line))
+                    .flatten()
+                    .map(|c| decapitalised(&c[1]))
+            });
+        let Some(name) = name else {
             continue;
         };
-        // The annotations right above the field.
+        // The annotations right above the field or getter.
         let mut block = String::new();
         for prev in lines[..i].iter().rev() {
             let p = prev.trim();
@@ -96,20 +141,83 @@ fn jpa_lazy(path: &str, src: &str) -> Vec<Lazy> {
         }
         // Kotlin constructor properties carry their annotations on the same line.
         block.push_str(t);
-        let to_many = block.contains("@OneToMany") || block.contains("@ManyToMany");
-        let to_one = block.contains("@ManyToOne") || block.contains("@OneToOne");
-        let lazy = (to_many && !block.contains("FetchType.EAGER"))
-            || (to_one && block.contains("FetchType.LAZY"));
-        let batched = block.contains("@BatchSize") || block.contains("SUBSELECT");
-        if lazy && !batched && !path.is_empty() {
-            out.push(Lazy {
-                entity: entity.clone(),
-                field: name,
-                framework: "jpa",
+        if let Some(a) = association(&entity, name, &block) {
+            out.push(a);
+        }
+    }
+    out
+}
+
+static ORM_ENTITY: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    Regex::new(r#"(?s)<entity\s[^>]*class="(?:[\w$]+\.)*([\w$]+)"[^>]*>(.*?)</entity>"#).ok()
+});
+static ORM_RELATION: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    Regex::new(r"<(one-to-many|many-to-many|many-to-one|one-to-one)\s([^>]*)>").ok()
+});
+static XML_ATTR: LazyLock<Option<Regex>> =
+    LazyLock::new(|| Regex::new(r#"(\w+)\s*=\s*"([^"]*)""#).ok());
+
+/// Associations mapped in `orm.xml` instead of annotations.
+fn orm_xml_associations(src: &str) -> Vec<Association> {
+    let (Some(entity_re), Some(rel_re), Some(attr_re)) = (
+        ORM_ENTITY.as_ref(),
+        ORM_RELATION.as_ref(),
+        XML_ATTR.as_ref(),
+    ) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for e in entity_re.captures_iter(src) {
+        for r in rel_re.captures_iter(&e[2]) {
+            let attrs: BTreeMap<String, String> = attr_re
+                .captures_iter(&r[2])
+                .map(|a| (a[1].to_owned(), a[2].to_owned()))
+                .collect();
+            let Some(name) = attrs.get("name") else {
+                continue;
+            };
+            let to_one = r[1].ends_with("to-one");
+            let fetch = attrs.get("fetch").map(|f| f.to_ascii_uppercase());
+            out.push(Association {
+                entity: e[1].to_owned(),
+                field: name.clone(),
+                lazy: if to_one {
+                    fetch.as_deref() == Some("LAZY")
+                } else {
+                    fetch.as_deref() != Some("EAGER")
+                },
+                to_one,
+                batched: false,
             });
         }
     }
     out
+}
+
+fn all_jpa(sources: &[(String, String)]) -> Vec<Association> {
+    let mut out = Vec::new();
+    for (path, src) in sources {
+        if path.ends_with("orm.xml") {
+            out.extend(orm_xml_associations(src));
+        } else if matches!(ext(path), "java" | "kt") {
+            out.extend(jpa_associations(path, src));
+        }
+    }
+    out
+}
+
+/// JPA associations that load lazily, one query per row when read in a loop.
+#[cfg(test)]
+fn jpa_lazy(path: &str, src: &str) -> Vec<Lazy> {
+    jpa_associations(path, src)
+        .into_iter()
+        .filter(|a| a.lazy && !a.batched)
+        .map(|a| Lazy {
+            entity: a.entity,
+            field: a.field,
+            framework: "jpa",
+        })
+        .collect()
 }
 
 static EF_NAV: LazyLock<Option<Regex>> = LazyLock::new(|| {
@@ -239,12 +347,18 @@ pub fn lazy_associations(
     changed: &ChangedLines,
     head_sources: &[(String, String)],
 ) -> Vec<QueryInLoop> {
-    let mut lazy: Vec<Lazy> = Vec::new();
+    let mut lazy: Vec<Lazy> = all_jpa(head_sources)
+        .into_iter()
+        .filter(|a| a.lazy && !a.batched)
+        .map(|a| Lazy {
+            entity: a.entity,
+            field: a.field,
+            framework: "jpa",
+        })
+        .collect();
     for (path, src) in head_sources {
-        match ext(path) {
-            "java" | "kt" => lazy.extend(jpa_lazy(path, src)),
-            "php" => lazy.extend(eloquent_lazy(path, src)),
-            _ => {}
+        if ext(path) == "php" {
+            lazy.extend(eloquent_lazy(path, src));
         }
     }
     lazy.extend(ef_lazy(head_sources));
@@ -336,6 +450,127 @@ pub fn lazy_associations(
                         ),
                     });
                 }
+            }
+        }
+    }
+    out
+}
+
+static REPO_DECL: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    Regex::new(r"interface\s+(\w+)\s*(?:extends|:)\s*[\w.]*(?:JpaRepository|CrudRepository|PagingAndSortingRepository|ListCrudRepository|ListPagingAndSortingRepository|Repository)\s*<\s*(\w+)\s*,").ok()
+});
+static LIST_METHOD: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    // Java `List<Owner> findByLastName(`, Kotlin `fun findByLastName(...): List<Owner>`
+    Regex::new(r"(?:(?:List|Collection|Set|Page|Slice|Stream|Iterable)\s*<\s*(\w+)\s*>\s+(\w+)\s*\(|fun\s+(\w+)\s*\([^)]*\)\s*:\s*(?:List|MutableList|Collection|Set|Page|Slice|Stream|Iterable)<\s*(\w+)\s*>)").ok()
+});
+
+/// Spring Data list queries whose entity has EAGER single associations
+/// (`@ManyToOne` and `@OneToOne` default to it): Hibernate loads each row's
+/// associated record with a query of its own unless the query fetches it.
+pub fn eager_list_loads(
+    files: &[FileVersions],
+    changed: &ChangedLines,
+    head_sources: &[(String, String)],
+) -> Vec<QueryInLoop> {
+    let (Some(repo_re), Some(list_re)) = (REPO_DECL.as_ref(), LIST_METHOD.as_ref()) else {
+        return Vec::new();
+    };
+    let mut eager: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for a in all_jpa(head_sources) {
+        if a.to_one && !a.lazy && !a.batched {
+            eager.entry(a.entity).or_default().push(a.field);
+        }
+    }
+    if eager.is_empty() {
+        return Vec::new();
+    }
+    // Repository type -> (entity, methods returning many rows).
+    let mut repos: BTreeMap<String, (String, BTreeSet<String>)> = BTreeMap::new();
+    for (path, src) in head_sources {
+        if !matches!(ext(path), "java" | "kt") {
+            continue;
+        }
+        for c in repo_re.captures_iter(src) {
+            if !eager.contains_key(&c[2]) {
+                continue;
+            }
+            let mut methods: BTreeSet<String> = ["findAll", "findAllById"].map(String::from).into();
+            // Only queries returning this entity: `List<PetType> findPetTypes()`
+            // on the pet repository loads pet types, not pets.
+            methods.extend(list_re.captures_iter(src).filter_map(|m| {
+                let (ty, name) = match (m.get(1), m.get(2)) {
+                    (Some(t), Some(n)) => (t, n),
+                    _ => (m.get(4)?, m.get(3)?),
+                };
+                (ty.as_str() == &c[2]).then(|| name.as_str().to_owned())
+            }));
+            repos.insert(c[1].to_owned(), (c[2].to_owned(), methods));
+        }
+    }
+    if repos.is_empty() {
+        return Vec::new();
+    }
+    let fetching = fetching_methods(head_sources);
+    let names: Vec<&str> = repos.keys().map(String::as_str).collect();
+    let alt = names
+        .iter()
+        .map(|n| regex::escape(n))
+        .collect::<Vec<_>>()
+        .join("|");
+    let (Ok(java_var), Ok(kt_var)) = (
+        Regex::new(&format!(r"\b({alt})\s+(\w+)\s*[;,)=]")),
+        Regex::new(&format!(r"\b(\w+)\s*:\s*({alt})\b")),
+    ) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for f in files {
+        let (Some(head), Some(touched)) = (&f.head, changed.files.get(&f.path)) else {
+            continue;
+        };
+        if !matches!(ext(&f.path), "java" | "kt") || is_test_path(&f.path) {
+            continue;
+        }
+        // Variables holding a repository, from fields and parameters.
+        let mut vars: BTreeMap<String, String> = BTreeMap::new();
+        for c in java_var.captures_iter(head) {
+            vars.insert(c[2].to_owned(), c[1].to_owned());
+        }
+        for c in kt_var.captures_iter(head) {
+            vars.insert(c[1].to_owned(), c[2].to_owned());
+        }
+        for (i, raw) in head.lines().enumerate() {
+            let n = i as u32 + 1;
+            if !touched.contains(&n) || raw.to_ascii_lowercase().contains("join fetch") {
+                continue;
+            }
+            let code = code_only(raw, false);
+            for (var, repo) in &vars {
+                let Some((entity, methods)) = repos.get(repo) else {
+                    continue;
+                };
+                let Ok(call) = Regex::new(&format!(r"\b{}\.(\w+)\s*\(", regex::escape(var))) else {
+                    continue;
+                };
+                let Some(method) = call.captures(&code).map(|c| c[1].to_owned()) else {
+                    continue;
+                };
+                if !methods.contains(&method) || fetching.contains(&method) {
+                    continue;
+                }
+                let fields = eager.get(entity).cloned().unwrap_or_default();
+                out.push(QueryInLoop {
+                    file: f.path.clone(),
+                    line: n,
+                    loop_line: n,
+                    kind: CallKind::EagerPerRow,
+                    evidence: format!(
+                        "{} ({entity}.{} is EAGER: a query per row unless fetched)",
+                        raw.trim().chars().take(120).collect::<String>(),
+                        fields.join(", ")
+                    ),
+                });
+                break;
             }
         }
     }
@@ -534,6 +769,53 @@ mod tests {
             &sources
         )
         .is_empty());
+    }
+
+    #[test]
+    fn getter_and_orm_xml_mappings_are_read() {
+        let getters = "@Entity\n@Access(AccessType.PROPERTY)\npublic class Owner {\n  @OneToMany(mappedBy = \"owner\")\n  public Set<Pet> getPets() {\n    return pets;\n  }\n}\n";
+        let lazy: Vec<String> = jpa_lazy("Owner.java", getters)
+            .into_iter()
+            .map(|l| l.field)
+            .collect();
+        assert_eq!(lazy, ["pets"]);
+        let xml = "<entity-mappings>\n  <entity class=\"com.acme.Owner\">\n    <attributes>\n      <one-to-many name=\"pets\" mapped-by=\"owner\"/>\n      <many-to-one name=\"clinic\"/>\n      <one-to-many name=\"visits\" fetch=\"EAGER\"/>\n    </attributes>\n  </entity>\n</entity-mappings>\n";
+        let all = orm_xml_associations(xml);
+        let lazy: Vec<&str> = all
+            .iter()
+            .filter(|a| a.lazy)
+            .map(|a| a.field.as_str())
+            .collect();
+        assert_eq!(lazy, ["pets"]);
+        assert!(all
+            .iter()
+            .any(|a| a.field == "clinic" && a.to_one && !a.lazy));
+    }
+
+    #[test]
+    fn a_list_query_on_an_entity_with_eager_references_is_found() {
+        let sources = vec![
+            ("src/main/java/a/Owner.java".to_owned(), OWNER.to_owned()),
+            (
+                "src/main/java/a/OwnerRepository.java".to_owned(),
+                "public interface OwnerRepository extends JpaRepository<Owner, Integer> {\n  List<Owner> findByLastName(String name);\n  List<PetType> findPetTypes();\n  Owner findByEmail(String email);\n  @EntityGraph(attributePaths = \"clinic\")\n  List<Owner> findByCity(String city);\n}\n".to_owned(),
+            ),
+        ];
+        let src = "class OwnerService {\n  private final OwnerRepository owners;\n  List<Owner> all() {\n    return owners.findAll();\n  }\n  List<Owner> named(String n) {\n    return owners.findByLastName(n);\n  }\n  Owner one(String e) {\n    owners.findPetTypes();\n    return owners.findByEmail(e);\n  }\n  List<Owner> city(String c) {\n    return owners.findByCity(c);\n  }\n}\n";
+        let path = "src/main/java/a/OwnerService.java";
+        let f = FileVersions {
+            path: path.into(),
+            base: None,
+            head: Some(src.into()),
+        };
+        let found = eager_list_loads(std::slice::from_ref(&f), &changed_all(path, src), &sources);
+        let lines: Vec<u32> = found.iter().map(|q| q.line).collect();
+        assert_eq!(
+            lines,
+            [4, 7],
+            "single results and entity graphs are fine: {found:?}"
+        );
+        assert!(found[0].evidence.contains("Owner.clinic is EAGER"));
     }
 
     #[test]

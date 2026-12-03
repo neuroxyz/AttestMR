@@ -25,8 +25,11 @@ pub enum CallKind {
     Database,
     /// An HTTP or RPC request per iteration.
     Remote,
-    /// A related record loaded lazily per iteration (Django, Rails).
+    /// A related record loaded lazily per iteration (Django, Rails,
+    /// Hibernate, Entity Framework, Eloquent).
     LazyLoad,
+    /// A list query that loads each row's EAGER association separately.
+    EagerPerRow,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -534,6 +537,12 @@ static DEFINITIONS: LazyLock<Vec<(&'static [&'static str], Regex)>> = LazyLock::
             &["java", "cs", "dart", "scala"],
             r"^\s*(?:(?:public|private|protected|internal|static|final|abstract|override|virtual|async|synchronized|sealed|partial|def)\s+)+[\w<>\[\],.?]+\s+(\w+)\s*\(",
         ),
+        // Interface and abstract methods, often written without modifiers:
+        // `List<PetType> findPetTypes();`
+        (
+            &["java", "cs", "dart"],
+            r"^\s*(?:@\w+(?:\([^)]*\))?\s+)*[\w<>\[\],.?]+\s+(\w+)\s*\([^)]*\)\s*(?:throws\s+[\w.,\s]+)?;",
+        ),
     ];
     defs.iter()
         .filter_map(|(exts, p)| Regex::new(p).ok().map(|r| (*exts, r)))
@@ -608,6 +617,16 @@ fn generic(name: &str) -> bool {
         )
 }
 
+/// Languages where a call to a removed function fails only when it runs.
+/// Compiled languages report it in the build, and their inherited methods
+/// (a redeclaration removed from an interface) would only add noise.
+fn checked_at_runtime(path: &str) -> bool {
+    matches!(
+        ext(path),
+        "py" | "rb" | "php" | "js" | "jsx" | "mjs" | "cjs" | "ts" | "tsx" | "mts" | "cts"
+    )
+}
+
 /// Functions the change removes (or renames) from a file that code in the
 /// head revision still calls, when nothing else defines them.
 pub fn broken_callers(
@@ -623,7 +642,7 @@ pub fn broken_callers(
         let Some(base) = &f.base else {
             continue;
         };
-        if !is_source(&f.path) || is_test_path(&f.path) {
+        if !checked_at_runtime(&f.path) || is_test_path(&f.path) {
             continue;
         }
         let before = defined(&f.path, base);
@@ -645,7 +664,12 @@ pub fn broken_callers(
                     continue;
                 }
                 let hash = indented(path);
+                let declared = defined(path, src);
                 for (i, line) in src.lines().enumerate() {
+                    // A declaration of the same name is not a call to it.
+                    if declared.get(name) == Some(&(i as u32 + 1)) {
+                        continue;
+                    }
                     if call.is_match(&code_only(line, hash)) {
                         called_at.push(format!("{path}:{}", i + 1));
                     }
@@ -753,7 +777,10 @@ pub fn analyse(
         .collect();
     let files = kept.as_slice();
     let mut loops = query_loops(files, changed);
-    for l in crate::orm::lazy_associations(files, changed, head_sources) {
+    for l in crate::orm::lazy_associations(files, changed, head_sources)
+        .into_iter()
+        .chain(crate::orm::eager_list_loads(files, changed, head_sources))
+    {
         if !loops.iter().any(|q| q.file == l.file && q.line == l.line) {
             loops.push(l);
         }

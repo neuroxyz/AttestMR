@@ -243,7 +243,11 @@ pub fn source_files_at(
     let listed = git(repo, &["ls-tree", "-r", "--name-only", rev])?;
     let mut out = Vec::new();
     let mut total = 0;
-    for path in listed.lines().filter(|p| crate::blindspots::is_source(p)) {
+    // orm.xml holds JPA mappings the lazy-loading leads need.
+    for path in listed
+        .lines()
+        .filter(|p| crate::blindspots::is_source(p) || p.ends_with("orm.xml"))
+    {
         let Some(content) = file_at(repo, rev, path) else {
             continue;
         };
