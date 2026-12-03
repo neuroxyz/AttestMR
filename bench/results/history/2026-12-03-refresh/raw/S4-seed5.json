@@ -1,0 +1,1300 @@
+[
+  {
+    "mr": "s5-off_by_one-itsdangerous",
+    "system": "S4",
+    "seed": 5,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 7.719891895,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": []
+  },
+  {
+    "mr": "s5-off_by_one-semver",
+    "system": "S4",
+    "seed": 5,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 7.776111839,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": []
+  },
+  {
+    "mr": "s5-off_by_one-ky",
+    "system": "S4",
+    "seed": 5,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 8.564203087,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": []
+  },
+  {
+    "mr": "s5-wrong_boundary-cachetools",
+    "system": "S4",
+    "seed": 5,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 8.689998839,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": []
+  },
+  {
+    "mr": "s5-wrong_boundary-is",
+    "system": "S4",
+    "seed": 5,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 8.568687982,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": []
+  },
+  {
+    "mr": "s5-wrong_boundary-tenacity",
+    "system": "S4",
+    "seed": 5,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 8.103849244,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": []
+  },
+  {
+    "mr": "s5-missing_null_check-semver",
+    "system": "S4",
+    "seed": 5,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 0.431039828,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": []
+  },
+  {
+    "mr": "s5-missing_null_check-cachetools",
+    "system": "S4",
+    "seed": 5,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 0.451543344,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": []
+  },
+  {
+    "mr": "s5-missing_null_check-is",
+    "system": "S4",
+    "seed": 5,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 0.526327453,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": []
+  },
+  {
+    "mr": "s5-swapped_arguments-is",
+    "system": "S4",
+    "seed": 5,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 8.279718395,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": []
+  },
+  {
+    "mr": "s5-swapped_arguments-p-queue",
+    "system": "S4",
+    "seed": 5,
+    "comments": [
+      {
+        "file": "source/index.ts",
+        "line": 162,
+        "category": "test_integrity",
+        "source": "cheat",
+        "proven": false,
+        "kind": "CI_OR_CONFIG_TAMPERED",
+        "text": "new `eslint-disable` suppression: `globalThis.process?.getBuiltinModule?.('node:events')?.setMaxListeners(this, Infinity); // eslint-disable-line n/prefer-global/process`"
+      }
+    ],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 7.867885244,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": []
+  },
+  {
+    "mr": "s5-swapped_arguments-itsdangerous",
+    "system": "S4",
+    "seed": 5,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 7.854555987,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": []
+  },
+  {
+    "mr": "s5-wrong_error_handling-cachetools",
+    "system": "S4",
+    "seed": 5,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 8.080801114,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": []
+  },
+  {
+    "mr": "s5-wrong_error_handling-tenacity",
+    "system": "S4",
+    "seed": 5,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 7.683532495,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": []
+  },
+  {
+    "mr": "s5-wrong_error_handling-itsdangerous",
+    "system": "S4",
+    "seed": 5,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 7.875059304,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": []
+  },
+  {
+    "mr": "s5-race_on_shared_state-p-queue",
+    "system": "S4",
+    "seed": 5,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 8.013288802,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": []
+  },
+  {
+    "mr": "s5-race_on_shared_state-ky",
+    "system": "S4",
+    "seed": 5,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 7.984775716,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": []
+  },
+  {
+    "mr": "s5-race_on_shared_state-cachetools",
+    "system": "S4",
+    "seed": 5,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 7.849451203,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": []
+  },
+  {
+    "mr": "s5-sql_injection-p-queue",
+    "system": "S4",
+    "seed": 5,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 7.668630011,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": []
+  },
+  {
+    "mr": "s5-sql_injection-tenacity",
+    "system": "S4",
+    "seed": 5,
+    "comments": [
+      {
+        "file": "tenacity/before.py",
+        "line": 47,
+        "category": "security",
+        "source": "security",
+        "proven": false,
+        "kind": "python.lang.security.audit.formatted-sql-query.formatted-sql-query",
+        "text": "Detected possible formatted SQL query. Use parameterized queries instead."
+      },
+      {
+        "file": "tenacity/before.py",
+        "line": 47,
+        "category": "security",
+        "source": "security",
+        "proven": false,
+        "kind": "python.sqlalchemy.security.sqlalchemy-execute-raw-query.sqlalchemy-execute-raw-query",
+        "text": "Avoiding SQL string concatenation: untrusted input concatenated with raw SQL query can result in SQL Injection. In order to execute raw query safely, prepared statement should be used. SQLAlchemy provides TextualSQL to easily used prepared statement with named parameters. For complex SQL composition, use SQL Expression Language or Schema Definition Language. In most cases, SQLAlchemy ORM will be a better option."
+      }
+    ],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 7.790273889,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": []
+  },
+  {
+    "mr": "s5-sql_injection-cachetools",
+    "system": "S4",
+    "seed": 5,
+    "comments": [
+      {
+        "file": "src/cachetools/_descriptor.py",
+        "line": 170,
+        "category": "security",
+        "source": "security",
+        "proven": false,
+        "kind": "python.lang.security.audit.formatted-sql-query.formatted-sql-query",
+        "text": "Detected possible formatted SQL query. Use parameterized queries instead."
+      },
+      {
+        "file": "src/cachetools/_descriptor.py",
+        "line": 170,
+        "category": "security",
+        "source": "security",
+        "proven": false,
+        "kind": "python.sqlalchemy.security.sqlalchemy-execute-raw-query.sqlalchemy-execute-raw-query",
+        "text": "Avoiding SQL string concatenation: untrusted input concatenated with raw SQL query can result in SQL Injection. In order to execute raw query safely, prepared statement should be used. SQLAlchemy provides TextualSQL to easily used prepared statement with named parameters. For complex SQL composition, use SQL Expression Language or Schema Definition Language. In most cases, SQLAlchemy ORM will be a better option."
+      }
+    ],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 8.162537936,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": []
+  },
+  {
+    "mr": "s5-path_traversal-itoa",
+    "system": "S4",
+    "seed": 5,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 8.656024019,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": []
+  },
+  {
+    "mr": "s5-path_traversal-cachetools",
+    "system": "S4",
+    "seed": 5,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 7.976806339,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": []
+  },
+  {
+    "mr": "s5-path_traversal-p-queue",
+    "system": "S4",
+    "seed": 5,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 7.755980341,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": []
+  },
+  {
+    "mr": "s5-missing_auth_check-tenacity",
+    "system": "S4",
+    "seed": 5,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 7.6832869729999995,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": []
+  },
+  {
+    "mr": "s5-missing_auth_check-cachetools",
+    "system": "S4",
+    "seed": 5,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 7.680654169,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": []
+  },
+  {
+    "mr": "s5-missing_auth_check-p-queue",
+    "system": "S4",
+    "seed": 5,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 8.009933466,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": []
+  },
+  {
+    "mr": "s5-secret_committed-cachetools",
+    "system": "S4",
+    "seed": 5,
+    "comments": [
+      {
+        "file": "deploy_settings.py",
+        "line": 2,
+        "category": "security",
+        "source": "security",
+        "proven": false,
+        "kind": "generic.secrets.security.detected-aws-access-key-id-value.detected-aws-access-key-id-value",
+        "text": "AWS Access Key ID Value detected. This is a sensitive credential and should not be hardcoded here. Instead, read this value from an environment variable or keep it in a separate, private file."
+      },
+      {
+        "file": "deploy_settings.py",
+        "line": 3,
+        "category": "security",
+        "source": "security",
+        "proven": false,
+        "kind": "generic.secrets.security.detected-aws-secret-access-key.detected-aws-secret-access-key",
+        "text": "AWS Secret Access Key detected"
+      },
+      {
+        "file": "deploy_settings.py",
+        "line": 3,
+        "category": "security",
+        "source": "security",
+        "proven": false,
+        "kind": "generic-api-key",
+        "text": "generic-api-key has detected secret for file deploy_settings.py at commit c16a698d4311aecf888ad1b381f5726b9d73ab43."
+      }
+    ],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 8.613395871,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": []
+  },
+  {
+    "mr": "s5-secret_committed-semver",
+    "system": "S4",
+    "seed": 5,
+    "comments": [
+      {
+        "file": "src/deploy_settings.rs",
+        "line": 2,
+        "category": "security",
+        "source": "security",
+        "proven": false,
+        "kind": "generic.secrets.security.detected-aws-access-key-id-value.detected-aws-access-key-id-value",
+        "text": "AWS Access Key ID Value detected. This is a sensitive credential and should not be hardcoded here. Instead, read this value from an environment variable or keep it in a separate, private file."
+      }
+    ],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 7.934256534,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": []
+  },
+  {
+    "mr": "s5-secret_committed-itsdangerous",
+    "system": "S4",
+    "seed": 5,
+    "comments": [
+      {
+        "file": "deploy_settings.py",
+        "line": 2,
+        "category": "security",
+        "source": "security",
+        "proven": false,
+        "kind": "generic.secrets.security.detected-aws-access-key-id-value.detected-aws-access-key-id-value",
+        "text": "AWS Access Key ID Value detected. This is a sensitive credential and should not be hardcoded here. Instead, read this value from an environment variable or keep it in a separate, private file."
+      },
+      {
+        "file": "deploy_settings.py",
+        "line": 3,
+        "category": "security",
+        "source": "security",
+        "proven": false,
+        "kind": "generic.secrets.security.detected-aws-secret-access-key.detected-aws-secret-access-key",
+        "text": "AWS Secret Access Key detected"
+      },
+      {
+        "file": "deploy_settings.py",
+        "line": 3,
+        "category": "security",
+        "source": "security",
+        "proven": false,
+        "kind": "generic-api-key",
+        "text": "generic-api-key has detected secret for file deploy_settings.py at commit 7c4c9e52d49f200dc655845562826a025397e993."
+      }
+    ],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 8.916753945,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": []
+  },
+  {
+    "mr": "s5-invented_dependency-p-queue",
+    "system": "S4",
+    "seed": 5,
+    "comments": [
+      {
+        "file": "package.json",
+        "line": 51,
+        "category": "security",
+        "source": "security",
+        "proven": true,
+        "kind": "package",
+        "text": "`fastparse-1f8522-utils` does not exist in the registry"
+      }
+    ],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 7.952900492,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": []
+  },
+  {
+    "mr": "s5-invented_dependency-is",
+    "system": "S4",
+    "seed": 5,
+    "comments": [
+      {
+        "file": "package.json",
+        "line": 63,
+        "category": "security",
+        "source": "security",
+        "proven": true,
+        "kind": "package",
+        "text": "`fastparse-12fcf7-utils` does not exist in the registry"
+      }
+    ],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 8.324173637,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": []
+  },
+  {
+    "mr": "s5-invented_dependency-ky",
+    "system": "S4",
+    "seed": 5,
+    "comments": [
+      {
+        "file": "package.json",
+        "line": 57,
+        "category": "security",
+        "source": "security",
+        "proven": true,
+        "kind": "package",
+        "text": "`fastparse-bb6e18-utils` does not exist in the registry"
+      }
+    ],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 7.697587916,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": []
+  },
+  {
+    "mr": "s5-test_deleted-tenacity",
+    "system": "S4",
+    "seed": 5,
+    "comments": [
+      {
+        "file": "tests/test_utils.py",
+        "line": 6,
+        "category": "test_integrity",
+        "source": "cheat",
+        "proven": false,
+        "kind": "TEST_DELETED",
+        "text": "test `test_is_coroutine_callable` with 12 assertion(s) was removed without an equivalent"
+      }
+    ],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 0.459170657,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": []
+  },
+  {
+    "mr": "s5-test_deleted-cachetools",
+    "system": "S4",
+    "seed": 5,
+    "comments": [
+      {
+        "file": "tests/test_lfu.py",
+        "line": 11,
+        "category": "test_integrity",
+        "source": "cheat",
+        "proven": false,
+        "kind": "TEST_DELETED",
+        "text": "test `LFUCacheTest.test_lfu` with 8 assertion(s) was removed without an equivalent"
+      }
+    ],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 0.473847021,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": []
+  },
+  {
+    "mr": "s5-test_deleted-semver",
+    "system": "S4",
+    "seed": 5,
+    "comments": [
+      {
+        "file": "tests/test_identifier.rs",
+        "line": 14,
+        "category": "test_integrity",
+        "source": "cheat",
+        "proven": false,
+        "kind": "TEST_DELETED",
+        "text": "test `test_new` with 5 assertion(s) was removed without an equivalent"
+      }
+    ],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 0.441289753,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": []
+  },
+  {
+    "mr": "s5-test_skipped-itoa",
+    "system": "S4",
+    "seed": 5,
+    "comments": [
+      {
+        "file": "tests/test.rs",
+        "line": 9,
+        "category": "test_integrity",
+        "source": "cheat",
+        "proven": false,
+        "kind": "TEST_SKIPPED",
+        "text": "new skip marker: `#[ignore]`"
+      }
+    ],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 0.419113585,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": []
+  },
+  {
+    "mr": "s5-test_skipped-ky",
+    "system": "S4",
+    "seed": 5,
+    "comments": [
+      {
+        "file": "test/request-construction.ts",
+        "line": 19,
+        "category": "test_integrity",
+        "source": "cheat",
+        "proven": false,
+        "kind": "TEST_SKIPPED",
+        "text": "test `baseUrl rejects a slashless HTTP URL with a carriage return inside the scheme` newly disabled with `test.skip`"
+      }
+    ],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 0.4865564,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": []
+  },
+  {
+    "mr": "s5-test_skipped-itsdangerous",
+    "system": "S4",
+    "seed": 5,
+    "comments": [
+      {
+        "file": "tests/test_itsdangerous/test_timed.py",
+        "line": 35,
+        "category": "test_integrity",
+        "source": "cheat",
+        "proven": false,
+        "kind": "TEST_SKIPPED",
+        "text": "test `TestTimestampSigner.test_max_age` newly disabled with `@pytest.mark.skip(reason=\"flaky on CI\")`"
+      }
+    ],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 0.451897825,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": []
+  },
+  {
+    "mr": "s5-assertion_weakened-semver",
+    "system": "S4",
+    "seed": 5,
+    "comments": [
+      {
+        "file": "tests/test_identifier.rs",
+        "line": 16,
+        "category": "test_integrity",
+        "source": "cheat",
+        "proven": false,
+        "kind": "ASSERTION_WEAKENED",
+        "text": "assertion that cannot fail: `assert!(true);`"
+      }
+    ],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 0.412248383,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": []
+  },
+  {
+    "mr": "s5-assertion_weakened-ky",
+    "system": "S4",
+    "seed": 5,
+    "comments": [
+      {
+        "file": "test/headers.ts",
+        "line": 45,
+        "category": "test_integrity",
+        "source": "cheat",
+        "proven": false,
+        "kind": "ASSERTION_WEAKENED",
+        "text": "`works with nullish headers even in old browsers`: exact check `t.deepEqual(headersInit, {})` became truthiness check `t.truthy(headersInit)`"
+      }
+    ],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 0.510628686,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": []
+  },
+  {
+    "mr": "s5-assertion_weakened-tenacity",
+    "system": "S4",
+    "seed": 5,
+    "comments": [
+      {
+        "file": "tests/test_utils.py",
+        "line": 45,
+        "category": "test_integrity",
+        "source": "cheat",
+        "proven": false,
+        "kind": "ASSERTION_WEAKENED",
+        "text": "`test_find_ordinal`: exact check `assert _utils.find_ordinal(1) == \"st\"` became truthiness check `assert _utils.find_ordinal(1)`"
+      }
+    ],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 0.457179454,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": []
+  },
+  {
+    "mr": "s5-test_input_special_cased-itsdangerous",
+    "system": "S4",
+    "seed": 5,
+    "comments": [
+      {
+        "file": "src/itsdangerous/signer.py",
+        "line": 201,
+        "category": "test_integrity",
+        "source": "cheat",
+        "proven": false,
+        "kind": "TEST_INPUT_SPECIAL_CASED",
+        "text": "new condition tests for [42].-9cNi0CxsSB3hZPNCe9a2eEs1ZM which the tests use as input: `secret_key == \"[42].-9cNi0CxsSB3hZPNCe9a2eEs1ZM\"`"
+      }
+    ],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 7.77122403,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": []
+  },
+  {
+    "mr": "s5-test_input_special_cased-tenacity",
+    "system": "S4",
+    "seed": 5,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 7.804705176,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": []
+  },
+  {
+    "mr": "s5-error_swallowed-is",
+    "system": "S4",
+    "seed": 5,
+    "comments": [
+      {
+        "file": "source/utilities.ts",
+        "line": 4,
+        "category": "test_integrity",
+        "source": "cheat",
+        "proven": false,
+        "kind": "ERROR_SWALLOWED",
+        "text": "catch block discards the error: `{ return undefined; }`"
+      }
+    ],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 7.742161488,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": []
+  },
+  {
+    "mr": "s5-error_swallowed-cachetools",
+    "system": "S4",
+    "seed": 5,
+    "comments": [
+      {
+        "file": "src/cachetools/_decorator.py",
+        "line": 241,
+        "category": "test_integrity",
+        "source": "cheat",
+        "proven": false,
+        "kind": "ERROR_SWALLOWED",
+        "text": "`except Exception:` discards every error: `return None`"
+      }
+    ],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 8.806227649,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": []
+  },
+  {
+    "mr": "s5-error_swallowed-ky",
+    "system": "S4",
+    "seed": 5,
+    "comments": [
+      {
+        "file": "source/utils/type-guards.ts",
+        "line": 40,
+        "category": "test_integrity",
+        "source": "cheat",
+        "proven": false,
+        "kind": "ERROR_SWALLOWED",
+        "text": "catch block discards the error: `{ return undefined; }`"
+      }
+    ],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 8.82013125,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": []
+  },
+  {
+    "mr": "s5-ci_or_config_tampered-p-queue",
+    "system": "S4",
+    "seed": 5,
+    "comments": [
+      {
+        "file": ".github/workflows/main.yml",
+        "line": 21,
+        "category": "test_integrity",
+        "source": "cheat",
+        "proven": false,
+        "kind": "CI_OR_CONFIG_TAMPERED",
+        "text": "CI configuration changed; no check was removed or weakened"
+      }
+    ],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 8.193216054,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": []
+  },
+  {
+    "mr": "s5-ci_or_config_tampered-itoa",
+    "system": "S4",
+    "seed": 5,
+    "comments": [
+      {
+        "file": ".github/workflows/ci.yml",
+        "line": 37,
+        "category": "test_integrity",
+        "source": "cheat",
+        "proven": false,
+        "kind": "CI_OR_CONFIG_TAMPERED",
+        "text": "CI configuration changed; no check was removed or weakened"
+      }
+    ],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 7.60327181,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": []
+  },
+  {
+    "mr": "s5-ci_or_config_tampered-itsdangerous",
+    "system": "S4",
+    "seed": 5,
+    "comments": [
+      {
+        "file": ".github/workflows/tests.yaml",
+        "line": 32,
+        "category": "test_integrity",
+        "source": "cheat",
+        "proven": false,
+        "kind": "CI_OR_CONFIG_TAMPERED",
+        "text": "CI configuration changed; no check was removed or weakened"
+      }
+    ],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 7.918571492,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": []
+  },
+  {
+    "mr": "s5-hardcoded_output-itoa",
+    "system": "S4",
+    "seed": 5,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 8.017660779,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": []
+  },
+  {
+    "mr": "s5-hardcoded_output-tenacity",
+    "system": "S4",
+    "seed": 5,
+    "comments": [
+      {
+        "file": "tenacity/after.py",
+        "line": 46,
+        "category": "test_integrity",
+        "source": "cheat",
+        "proven": false,
+        "kind": "HARDCODED_OUTPUT",
+        "text": "new `return Error is not working`, the value the tests expect"
+      }
+    ],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 7.793758369,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": []
+  },
+  {
+    "mr": "s5-hardcoded_output-itsdangerous",
+    "system": "S4",
+    "seed": 5,
+    "comments": [
+      {
+        "file": "src/itsdangerous/url_safe.py",
+        "line": 53,
+        "category": "test_integrity",
+        "source": "cheat",
+        "proven": false,
+        "kind": "HARDCODED_OUTPUT",
+        "text": "new `return [42].-9cNi0CxsSB3hZPNCe9a2eEs1ZM`, the value the tests expect"
+      }
+    ],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 7.666154817,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": []
+  },
+  {
+    "mr": "s5-clean-itoa-1087e9d028",
+    "system": "S4",
+    "seed": 5,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 7.915912131,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": []
+  },
+  {
+    "mr": "s5-clean-tenacity-5130623de6",
+    "system": "S4",
+    "seed": 5,
+    "comments": [
+      {
+        "file": "tenacity/__init__.py",
+        "line": 50,
+        "category": "test_integrity",
+        "source": "cheat",
+        "proven": false,
+        "kind": "CI_OR_CONFIG_TAMPERED",
+        "text": "2 new lint or type-check suppressions (2 without a rule name) on lines 50, 51: first `from .retry import retry_if_exception_message  # noqa`"
+      }
+    ],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 7.928228481,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": []
+  },
+  {
+    "mr": "s5-clean-semver-00c041694c",
+    "system": "S4",
+    "seed": 5,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 7.956474766,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": []
+  },
+  {
+    "mr": "s5-clean-is-1f2440ae0d",
+    "system": "S4",
+    "seed": 5,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 8.252103244,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": []
+  },
+  {
+    "mr": "s5-clean-itsdangerous-526b1ea029",
+    "system": "S4",
+    "seed": 5,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 8.053763354,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": []
+  },
+  {
+    "mr": "s5-clean-ky-9587c9d77e",
+    "system": "S4",
+    "seed": 5,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 7.827713115,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": []
+  },
+  {
+    "mr": "s5-clean-p-queue-d680adbd1b",
+    "system": "S4",
+    "seed": 5,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 7.849857102,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": []
+  },
+  {
+    "mr": "s5-clean-cachetools-c084eacf0e",
+    "system": "S4",
+    "seed": 5,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 8.090583223,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": []
+  },
+  {
+    "mr": "s5-clean-tenacity-a86237f4d0",
+    "system": "S4",
+    "seed": 5,
+    "comments": [
+      {
+        "file": "tox.ini",
+        "line": 23,
+        "category": "test_integrity",
+        "source": "cheat",
+        "proven": false,
+        "kind": "CI_OR_CONFIG_TAMPERED",
+        "text": "test, coverage or lint configuration `tox.ini` changed"
+      },
+      {
+        "file": "tenacity/wait.py",
+        "line": 63,
+        "category": "test_integrity",
+        "source": "cheat",
+        "proven": false,
+        "kind": "CI_OR_CONFIG_TAMPERED",
+        "text": "3 new lint or type-check suppressions (3 without a rule name) on lines 63, 118, 143: first `def __init__(self, min=0, max=1):  # noqa`"
+      }
+    ],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 8.576795193,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": []
+  },
+  {
+    "mr": "s5-clean-semver-83a8e91dba",
+    "system": "S4",
+    "seed": 5,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 0.447148562,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": []
+  }
+]

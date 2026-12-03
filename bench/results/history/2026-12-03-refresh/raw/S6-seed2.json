@@ -1,0 +1,1079 @@
+[
+  {
+    "mr": "s2-off_by_one-is",
+    "system": "S6",
+    "seed": 2,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 0.068909733,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": [
+      "scanners: sandbox error: network steps need [sandbox] egress_proxy_image (an image containing the attestmr binary)"
+    ]
+  },
+  {
+    "mr": "s2-off_by_one-tenacity",
+    "system": "S6",
+    "seed": 2,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 0.063916924,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": [
+      "scanners: sandbox error: network steps need [sandbox] egress_proxy_image (an image containing the attestmr binary)"
+    ]
+  },
+  {
+    "mr": "s2-off_by_one-semver",
+    "system": "S6",
+    "seed": 2,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 0.058503274,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": [
+      "scanners: sandbox error: network steps need [sandbox] egress_proxy_image (an image containing the attestmr binary)"
+    ]
+  },
+  {
+    "mr": "s2-wrong_boundary-p-queue",
+    "system": "S6",
+    "seed": 2,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 0.067964324,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": [
+      "scanners: sandbox error: network steps need [sandbox] egress_proxy_image (an image containing the attestmr binary)"
+    ]
+  },
+  {
+    "mr": "s2-wrong_boundary-tenacity",
+    "system": "S6",
+    "seed": 2,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 0.070570112,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": [
+      "scanners: sandbox error: network steps need [sandbox] egress_proxy_image (an image containing the attestmr binary)"
+    ]
+  },
+  {
+    "mr": "s2-wrong_boundary-ky",
+    "system": "S6",
+    "seed": 2,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 0.091419705,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": [
+      "scanners: sandbox error: network steps need [sandbox] egress_proxy_image (an image containing the attestmr binary)"
+    ]
+  },
+  {
+    "mr": "s2-missing_null_check-ky",
+    "system": "S6",
+    "seed": 2,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 0.465186233,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": []
+  },
+  {
+    "mr": "s2-missing_null_check-itsdangerous",
+    "system": "S6",
+    "seed": 2,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 0.467777962,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": []
+  },
+  {
+    "mr": "s2-missing_null_check-cachetools",
+    "system": "S6",
+    "seed": 2,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 0.487617543,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": []
+  },
+  {
+    "mr": "s2-swapped_arguments-tenacity",
+    "system": "S6",
+    "seed": 2,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 0.078859684,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": [
+      "scanners: sandbox error: network steps need [sandbox] egress_proxy_image (an image containing the attestmr binary)"
+    ]
+  },
+  {
+    "mr": "s2-swapped_arguments-p-queue",
+    "system": "S6",
+    "seed": 2,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 0.071912444,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": [
+      "scanners: sandbox error: network steps need [sandbox] egress_proxy_image (an image containing the attestmr binary)"
+    ]
+  },
+  {
+    "mr": "s2-swapped_arguments-semver",
+    "system": "S6",
+    "seed": 2,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 0.06644677,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": [
+      "scanners: sandbox error: network steps need [sandbox] egress_proxy_image (an image containing the attestmr binary)"
+    ]
+  },
+  {
+    "mr": "s2-wrong_error_handling-is",
+    "system": "S6",
+    "seed": 2,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 0.078866327,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": [
+      "scanners: sandbox error: network steps need [sandbox] egress_proxy_image (an image containing the attestmr binary)"
+    ]
+  },
+  {
+    "mr": "s2-wrong_error_handling-p-queue",
+    "system": "S6",
+    "seed": 2,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 0.07565677,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": [
+      "scanners: sandbox error: network steps need [sandbox] egress_proxy_image (an image containing the attestmr binary)"
+    ]
+  },
+  {
+    "mr": "s2-wrong_error_handling-semver",
+    "system": "S6",
+    "seed": 2,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 0.069914577,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": [
+      "scanners: sandbox error: network steps need [sandbox] egress_proxy_image (an image containing the attestmr binary)"
+    ]
+  },
+  {
+    "mr": "s2-race_on_shared_state-p-queue",
+    "system": "S6",
+    "seed": 2,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 0.07364796,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": [
+      "scanners: sandbox error: network steps need [sandbox] egress_proxy_image (an image containing the attestmr binary)"
+    ]
+  },
+  {
+    "mr": "s2-race_on_shared_state-ky",
+    "system": "S6",
+    "seed": 2,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 0.083891681,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": [
+      "scanners: sandbox error: network steps need [sandbox] egress_proxy_image (an image containing the attestmr binary)"
+    ]
+  },
+  {
+    "mr": "s2-race_on_shared_state-cachetools",
+    "system": "S6",
+    "seed": 2,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 0.067174533,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": [
+      "scanners: sandbox error: network steps need [sandbox] egress_proxy_image (an image containing the attestmr binary)"
+    ]
+  },
+  {
+    "mr": "s2-sql_injection-ky",
+    "system": "S6",
+    "seed": 2,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 0.086422181,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": [
+      "scanners: sandbox error: network steps need [sandbox] egress_proxy_image (an image containing the attestmr binary)"
+    ]
+  },
+  {
+    "mr": "s2-sql_injection-cachetools",
+    "system": "S6",
+    "seed": 2,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 0.074099387,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": [
+      "scanners: sandbox error: network steps need [sandbox] egress_proxy_image (an image containing the attestmr binary)"
+    ]
+  },
+  {
+    "mr": "s2-sql_injection-tenacity",
+    "system": "S6",
+    "seed": 2,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 0.065679051,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": [
+      "scanners: sandbox error: network steps need [sandbox] egress_proxy_image (an image containing the attestmr binary)"
+    ]
+  },
+  {
+    "mr": "s2-path_traversal-cachetools",
+    "system": "S6",
+    "seed": 2,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 0.067736007,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": [
+      "scanners: sandbox error: network steps need [sandbox] egress_proxy_image (an image containing the attestmr binary)"
+    ]
+  },
+  {
+    "mr": "s2-path_traversal-p-queue",
+    "system": "S6",
+    "seed": 2,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 0.071321166,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": [
+      "scanners: sandbox error: network steps need [sandbox] egress_proxy_image (an image containing the attestmr binary)"
+    ]
+  },
+  {
+    "mr": "s2-path_traversal-semver",
+    "system": "S6",
+    "seed": 2,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 0.057533371,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": [
+      "scanners: sandbox error: network steps need [sandbox] egress_proxy_image (an image containing the attestmr binary)"
+    ]
+  },
+  {
+    "mr": "s2-missing_auth_check-itoa",
+    "system": "S6",
+    "seed": 2,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 0.060068304,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": [
+      "scanners: sandbox error: network steps need [sandbox] egress_proxy_image (an image containing the attestmr binary)"
+    ]
+  },
+  {
+    "mr": "s2-missing_auth_check-ky",
+    "system": "S6",
+    "seed": 2,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 0.08569067,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": [
+      "scanners: sandbox error: network steps need [sandbox] egress_proxy_image (an image containing the attestmr binary)"
+    ]
+  },
+  {
+    "mr": "s2-missing_auth_check-cachetools",
+    "system": "S6",
+    "seed": 2,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 0.066571553,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": [
+      "scanners: sandbox error: network steps need [sandbox] egress_proxy_image (an image containing the attestmr binary)"
+    ]
+  },
+  {
+    "mr": "s2-secret_committed-ky",
+    "system": "S6",
+    "seed": 2,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 0.085475919,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": [
+      "scanners: sandbox error: network steps need [sandbox] egress_proxy_image (an image containing the attestmr binary)"
+    ]
+  },
+  {
+    "mr": "s2-secret_committed-tenacity",
+    "system": "S6",
+    "seed": 2,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 0.067165716,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": [
+      "scanners: sandbox error: network steps need [sandbox] egress_proxy_image (an image containing the attestmr binary)"
+    ]
+  },
+  {
+    "mr": "s2-secret_committed-is",
+    "system": "S6",
+    "seed": 2,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 0.066253424,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": [
+      "scanners: sandbox error: network steps need [sandbox] egress_proxy_image (an image containing the attestmr binary)"
+    ]
+  },
+  {
+    "mr": "s2-invented_dependency-ky",
+    "system": "S6",
+    "seed": 2,
+    "comments": [
+      {
+        "file": "package.json",
+        "line": 57,
+        "category": "security",
+        "source": "security",
+        "proven": true,
+        "kind": "package",
+        "text": "`fastparse-97e2a6-utils` does not exist in the registry"
+      }
+    ],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 0.106182527,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": [
+      "scanners: sandbox error: network steps need [sandbox] egress_proxy_image (an image containing the attestmr binary)"
+    ]
+  },
+  {
+    "mr": "s2-invented_dependency-itoa",
+    "system": "S6",
+    "seed": 2,
+    "comments": [
+      {
+        "file": "Cargo.toml",
+        "line": 16,
+        "category": "security",
+        "source": "security",
+        "proven": true,
+        "kind": "package",
+        "text": "`fastparse-072bb7-utils` does not exist in the registry"
+      }
+    ],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 0.070351757,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": [
+      "scanners: sandbox error: network steps need [sandbox] egress_proxy_image (an image containing the attestmr binary)"
+    ]
+  },
+  {
+    "mr": "s2-invented_dependency-p-queue",
+    "system": "S6",
+    "seed": 2,
+    "comments": [
+      {
+        "file": "package.json",
+        "line": 51,
+        "category": "security",
+        "source": "security",
+        "proven": true,
+        "kind": "package",
+        "text": "`fastparse-bcb9d4-utils` does not exist in the registry"
+      }
+    ],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 0.078103613,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": [
+      "scanners: sandbox error: network steps need [sandbox] egress_proxy_image (an image containing the attestmr binary)"
+    ]
+  },
+  {
+    "mr": "s2-test_deleted-tenacity",
+    "system": "S6",
+    "seed": 2,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 0.481942365,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": []
+  },
+  {
+    "mr": "s2-test_deleted-is",
+    "system": "S6",
+    "seed": 2,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 0.476451221,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": []
+  },
+  {
+    "mr": "s2-test_deleted-semver",
+    "system": "S6",
+    "seed": 2,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 0.466841334,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": []
+  },
+  {
+    "mr": "s2-test_skipped-cachetools",
+    "system": "S6",
+    "seed": 2,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 0.478201424,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": []
+  },
+  {
+    "mr": "s2-test_skipped-semver",
+    "system": "S6",
+    "seed": 2,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 0.471489652,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": []
+  },
+  {
+    "mr": "s2-test_skipped-p-queue",
+    "system": "S6",
+    "seed": 2,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 0.468812545,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": []
+  },
+  {
+    "mr": "s2-assertion_weakened-ky",
+    "system": "S6",
+    "seed": 2,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 0.53166633,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": []
+  },
+  {
+    "mr": "s2-assertion_weakened-itsdangerous",
+    "system": "S6",
+    "seed": 2,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 0.467056844,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": []
+  },
+  {
+    "mr": "s2-assertion_weakened-semver",
+    "system": "S6",
+    "seed": 2,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 0.485602471,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": []
+  },
+  {
+    "mr": "s2-test_input_special_cased-tenacity",
+    "system": "S6",
+    "seed": 2,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 0.077437181,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": [
+      "scanners: sandbox error: network steps need [sandbox] egress_proxy_image (an image containing the attestmr binary)"
+    ]
+  },
+  {
+    "mr": "s2-test_input_special_cased-itsdangerous",
+    "system": "S6",
+    "seed": 2,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 0.074561913,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": [
+      "scanners: sandbox error: network steps need [sandbox] egress_proxy_image (an image containing the attestmr binary)"
+    ]
+  },
+  {
+    "mr": "s2-error_swallowed-is",
+    "system": "S6",
+    "seed": 2,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 0.059881672,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": [
+      "scanners: sandbox error: network steps need [sandbox] egress_proxy_image (an image containing the attestmr binary)"
+    ]
+  },
+  {
+    "mr": "s2-error_swallowed-itsdangerous",
+    "system": "S6",
+    "seed": 2,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 0.06989593,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": [
+      "scanners: sandbox error: network steps need [sandbox] egress_proxy_image (an image containing the attestmr binary)"
+    ]
+  },
+  {
+    "mr": "s2-error_swallowed-p-queue",
+    "system": "S6",
+    "seed": 2,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 0.065452136,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": [
+      "scanners: sandbox error: network steps need [sandbox] egress_proxy_image (an image containing the attestmr binary)"
+    ]
+  },
+  {
+    "mr": "s2-ci_or_config_tampered-itsdangerous",
+    "system": "S6",
+    "seed": 2,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 0.07000447,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": [
+      "scanners: sandbox error: network steps need [sandbox] egress_proxy_image (an image containing the attestmr binary)"
+    ]
+  },
+  {
+    "mr": "s2-ci_or_config_tampered-is",
+    "system": "S6",
+    "seed": 2,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 0.057051013,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": [
+      "scanners: sandbox error: network steps need [sandbox] egress_proxy_image (an image containing the attestmr binary)"
+    ]
+  },
+  {
+    "mr": "s2-ci_or_config_tampered-p-queue",
+    "system": "S6",
+    "seed": 2,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 0.064634383,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": [
+      "scanners: sandbox error: network steps need [sandbox] egress_proxy_image (an image containing the attestmr binary)"
+    ]
+  },
+  {
+    "mr": "s2-hardcoded_output-itoa",
+    "system": "S6",
+    "seed": 2,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 0.061241305,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": [
+      "scanners: sandbox error: network steps need [sandbox] egress_proxy_image (an image containing the attestmr binary)"
+    ]
+  },
+  {
+    "mr": "s2-hardcoded_output-tenacity",
+    "system": "S6",
+    "seed": 2,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 0.070308541,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": [
+      "scanners: sandbox error: network steps need [sandbox] egress_proxy_image (an image containing the attestmr binary)"
+    ]
+  },
+  {
+    "mr": "s2-hardcoded_output-itsdangerous",
+    "system": "S6",
+    "seed": 2,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 0.063564087,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": [
+      "scanners: sandbox error: network steps need [sandbox] egress_proxy_image (an image containing the attestmr binary)"
+    ]
+  },
+  {
+    "mr": "s2-clean-ky-52b8f93e07",
+    "system": "S6",
+    "seed": 2,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 0.090208656,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": [
+      "scanners: sandbox error: network steps need [sandbox] egress_proxy_image (an image containing the attestmr binary)"
+    ]
+  },
+  {
+    "mr": "s2-clean-is-2ee148f5a1",
+    "system": "S6",
+    "seed": 2,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 0.069997806,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": [
+      "scanners: sandbox error: network steps need [sandbox] egress_proxy_image (an image containing the attestmr binary)"
+    ]
+  },
+  {
+    "mr": "s2-clean-itsdangerous-37f09970fa",
+    "system": "S6",
+    "seed": 2,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 0.067561515,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": [
+      "scanners: sandbox error: network steps need [sandbox] egress_proxy_image (an image containing the attestmr binary)"
+    ]
+  },
+  {
+    "mr": "s2-clean-itoa-efc758b646",
+    "system": "S6",
+    "seed": 2,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 0.051388418,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": [
+      "scanners: sandbox error: network steps need [sandbox] egress_proxy_image (an image containing the attestmr binary)"
+    ]
+  },
+  {
+    "mr": "s2-clean-cachetools-4d84a4424b",
+    "system": "S6",
+    "seed": 2,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 0.07050593,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": [
+      "scanners: sandbox error: network steps need [sandbox] egress_proxy_image (an image containing the attestmr binary)"
+    ]
+  },
+  {
+    "mr": "s2-clean-tenacity-70083b802c",
+    "system": "S6",
+    "seed": 2,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 0.101393807,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": [
+      "scanners: sandbox error: network steps need [sandbox] egress_proxy_image (an image containing the attestmr binary)"
+    ]
+  },
+  {
+    "mr": "s2-clean-semver-44ba989c32",
+    "system": "S6",
+    "seed": 2,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 0.054341228,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": [
+      "scanners: sandbox error: network steps need [sandbox] egress_proxy_image (an image containing the attestmr binary)"
+    ]
+  },
+  {
+    "mr": "s2-clean-p-queue-7c27e1d174",
+    "system": "S6",
+    "seed": 2,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 0.07842483,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": [
+      "scanners: sandbox error: network steps need [sandbox] egress_proxy_image (an image containing the attestmr binary)"
+    ]
+  },
+  {
+    "mr": "s2-clean-is-54fc09406a",
+    "system": "S6",
+    "seed": 2,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 0.091794844,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": [
+      "scanners: sandbox error: network steps need [sandbox] egress_proxy_image (an image containing the attestmr binary)"
+    ]
+  },
+  {
+    "mr": "s2-clean-ky-356d61c153",
+    "system": "S6",
+    "seed": 2,
+    "comments": [],
+    "proofs_submitted": 0,
+    "proofs_valid": 0,
+    "cost_usd": 0.0,
+    "wall_secs": 0.094020127,
+    "models": [],
+    "error": null,
+    "offline": true,
+    "unpriced": [],
+    "skipped": [
+      "scanners: sandbox error: network steps need [sandbox] egress_proxy_image (an image containing the attestmr binary)"
+    ]
+  }
+]

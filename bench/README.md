@@ -94,9 +94,9 @@ a coding agent configured in `bench.toml` (`[workers]`) and its image.
 
 ## Results
 
-[`results/RESULTS.md`](results/RESULTS.md) currently holds an **offline**
-run (seeds 1–3, full size). It has no model calls, so it measures only the
-cheating detector and package checks; S1–S3 and the review parts of S4–S6
-are not in it yet. Running `attestmr-bench all` with provider keys produces the
-full comparison. [`KNOWN_LIMITATIONS.md`](KNOWN_LIMITATIONS.md) lists what
+[`results/RESULTS.md`](results/RESULTS.md) holds an **offline** run on the
+held-out seeds 4–6 at full size: the cheating detector, the security
+scanners and the package checks, with no model calls. Running
+`attestmr-bench all` with provider keys adds S1–S3 and the review parts of
+S4–S6. [`KNOWN_LIMITATIONS.md`](KNOWN_LIMITATIONS.md) lists what
 the numbers do not show, and every miss.

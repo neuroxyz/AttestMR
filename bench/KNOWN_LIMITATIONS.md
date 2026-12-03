@@ -132,6 +132,14 @@ added, seeds 4–6 (offline, `--size full`, raw results in
 Before the added-lines filter, one config change alone drew 20 semgrep
 findings that predated it.
 
+On 2026-12-03 (`results/history/2026-12-03-refresh`), after the false
+alarms found on Saleor, Broadleaf and Magento were fixed (key checks on
+inputs, nested helpers' returns, redundant mock count checks, tests removed
+with their code, grouped lint suppressions), the same seeds give a catch
+rate of 47% (40–55), cheating detected 85% (75–93) and 0.37 (0.13–0.70)
+false positives per clean MR, at 90% precision. Every injected defect that
+was caught before is still caught.
+
 Security defects, per injected MR (9 each):
 
 - secret committed: 9/9 (gitleaks)
