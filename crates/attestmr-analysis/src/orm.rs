@@ -300,6 +300,73 @@ fn eloquent_lazy(path: &str, src: &str) -> Vec<Lazy> {
         .collect()
 }
 
+static SQLA_CLASS: LazyLock<Option<Regex>> =
+    LazyLock::new(|| Regex::new(r"^class\s+(\w+)\s*\(").ok());
+static SQLA_REL: LazyLock<Option<Regex>> =
+    LazyLock::new(|| Regex::new(r"^\s+(\w+)\s*(?::[^=]+)?=\s*(?:\w+\.)?relationship\(").ok());
+
+/// SQLAlchemy relationships that load on access: the default (`select`)
+/// and `dynamic`/`write_only`, which query on every use; not `joined`,
+/// `selectin`, `subquery`, `immediate`, `raise` or `noload`.
+fn sqlalchemy_lazy(src: &str) -> Vec<Lazy> {
+    let (Some(class_re), Some(rel_re)) = (SQLA_CLASS.as_ref(), SQLA_REL.as_ref()) else {
+        return Vec::new();
+    };
+    if !src.contains("relationship(") {
+        return Vec::new();
+    }
+    let lines: Vec<&str> = src.lines().collect();
+    let mut out = Vec::new();
+    let mut class = String::new();
+    for (i, line) in lines.iter().enumerate() {
+        if let Some(c) = class_re.captures(line) {
+            class = c[1].to_owned();
+            continue;
+        }
+        let Some(c) = rel_re.captures(line) else {
+            continue;
+        };
+        // The call may span lines: read to its closing bracket.
+        let mut call = String::new();
+        let mut depth = 0i32;
+        'outer: for l in &lines[i..] {
+            for ch in l.chars() {
+                call.push(ch);
+                match ch {
+                    '(' => depth += 1,
+                    ')' => {
+                        depth -= 1;
+                        if depth == 0 {
+                            break 'outer;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            call.push('\n');
+        }
+        let eager = [
+            "joined",
+            "selectin",
+            "subquery",
+            "immediate",
+            "raise",
+            "noload",
+        ]
+        .iter()
+        .any(|m| call.contains(&format!("lazy=\"{m}")) || call.contains(&format!("lazy='{m}")))
+            || call.contains("lazy=False");
+        if !eager && !class.is_empty() {
+            out.push(Lazy {
+                entity: class.clone(),
+                field: c[1].to_owned(),
+                framework: "sqlalchemy",
+            });
+        }
+    }
+    out
+}
+
 static FETCHING_METHOD: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r"(\w+)\s*\(").ok());
 
 /// Repository methods whose query fetches associations: annotated with
@@ -345,6 +412,10 @@ fn fetched_before(lines: &[&str], loop_line: u32, fetching: &BTreeSet<String>) -
         .any(|l| {
             let lower = l.to_ascii_lowercase();
             lower.contains("join fetch")
+                || l.contains("joinedload(")
+                || l.contains("selectinload(")
+                || l.contains("subqueryload(")
+                || l.contains("contains_eager(")
                 || l.contains("Hibernate.initialize(")
                 || l.contains(".Include(")
                 || l.contains("->with(")
@@ -371,8 +442,10 @@ pub fn lazy_associations(
         })
         .collect();
     for (path, src) in head_sources {
-        if ext(path) == "php" {
-            lazy.extend(eloquent_lazy(path, src));
+        match ext(path) {
+            "php" => lazy.extend(eloquent_lazy(path, src)),
+            "py" => lazy.extend(sqlalchemy_lazy(src)),
+            _ => {}
         }
     }
     lazy.extend(ef_lazy(head_sources));
@@ -393,6 +466,7 @@ pub fn lazy_associations(
                 ),
             ),
             "ef" => (&["cs"], format!(r"\.{}\b", regex::escape(&l.field))),
+            "sqlalchemy" => (&["py"], format!(r"\.{}\b", regex::escape(&l.field))),
             _ => (&["php"], format!(r"->{}\b", regex::escape(&l.field))),
         };
         let Ok(re) = Regex::new(&pattern) else {
@@ -854,6 +928,43 @@ mod tests {
             "single results and entity graphs are fine: {found:?}"
         );
         assert!(found[0].evidence.contains("Owner.clinic is EAGER"));
+    }
+
+    #[test]
+    fn sqlalchemy_lazy_relationships_read_in_a_loop_are_found() {
+        let models = "class Base(DeclarativeBase):\n    pass\n\nclass Order(Base):\n    __tablename__ = \"orders\"\n    items: Mapped[list[\"Item\"]] = relationship(\n        back_populates=\"order\"\n    )\n    customer = relationship(\"Customer\", lazy=\"joined\")\n";
+        let lazy: Vec<String> = sqlalchemy_lazy(models)
+            .into_iter()
+            .map(|l| l.field)
+            .collect();
+        assert_eq!(lazy, ["items"]);
+        let sources = vec![("shop/models.py".to_owned(), models.to_owned())];
+        let code = "def counts(session):\n    out = {}\n    for order in session.scalars(select(Order)):\n        out[order.id] = len(order.items)\n    return out\n";
+        let f = FileVersions {
+            path: "shop/report.py".into(),
+            base: None,
+            head: Some(code.into()),
+        };
+        let found = lazy_associations(
+            std::slice::from_ref(&f),
+            &changed_all(&f.path, code),
+            &sources,
+        );
+        assert_eq!(found.len(), 1, "{found:?}");
+        let eager = code.replace(
+            "select(Order)",
+            "select(Order).options(selectinload(Order.items))",
+        );
+        let f = FileVersions {
+            head: Some(eager.clone()),
+            ..f
+        };
+        assert!(lazy_associations(
+            std::slice::from_ref(&f),
+            &changed_all(&f.path, &eager),
+            &sources
+        )
+        .is_empty());
     }
 
     #[test]

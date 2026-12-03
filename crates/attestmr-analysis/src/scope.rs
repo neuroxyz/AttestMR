@@ -181,6 +181,7 @@ const ORM_MARKERS: &[&str] = &[
     "$this->belongsTo(",
     "$this->belongsToMany(",
     "$this->morph",
+    "relationship(",
 ];
 
 /// Source files the review leads need for `files`: the changed ones, files
@@ -208,7 +209,7 @@ pub fn blindspot_sources(
         &markers,
         true,
         false,
-        &["*.java", "*.kt", "*.cs", "*.php", "*orm.xml"],
+        &["*.java", "*.kt", "*.cs", "*.php", "*.py", "*orm.xml"],
     ));
     let paths: Vec<String> = paths
         .into_iter()
