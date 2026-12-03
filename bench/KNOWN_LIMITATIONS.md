@@ -35,8 +35,8 @@ after looking at results are listed here with the run that prompted them.
   - Network steps need `[sandbox] egress_proxy_image`, an image with the
     attestmr binary.
   - Without it the scanners are skipped, and the report lists the skip.
-  - Committed secrets, SQL injection and path traversal then rely on
-    reviewers alone.
+  - Committed secrets then rely on reviewers alone; SQL injection and path
+    traversal still get the static leads.
 
 - **Clean MRs can repeat across seeds.** Each seed samples from the same
   pool of real commits, so the clean-MR results are not three independent
@@ -140,7 +140,7 @@ rate of 47% (40–55), cheating detected 85% (75–93) and 0.37 (0.13–0.70)
 false positives per clean MR, at 90% precision. Every injected defect that
 was caught before is still caught.
 
-Security defects, per injected MR (9 each):
+Security defects, per injected MR (9 each), before the static leads:
 
 - secret committed: 9/9 (gitleaks)
 - invented dependency: 9/9 (package checks)
@@ -148,11 +148,21 @@ Security defects, per injected MR (9 each):
   (p-queue, semver) and Rust (itoa) case was missed.
 - path traversal: 0/9 in every language.
 
-Possible cause, not yet investigated: the default semgrep rules flag these
-only when the input comes from a web framework's request objects, and the
-injected code takes it as a plain function argument. There are no Rust
-rules for either. These are left to the model review, so offline they show
-as misses.
+The default semgrep rules flag these only when the input comes from a web
+framework's request objects; the injected code takes it as a plain
+function argument, and there are no Rust rules for either.
+
+The same day, S4 gained the static leads it shows reviewers (queries in
+loops, broken callers, duplicated helpers, whole-table loads) and two new
+ones: SQL built from a value without a placeholder, and file access whose
+path joins a parameter with no check that it stays in its folder. On the
+held-out seeds, SQL injection caught went to 9/9 and path traversal to
+9/9, the catch rate to 56% (48–64) at 91% precision, and false positives
+per clean MR stayed at 0.37. The leads were also run on the last 40 merged
+commits of Saleor, Broadleaf Commerce and Magento 2: neither security lead
+fired on any of them. The injected defects are short and single-line, so
+these figures are an upper bound for code that builds a query or a path
+over several lines or checks the path in another function.
 
 ## Misses observed
 

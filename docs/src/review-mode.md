@@ -16,6 +16,9 @@ It runs, in the sandbox:
 - security scanners and checks of new dependencies;
 - the risk score, with the [static leads](#where-model-reviews-go-wrong)
   that reviews often miss;
+- the [business rules the change alters](#business-rules-that-change-silently),
+  each put back alone and tested again, and a
+  [map of who depends on the changed code](#who-depends-on-the-change);
 - mutation testing, when enabled;
 - migration, refactor and API-break proofs;
 - the blind review by two models, where only a finding with a failing test
@@ -57,8 +60,10 @@ The review comment also records, hidden, which findings it posted, so the
 next review knows them even in a CI job that starts with an empty data
 directory.
 
-`/attestmr review` in a comment, from someone listed in `spec_approvers` or
-`required_approvers`, reviews the merge request again as it is now.
+`/attestmr review` in a comment reviews the merge request again as it is
+now. Anyone listed in `spec_approvers` or `required_approvers` can ask on
+any merge request; the merge request's own author can ask on theirs, as
+the forge reports the author.
 
 ## Files the reviewers skip
 
@@ -160,14 +165,85 @@ needs context:
 | What gets missed | What AttestMR adds |
 |---|---|
 | **N+1 queries and DB-heavy code**: a query, lazy load or HTTP call per loop iteration, which is fast in tests and slow in production | A static scan of the changed lines for database and remote calls inside loops and Python comprehensions (Django, SQLAlchemy, Spring Data, JPA and Hibernate sessions, JDBC, DAOs, Prisma, TypeORM, Sequelize, Mongoose, ActiveRecord, Eloquent, Magento repositories, models and collections, Entity Framework, GORM, sqlx and plain drivers). A query in the loop's header, which runs once, is not one. Seeding scripts, fixtures, scripts and migrations, which query per item on purpose, are skipped, and a file with many is shown with three and a count. Each is handed to the reviewers to prove with a test that counts queries. |
-| **Lazy loading**: `owner.getPets()` in a loop, one query per owner | The ORM mapping is read from the repository. **Hibernate/JPA** (Java and Kotlin, annotations on fields or getters, or `orm.xml`; code that uses the interface an entity implements, such as `Order` for `OrderImpl`, counts): `@OneToMany` and `@ManyToMany` unless `EAGER`, `@ManyToOne` and `@OneToOne` marked `LAZY`, except associations with `@BatchSize` or `SUBSELECT`; not reported when the rows came from a query with `JOIN FETCH`, an `@EntityGraph` repository method or `Hibernate.initialize`. A Spring Data list query whose entity has `EAGER` single associations (the default for `@ManyToOne`) is listed too: Hibernate loads each row's association with a query of its own unless the query fetches it. **Entity Framework** navigation properties with lazy-loading proxies on, unless `Include` loaded them. **Eloquent** relations read as properties, unless `with` or `load` loaded them. **Django** and **Rails** relations, unless `select_related`, `prefetch_related` or `includes`. |
+| **Lazy loading**: `owner.getPets()` in a loop, one query per owner | The ORM mapping is read from the repository. **Hibernate/JPA** (Java and Kotlin, annotations on fields or getters, or `orm.xml`; code that uses the interface an entity implements, such as `Order` for `OrderImpl`, counts): `@OneToMany` and `@ManyToMany` unless `EAGER`, `@ManyToOne` and `@OneToOne` marked `LAZY`, except associations with `@BatchSize` or `SUBSELECT`; not reported when the rows came from a query with `JOIN FETCH`, an `@EntityGraph` repository method or `Hibernate.initialize`. A Spring Data list query whose entity has `EAGER` single associations (the default for `@ManyToOne`) is listed too: Hibernate loads each row's association with a query of its own unless the query fetches it. **Entity Framework** navigation properties with lazy-loading proxies on, unless `Include` loaded them. **Eloquent** relations read as properties, unless `with` or `load` loaded them. **SQLAlchemy** `relationship()`s loaded on access (the default, `dynamic`, `write_only`), unless `joinedload`, `selectinload`, `subqueryload` or `contains_eager` loaded them or the mapping is `joined`, `selectin`, `subquery` or `raise`. **Django** and **Rails** relations, unless `select_related`, `prefetch_related` or `includes`. |
 | **Whole-table loads**: a page that is fast with ten rows | Queries on changed lines with no filter, limit or page: `findAll()` without a `Pageable`, `list(Model.objects.all())`, `Model.all.each`, `Model::all()`, `findMany()` without `take`, a whole `DbSet` into a list, `SELECT * FROM t` without `WHERE`. |
 | **Broken existing features**: a function removed or renamed while other code still calls it, or a caller relying on old behaviour | In Python, Ruby, PHP, JavaScript and TypeScript, where such a call fails only when it runs, a scan for removed functions still called anywhere in the repository; in compiled languages the build reports it. Also the breaking-API check, call sites of every changed function in the reviewers' context, the repository's own tests, and refactor proofs that call old and new code with the same inputs. |
 | **Ignoring the codebase's structure**: logic in the wrong layer, a helper reimplemented | A map of the repository's folders and the neighbours of each changed file, given to the reviewers, and a scan for new functions named like one that already exists elsewhere. |
+| **Injection and file access from callers**: scanners match request objects, and miss the same mistake one function call away | SQL built by interpolating or concatenating a value (f-strings, `format`, `+`, template literals, `format!`, `Sprintf`, `String.format`, PHP and Ruby interpolation) with no placeholder, and file access whose path joins a function's parameter with no check that it stays in its folder (`realpath` and a prefix check, `secure_filename`, `basename`, `canonicalize`, ...). |
+| **Business logic that breaks silently**: every test passes, and a threshold, boundary or check changed | [Business rules that change silently](#business-rules-that-change-silently) and [who depends on the change](#who-depends-on-the-change), below. |
 | **Slow code generally** | Performance proofs time changed functions on both versions and report slowdowns of 20% or more at p < 0.01. |
 
 The scans are leads, listed in the report under "Often missed in review".
 They block nothing on their own; a reviewer's proof does.
+
+## Business rules that change silently
+
+A change can pass every test and still alter what users get: a free
+shipping threshold moves from 50 to 100, `>=` becomes `>`, a validation or
+an audit call disappears. When no test pins the old rule, nothing notices.
+
+For each function that exists before and after the change, AttestMR diffs
+its lines and lists the rules that changed:
+
+| Kind | Example |
+|---|---|
+| check removed | `if total <= 0: raise ValueError(...)` deleted |
+| boundary changed | `if total >= FREE_FROM:` → `if total > FREE_FROM:` |
+| value changed | `rate = 0.15` → `rate = 0.20`, `status = "paid"` → `"pending"` |
+| condition changed | `if price is None:` → `if not is_sellable:` |
+| default changed | `tier="silver"` → `tier="gold"` |
+| error changed | `throw new IllegalStateException` → `IllegalArgumentException`, or no longer thrown |
+| effect removed | `user.save()`, `audit_log(...)`, `validate(...)` no longer called |
+
+Log lines, messages, translated text and exception messages are not rules
+and are left out. A function with more than 80 changed lines was rewritten,
+not tuned, and is left to the reviewers whole.
+
+The mutation step then puts each rule back to its old version, one at a
+time, and runs the related tests. The report says which rules a test
+notices and which **still pass every test with the old rule**:
+
+```text
+### Business rules this change alters
+
+Each was put back to its old version alone and the related tests run against it.
+2 still pass every test with the old rule: if the change was not meant, nothing
+would catch it. Confirm each against the requirements, or add a test.
+
+- shop/pricing.py:8 in discount_rate, value changed: return 0.20 → return 0.25 — a test notices
+- shop/pricing.py:9 in discount_rate, value changed: if total > 100: → if total > 200: — no test notices
+- shop/pricing.py:15 in shipping, boundary changed: if total >= FREE_SHIPPING_FROM: → if total > FREE_SHIPPING_FROM: — no test notices
+```
+
+A changed rule is not a defect; it may be the point of the change. The
+reviewers get the list with each verdict and compare it with the
+requirements or the description: a change nobody asked for that alters what
+users, money, stock, permissions or stored data get is what they try to
+prove with a test of the old behaviour. The check runs with mutation
+testing off, needs `test_commands`, and puts back at most 12 rules per run;
+turn it off with `[policy.mutation] rules = false`.
+
+## Who depends on the change
+
+For each changed function, AttestMR maps from the repository:
+
+- its call sites, and its callers' callers up to three levels;
+- the entry points that reach it: routes and controllers (`@app.post`,
+  `@GetMapping`, `[HttpPost]`, `*Controller`, `views.py`, resolvers),
+  jobs and tasks (`@shared_task`, `@Scheduled`, listeners), and commands;
+- the tests that reach it, directly or through its callers;
+- the signatures and first doc lines of the repository functions it calls.
+
+The report lists who depends on each changed function and calls out those
+no test reaches. `attestmr check` prints the same.
+
+The same map is the reviewers' context, packed in order of what matters,
+each part within its share of `context_budget_chars`: the changed functions
+in full, the impact map, the call sites (production code first, spread
+over the changed functions so one widely used function does not take all
+the room), then the contracts of what the code calls. Room a part does not
+use goes to the next, and what did not fit is named, so a reviewer knows
+the view is partial instead of assuming it is complete.
 
 ## Large codebases
 
@@ -198,7 +274,7 @@ a few seconds on average.
   helper with an unusual name is missed, and a call that only looks like a
   query is listed. Only loops and calls on changed lines are reported.
 - Lazy loading is recognised for Hibernate/JPA, Entity Framework,
-  Eloquent, Django and Rails. A loop over rows that a fetching query in
+  Eloquent, SQLAlchemy, Django and Rails. A loop over rows that a fetching query in
   another method produced is still listed; the reviewers decide.
 - Broken callers are found for removed or renamed functions, and, in
   Python, JavaScript and TypeScript, for functions that now need more
@@ -208,6 +284,16 @@ a few seconds on average.
 - Pull requests from forks are reviewed with `pull_request_target`, which
   runs with the base repository's secrets; follow the workflow above, which
   never runs the change outside the sandbox.
+- Business rules are found line by line in functions that exist on both
+  sides. A rule moved to another function shows as removed in one place,
+  and a rule spread over many changed lines is left to the reviewers.
+- The impact map follows calls by name. A method name that several classes
+  define (`getData`, `getStatus`) is not traced, and the map says so rather
+  than guess; calls through interfaces, dependency injection or reflection
+  are not followed.
+- The SQL and file-path leads read one line at a time: a query assembled
+  over several lines, or a path checked in another function, is missed or
+  listed.
 - Duplicate helpers are matched by name, not by what they do, and only for
   top-level functions (static methods in Java, C# and Kotlin): methods share
   names across classes by design.

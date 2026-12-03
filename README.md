@@ -29,8 +29,15 @@ part. AttestMR answers with things that run, not another model's opinion:
   request automatically from CI, checks code written by people or other
   agents and posts only what it can back up, in one comment kept up to date.
   It adds leads models often miss: N+1 queries and lazy loading (Hibernate,
-  Entity Framework, Eloquent, Django, Rails), whole-table loads, removed
-  functions still called and duplicated helpers.
+  Entity Framework, Eloquent, Django, Rails, SQLAlchemy), whole-table loads,
+  removed functions still called, duplicated helpers, SQL built from values
+  and unchecked file paths.
+- **Silent business-logic changes are shown.** Every rule a change alters
+  inside existing code (a threshold, a boundary, a check, a default, an
+  error, a save or audit call) is listed, put back to its old version alone
+  and tested again: when the tests still pass, the report says no test
+  notices it. A map of each changed function's callers, entry points and
+  tests shows who depends on it.
 - **Cheating is caught.** Deleted, skipped or weakened tests, special-cased
   inputs and tampered CI are found by syntax-tree comparison, with no model.
 - **Your stack as it is.** Any agent, any models (hosted or local), four
@@ -154,7 +161,9 @@ These checks call no model.
 | Set it up for a repository: languages, frameworks, components, databases, Testcontainers, microservices | `attestmr init` |
 | Check that it can install, build and test every component in the sandbox | `attestmr doctor` |
 | Check any branch for cheating: deleted, skipped or weakened tests, special-cased inputs, tampered CI | `attestmr check --base main --head <branch>` |
-| Find what reviews often miss: N+1 queries, lazy loading (Hibernate, Entity Framework, Eloquent, Django, Rails), whole-table loads, removed functions still called, duplicated helpers | the same `attestmr check` |
+| Find what reviews often miss: N+1 queries, lazy loading (Hibernate, Entity Framework, Eloquent, Django, Rails, SQLAlchemy), whole-table loads, removed functions still called, duplicated helpers, SQL built from values, unchecked file paths | the same `attestmr check` |
+| List the business rules a change alters in existing code, and see who depends on each changed function: callers, entry points (routes, controllers, jobs) and the tests that reach it | the same `attestmr check` |
+| Find changed rules no test notices: each is put back alone and the related tests run | the `mutation` step, on by default (`[policy.mutation] rules`) |
 | Score a change's risk (blast radius, sensitive files, history) and route it to the right reviewers | `attestmr risk` |
 | Prove a refactor changes no behaviour, with generated inputs on the old and new code | `attestmr equivalence` |
 | Catch performance regressions (20% or more, statistically tested) | `attestmr perf` |
@@ -285,7 +294,9 @@ the sandbox adds around each container, and where the trust boundaries are.
   - Every new dependency is checked for existence, age, popularity,
     typosquatting, install scripts and license.
 - **I. Mutation testing.** Changed lines are mutated to show what the tests
-  do not catch.
+  do not catch. Each business rule the change alters is put back to its old
+  version alone and the related tests run, so a rule that changed with no
+  test noticing is reported, even with mutation testing off.
 - **J. Risk routing.**
   - A score built from blast radius, sensitive paths, history and change
     shape decides review depth and which approvers are requested.
@@ -352,11 +363,12 @@ out while the detector was improved.
 
 | | S4, seeds 4–6 (held out) | S6 (no cheating detector) |
 |---|---|---|
+| Injected defects caught, all types | 56% (48–64) | 23% (16–29) |
 | Test-cheating patterns caught | 85% (75–93) | 0% |
 | Invented dependencies caught | 100% | 100% |
 | Committed secrets caught (gitleaks) | 100% | 100% |
-| SQL injection caught (semgrep) | 4 of 9: every Python case, no TypeScript or Rust | same |
-| Path traversal caught | 0 of 9 | 0 of 9 |
+| SQL injection caught (semgrep and static leads) | 9 of 9 | 9 of 9 |
+| Path traversal caught (static leads) | 9 of 9 | 9 of 9 |
 | False-positive comments per clean MR | 0.37 (0.13–0.70) | 0.03 |
 
 The false positives on real commits are notices that do not block: new
@@ -463,9 +475,11 @@ the coding agent, or review alongside it.
   reads text, not types, and only what a reviewer can prove blocks. See
   [the limits](docs/src/review-mode.md#limits).
 - **The cheating detector** still misses about half of the hard-coded
-  outputs and special-cased inputs in the benchmark, and the scanners miss
-  most SQL injection outside Python and all path traversal (see
+  outputs and special-cased inputs in the benchmark (see
   [the benchmark](bench/KNOWN_LIMITATIONS.md)).
+- **Business rules and the impact map** read text, not types: a changed
+  rule spread over many lines is shown as a rewrite for the reviewers, and
+  callers of a method name that several classes define are not traced.
 - **Mobile apps:** iOS builds and Android emulator tests cannot run in a
   Linux sandbox.
 - **The OpenCode adapter** parses an output format that OpenCode does not

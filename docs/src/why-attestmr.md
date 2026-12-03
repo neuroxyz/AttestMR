@@ -18,6 +18,11 @@ with another model's opinion. AttestMR answers with things that run.
   remote calls inside loops (N+1), removed functions that are still called
   and helpers that duplicate existing ones, and reviewers get the call sites
   and a map of the repository's structure.
+- **A rule that changed with every test still passing is shown.** Each
+  business rule a change alters (a threshold, a boundary, a check, an
+  error, a save or audit call) is put back to its old version alone and the
+  tests run again. When they still pass, the report says no test notices,
+  next to the routes, jobs and tests that reach the changed function.
 - **Other reviewers' comments can be proven too.** `prove-comments` turns
   comments from CodeRabbit, Copilot or a colleague into proven or disproven
   findings.

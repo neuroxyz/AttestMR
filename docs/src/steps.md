@@ -10,7 +10,7 @@
 | `cheat_check` | Compares base and head with tree-sitter for [cheating patterns](cheating.md). | a high-severity finding |
 | `security` | Runs scanners and dependency checks, reporting only new findings. A model gives a triage note, but never drops a finding. | a finding at a blocking severity |
 | `risk` | Scores the change and picks a review route. See [Risk and routing](risk.md). Also scans the changed lines for what reviews often miss (queries and remote calls in loops, removed functions still called, duplicated helpers) and hands them to the reviewers as leads. | — |
-| `mutation` | Mutates changed lines and runs visible and hidden tests against the mutants. | — (reported) |
+| `mutation` | Mutates changed lines and runs visible and hidden tests against the mutants. Also puts back each business rule the change alters, one at a time, to show which no test notices (on by default, even with mutation testing off). | — (reported) |
 | `review` | Blind review by two models, with [proof](proofs.md) verification and debate. Proven defects go back to the coder, up to a configured number of rounds. | a proven finding |
 | `open_mr` | Pushes the branch and opens a draft merge request with the report and inline comments. Sets the commit status, requests approvers, and marks the MR ready only when nothing blocks. | — |
 | `learn` | Records what was posted, so later [verdicts](learning.md) can be inferred. | — |
@@ -78,6 +78,12 @@ When the runner is not recognised or no related test is found, the whole
 suite runs. The report says which (`tests: related` or `all`); a surviving
 mutant then means the related tests missed it. `scope = "all"` always runs
 the whole suite.
+
+The business-rule check uses the same narrowed command: each changed rule
+(a threshold, boundary, check, default, error or effect) is put back to its
+old version alone, and a rule whose old version still passes the tests is
+reported as one no test notices. See
+[Business rules that change silently](review-mode.md#business-rules-that-change-silently).
 
 ## Flaky tests
 

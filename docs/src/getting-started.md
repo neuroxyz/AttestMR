@@ -28,7 +28,9 @@ the JDK a Java build pins and the Python release a project requires (with
 the full image, which has a compiler for dependencies that ship as source),
 test dependencies (extras and uv dependency groups; a `uv.lock` is installed
 exactly as locked), the package registries
-installs need, and the databases, caches and brokers in a Compose file (at
+installs need (including repositories the build declares: Maven and Gradle
+repositories, Composer repositories, `.npmrc` registries, pip and uv
+indexes), and the databases, caches and brokers in a Compose file (at
 the root or under `.devcontainer/`, `docker/`, `deploy/` or `dev/`). `doctor` then runs
 installation, the build and the tests of every component in the sandbox,
 with those services, and names any command or test that fails. It calls no

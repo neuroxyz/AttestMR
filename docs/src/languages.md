@@ -82,6 +82,15 @@ The sandbox runs Linux containers. That rules out:
 `init` writes these limits into the configuration as comments when it finds
 such a project.
 
+On the JVM, the sandbox sets `JAVA_TOOL_OPTIONS` so that temporary files and
+the user's home go to writable places, since `/tmp` cannot hold executable
+code and the image's home is read-only. Every JVM then prints
+`Picked up JAVA_TOOL_OPTIONS: ...` on its error stream. A test that starts
+another `java` process and compares its combined output and errors with an
+exact string sees that line too and fails in the sandbox (Broadleaf
+Commerce's `MvelHelperTest` does). Exclude such a test from the sandbox's
+test command, or compare the process's standard output alone.
+
 ## Checked end to end
 
 `crates/attestmr-quality/tests/languages_live.rs` builds a small project in

@@ -7,7 +7,46 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Business rules a change alters inside existing functions are listed:
+  checks removed, boundaries (`>` and `>=`) swapped, values and thresholds
+  changed, conditions rewritten, defaults changed, errors changed and
+  effects (save, send, audit, validate, ...) no longer called. The mutation
+  step puts each back to its old version alone and runs the related tests,
+  and the report says which changed rules no test notices. On by default
+  (`[policy.mutation] rules`), also with mutation testing off.
+- A map of who depends on the changed code: each changed function's call
+  sites, callers up to three levels, the entry points that reach it
+  (routes, controllers, jobs, commands) and the tests that reach it. The
+  report and `attestmr check` list changed functions no test reaches.
+- The reviewers' context is built from that map and packed in priority
+  order (changed code, impact, call sites, called contracts), each part
+  within its share of the budget, with a note of what did not fit. It reads
+  only the files that name the changed functions instead of walking the
+  repository.
+- Leads for SQL built by interpolating or concatenating a value without a
+  placeholder, and for file access whose path joins a function's parameter
+  without a check that it stays in its folder, in every supported
+  language. On the held-out benchmark seeds, SQL injection caught went from
+  4 of 9 to 9 of 9 and path traversal from 0 of 9 to 9 of 9, with no new
+  false positives on clean merge requests.
+- SQLAlchemy relationships loaded on access are reported when read in a
+  loop, unless `joinedload`, `selectinload`, `subqueryload` or
+  `contains_eager` loaded them.
+- `/attestmr review` can be asked by the merge request's own author, not
+  only by approvers.
+
 ### Fixed
+
+- `init` allows the package repositories a build declares (Maven
+  `<repository>`, Gradle `maven { url }`, Composer `repositories`, `.npmrc`
+  registries, pip and uv indexes) during installs; Broadleaf Commerce
+  needs its own Maven repository. Maven's offline resolution skips
+  `org.eclipse.m2e:lifecycle-mapping`, an Eclipse-only placeholder that
+  no repository serves.
+- Removing `@TestFactory` from a `void` helper, which JUnit never runs as a
+  test, is no longer reported as a deleted test (Broadleaf Commerce).
 
 - In an application (a service is started or a web framework is used), a
   removed function or class is a breaking change only if code still uses
