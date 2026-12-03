@@ -357,10 +357,12 @@ out while the detector was improved.
 | Committed secrets caught (gitleaks) | 100% | 100% |
 | SQL injection caught (semgrep) | 4 of 9: every Python case, no TypeScript or Rust | same |
 | Path traversal caught | 0 of 9 | 0 of 9 |
-| False-positive comments per clean MR | 0.60 (0.23–1.07) | 0.03 |
+| False-positive comments per clean MR | 0.37 (0.13–0.70) | 0.03 |
 
-Most false positives on real commits are new lint-suppression comments,
-which are shown but do not block. Hard-coded outputs (44%) and
+The false positives on real commits are notices that do not block: new
+lint suppressions (one per file, and low severity when they name the rule
+they silence), CI and lint configuration changes, and a test removed with
+the code it tested. Hard-coded outputs (44%) and
 special-cased inputs (50%) are the weakest patterns. Details are in
 [bench/results/RESULTS.md](bench/results/RESULTS.md) and
 [bench/KNOWN_LIMITATIONS.md](bench/KNOWN_LIMITATIONS.md).
