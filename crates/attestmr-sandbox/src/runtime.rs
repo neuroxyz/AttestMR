@@ -132,8 +132,14 @@ pub fn run_args(
         "--pids-limit".into(),
         l.pids.to_string(),
         "--read-only".into(),
+        // Executable, unlike a default tmpfs: libraries unpack native code
+        // there (JNA, Netty, SQLite) and /work is executable anyway.
         "--tmpfs".into(),
-        format!("/tmp:rw,nosuid,nodev,size={}m", l.tmpfs_mb),
+        format!("/tmp:rw,exec,nosuid,nodev,size={}m", l.tmpfs_mb),
+        // The image's home for the user (`/home/ubuntu`, `/home/node`) is
+        // read-only otherwise; tools keep settings and caches there.
+        "--tmpfs".into(),
+        "/home:rw,exec,nosuid,nodev,size=256m,mode=1777".into(),
         "--user".into(),
         user.into(),
         "--cap-drop".into(),
@@ -268,7 +274,8 @@ mod tests {
         assert_eq!(
             args.join(" "),
             "run --rm --name pg-sbx-1 --init --network none --cpus 1.5 --memory 2048m --memory-swap 2048m \
-             --pids-limit 256 --read-only --tmpfs /tmp:rw,nosuid,nodev,size=512m --user 1000:1000 \
+             --pids-limit 256 --read-only --tmpfs /tmp:rw,exec,nosuid,nodev,size=512m \
+             --tmpfs /home:rw,exec,nosuid,nodev,size=256m,mode=1777 --user 1000:1000 \
              --cap-drop ALL --security-opt no-new-privileges --env-file /tmp/env \
              --mount type=bind,source=/home/u/wt,target=/work --workdir /work --entrypoint  \
              --mount type=bind,source=/data/fixtures,target=/fixtures,readonly python:3.13-slim pytest -q"

@@ -272,6 +272,7 @@ Named LLM providers. The key is a free-form name used in reports.
 | Key | Type | Default | Description |
 |---|---|---|---|
 | `cpus` | number | `2.0` |  |
+| `dependency_cache` | boolean | `false` | Keep package caches (pip, uv, npm, Maven, Gradle, Composer, Go) between runs under the data directory, keyed by the image, the install command and every manifest and lock file. Entries are written once and never changed. Code that runs during installation can write into the entry its run creates, so turn this on where merge requests come from people the team trusts. |
 | `egress_proxy_image` | string | `"ghcr.io/neuroxyz/attestmr:0.1.0"` | Image that runs the egress proxy for allow-listed network steps; the attestmr image of this release by default. Empty turns those steps off. |
 | `images` | table of string | see below | Base image per language. |
 | `memory_mb` | integer | `4096` |  |

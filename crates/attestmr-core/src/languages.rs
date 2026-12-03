@@ -226,14 +226,9 @@ pub const PROFILES: &[LanguageProfile] = &[
         env: &[
             ("MAVEN_OPTS", "-Dmaven.repo.local=/work/.pg-cache/m2"),
             ("GRADLE_USER_HOME", "/work/.pg-cache/gradle"),
-            // /tmp is noexec in the sandbox; JVM libraries that unpack native
-            // code there (JNA for Testcontainers, Netty, SQLite) cannot load it.
-            // Java takes user.home from the image's user database, whose home
-            // is read-only here; the Maven and Gradle wrappers write under it.
-            (
-                "JAVA_TOOL_OPTIONS",
-                "-Djava.io.tmpdir=/work -Duser.home=/work/.pg-cache/home",
-            ),
+            // No JAVA_TOOL_OPTIONS: every JVM would print it, and tests that
+            // compare a child JVM's output see the line. /tmp is executable
+            // and /home writable in the sandbox, which is what it was for.
             ("MAVEN_USER_HOME", "/work/.pg-cache/m2home"),
             // The maven image sets MAVEN_CONFIG=/root/.m2 for its own entrypoint;
             // a project's mvnw passes it to Maven as an argument.
@@ -282,14 +277,9 @@ pub const PROFILES: &[LanguageProfile] = &[
         env: &[
             ("MAVEN_OPTS", "-Dmaven.repo.local=/work/.pg-cache/m2"),
             ("GRADLE_USER_HOME", "/work/.pg-cache/gradle"),
-            // /tmp is noexec in the sandbox; JVM libraries that unpack native
-            // code there (JNA for Testcontainers, Netty, SQLite) cannot load it.
-            // Java takes user.home from the image's user database, whose home
-            // is read-only here; the Maven and Gradle wrappers write under it.
-            (
-                "JAVA_TOOL_OPTIONS",
-                "-Djava.io.tmpdir=/work -Duser.home=/work/.pg-cache/home",
-            ),
+            // No JAVA_TOOL_OPTIONS: every JVM would print it, and tests that
+            // compare a child JVM's output see the line. /tmp is executable
+            // and /home writable in the sandbox, which is what it was for.
             ("MAVEN_USER_HOME", "/work/.pg-cache/m2home"),
             // The maven image sets MAVEN_CONFIG=/root/.m2 for its own entrypoint;
             // a project's mvnw passes it to Maven as an argument.

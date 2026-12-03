@@ -242,17 +242,35 @@ async fn a_service_is_reachable_by_its_alias_and_nothing_else_is() {
         kind: Default::default(),
         ready: None,
     });
+    // Other runs on this machine may have service containers of their own:
+    // only ones this test's image started, and not there before, count.
+    let rt = sb.runtime().binary.clone();
+    let services = || -> std::collections::BTreeSet<String> {
+        let o = std::process::Command::new(&rt)
+            .args([
+                "ps",
+                "-a",
+                "--filter",
+                "ancestor=python:3.13-slim",
+                "--format",
+                "{{.Names}}",
+            ])
+            .output()
+            .unwrap();
+        String::from_utf8_lossy(&o.stdout)
+            .lines()
+            .filter(|n| n.starts_with("pg-svc-"))
+            .map(str::to_owned)
+            .collect()
+    };
+    let before = services();
     let out = sb.run(&s).await.unwrap();
     assert!(out.stdout.contains("hello from the app"), "{out:?}");
     assert!(out.stdout.contains("NO-INTERNET"), "{out:?}");
     assert!(out.stderr.contains("--- app output ---"));
     // Nothing is left behind.
-    let rt = sb.runtime().binary.clone();
-    let left = std::process::Command::new(rt)
-        .args(["ps", "-a", "--format", "{{.Names}}"])
-        .output()
-        .unwrap();
-    assert!(!String::from_utf8_lossy(&left.stdout).contains("pg-svc-"));
+    let left: Vec<String> = services().difference(&before).cloned().collect();
+    assert!(left.is_empty(), "{left:?}");
 }
 
 #[tokio::test]

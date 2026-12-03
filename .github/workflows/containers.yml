@@ -29,6 +29,8 @@ jobs:
             file: docker/sandbox/rust.Dockerfile
           - name: attestmr-sandbox-cpp
             file: docker/sandbox/cpp.Dockerfile
+          - name: attestmr-sandbox-php
+            file: docker/sandbox/php.Dockerfile
           - name: attestmr-agent-gemini
             file: docker/agents/gemini.Dockerfile
     steps:

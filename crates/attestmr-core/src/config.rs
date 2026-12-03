@@ -694,6 +694,14 @@ pub struct SandboxConfig {
     /// attestmr image of this release by default. Empty turns those steps off.
     #[serde(default = "default_egress_image", deserialize_with = "empty_is_none")]
     pub egress_proxy_image: Option<String>,
+    /// Keep package caches (pip, uv, npm, Maven, Gradle, Composer, Go) between
+    /// runs under the data directory, keyed by the image, the install command
+    /// and every manifest and lock file. Entries are written once and never
+    /// changed. Code that runs during installation can write into the entry
+    /// its run creates, so turn this on where merge requests come from
+    /// people the team trusts.
+    #[serde(default)]
+    pub dependency_cache: bool,
 }
 
 fn default_images() -> BTreeMap<Language, String> {
@@ -745,6 +753,7 @@ impl Default for SandboxConfig {
             tmpfs_mb: default_tmpfs_mb(),
             registries: default_registries(),
             egress_proxy_image: default_egress_image(),
+            dependency_cache: false,
         }
     }
 }

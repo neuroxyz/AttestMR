@@ -42,6 +42,8 @@ pub struct ContainerSandbox {
     runtime: RuntimeInfo,
     proxy: Option<ProxySetup>,
     redactor: Option<Redactor>,
+    /// Where install runs keep their package caches between runs.
+    dependency_cache: Option<std::path::PathBuf>,
 }
 
 impl ContainerSandbox {
@@ -57,6 +59,7 @@ impl ContainerSandbox {
                 .clone()
                 .map(ProxySetup::from_image),
             redactor: Some(redactor),
+            dependency_cache: None,
         })
     }
 
@@ -65,7 +68,13 @@ impl ContainerSandbox {
             runtime,
             proxy: None,
             redactor: None,
+            dependency_cache: None,
         }
+    }
+
+    pub fn with_dependency_cache(mut self, dir: std::path::PathBuf) -> Self {
+        self.dependency_cache = Some(dir);
+        self
     }
 
     pub fn with_proxy(mut self, proxy: ProxySetup) -> Self {
@@ -453,6 +462,31 @@ impl Drop for Cleanup {
 #[async_trait]
 impl Sandbox for ContainerSandbox {
     async fn run(&self, spec: &SandboxSpec) -> Result<Output, SandboxError> {
+        // Only install runs (registry access) read or fill the cache.
+        let cache = match (&self.dependency_cache, &spec.network) {
+            (Some(root), Network::Registries(_)) => {
+                crate::dep_cache::key(&spec.workdir, &spec.image, &spec.command)
+                    .map(|k| (root.clone(), k))
+            }
+            _ => None,
+        };
+        if let Some((root, k)) = &cache {
+            if crate::dep_cache::restore(root, k, &spec.workdir) {
+                tracing::info!(key = %k, "restored the dependency cache");
+            }
+        }
+        let out = self.run_once(spec).await?;
+        if let Some((root, k)) = &cache {
+            if out.success() {
+                crate::dep_cache::save(root, k, &spec.workdir);
+            }
+        }
+        Ok(out)
+    }
+}
+
+impl ContainerSandbox {
+    async fn run_once(&self, spec: &SandboxSpec) -> Result<Output, SandboxError> {
         spec.validate()?;
         let id = uuid::Uuid::new_v4().simple().to_string();
         let name = format!("pg-sbx-{id}");

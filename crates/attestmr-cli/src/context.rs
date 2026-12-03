@@ -145,10 +145,18 @@ impl Context {
     /// without provider API keys.
     pub async fn sandbox(&self) -> Arc<dyn Sandbox> {
         match ContainerSandbox::from_config(&self.config.sandbox, self.redactor.clone()).await {
-            Ok(s) => Arc::new(s),
+            Ok(s) => Arc::new(self.with_cache(s)),
             Err(e) => Arc::new(UnavailableSandbox {
                 reason: e.to_string(),
             }),
+        }
+    }
+
+    fn with_cache(&self, s: ContainerSandbox) -> ContainerSandbox {
+        if self.config.sandbox.dependency_cache {
+            s.with_dependency_cache(self.data_dir.join("cache").join("deps"))
+        } else {
+            s
         }
     }
 
@@ -160,7 +168,7 @@ impl Context {
         )
         .await
         {
-            Ok(s) => Arc::new(s),
+            Ok(s) => Arc::new(self.with_cache(s)),
             Err(e) => Arc::new(UnavailableSandbox {
                 reason: e.to_string(),
             }),

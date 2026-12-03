@@ -1698,6 +1698,11 @@
           "format": "double",
           "type": "number"
         },
+        "dependency_cache": {
+          "default": false,
+          "description": "Keep package caches (pip, uv, npm, Maven, Gradle, Composer, Go) between\nruns under the data directory, keyed by the image, the install command\nand every manifest and lock file. Entries are written once and never\nchanged. Code that runs during installation can write into the entry\nits run creates, so turn this on where merge requests come from\npeople the team trusts.",
+          "type": "boolean"
+        },
         "egress_proxy_image": {
           "default": "ghcr.io/neuroxyz/attestmr:0.1.0",
           "description": "Image that runs the egress proxy for allow-listed network steps; the\nattestmr image of this release by default. Empty turns those steps off.",
@@ -2233,6 +2238,7 @@
       "$ref": "#/$defs/SandboxConfig",
       "default": {
         "cpus": 2.0,
+        "dependency_cache": false,
         "egress_proxy_image": "ghcr.io/neuroxyz/attestmr:0.1.0",
         "images": {
           "cpp": "ghcr.io/neuroxyz/attestmr-sandbox-cpp:0.1.0",
