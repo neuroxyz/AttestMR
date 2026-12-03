@@ -75,6 +75,72 @@ fn is_test(path: &str) -> bool {
         || name.contains(".spec.")
 }
 
+/// The changed functions in full, any language, numbered as in the file.
+pub fn changed_definitions(head: &Path, changed: &attestmr_analysis::diff::ChangedLines) -> String {
+    let mut defs = String::new();
+    for (file, lines) in &changed.files {
+        let Ok(src) = std::fs::read_to_string(head.join(file)) else {
+            continue;
+        };
+        let spans = attestmr_analysis::rules::function_spans(file, &src);
+        let all: Vec<&str> = src.lines().collect();
+        for (name, start, end) in &spans {
+            if !lines.iter().any(|l| l >= start && l <= end) {
+                continue;
+            }
+            // Innermost only, so a class does not repeat its changed method.
+            if spans.iter().any(|(n2, s2, e2)| {
+                n2 != name
+                    && s2 >= start
+                    && e2 <= end
+                    && (s2, e2) != (start, end)
+                    && lines.iter().any(|l| l >= s2 && l <= e2)
+            }) {
+                continue;
+            }
+            let body: String = all
+                .iter()
+                .enumerate()
+                .skip(*start as usize - 1)
+                .take((end - start + 1) as usize)
+                .map(|(i, l)| format!("{:>5} {l}\n", i + 1))
+                .collect();
+            defs.push_str(&format!("# {file} — {name}\n{body}\n"));
+        }
+    }
+    defs
+}
+
+/// The reviewers' context from the code map: changed code, impact, call
+/// sites and called contracts, each within its share of the budget. Falls
+/// back to [`related_context`] without a map.
+pub fn packed_context(
+    head: &Path,
+    changed: &attestmr_analysis::diff::ChangedLines,
+    map: &attestmr_analysis::codemap::CodeMap,
+    budget: usize,
+) -> (String, String) {
+    if map.impacts.is_empty() {
+        return related_context(head, changed, budget);
+    }
+    let defs = changed_definitions(head, changed);
+    let context = attestmr_analysis::codemap::pack(map, &defs, budget);
+    let mut tests = String::new();
+    for site in map
+        .impacts
+        .iter()
+        .flat_map(|i| i.call_sites.iter())
+        .filter(|s| s.test)
+    {
+        let l = format!("{}:{} {}\n", site.file, site.line, site.text);
+        if tests.len() + l.len() > budget {
+            break;
+        }
+        tests.push_str(&l);
+    }
+    (context, tests)
+}
+
 /// Definitions around changed lines, then lines elsewhere that use them.
 pub fn related_context(
     head: &Path,
@@ -181,11 +247,20 @@ that counts queries or calls (Django assertNumQueries, a counting mock of the re
 and fails because the count grows with the number of items.\n\
 - Broken existing behaviour: callers of a changed or removed function, changed defaults, return types or error \
 handling that existing code relies on. The related code lists call sites; prove it with a test of the existing caller.\n\
+- Who depends on it: the impact map lists each changed function's callers up to the entry points (routes, \
+controllers, jobs) and the tests that reach it. A changed function on a path users take with no test reaching it \
+is where a silent break hides; trace the callers' expectations there first.\n\
 - Fit with the codebase: the repository map shows its structure. Report (as maintainability) logic placed in the wrong \
 layer or a new helper that duplicates an existing one, naming the existing file.\n\
 The earlier findings contain leads from a static scan (blind_spots): queries in loops, lazy ORM associations read per \
 row (Hibernate/JPA, Entity Framework, Eloquent, Django, Rails), whole-table loads, removed functions still called, \
-duplicated helpers. Confirm each with proof or ignore it; a lead alone is not a finding.";
+duplicated helpers, SQL built from values and file paths from callers. Confirm each with proof or ignore it; a lead alone is not \
+a finding.\n\
+- Business rules: rule_changes lists rules this change alters inside existing functions (a threshold, a boundary, a \
+condition, a default, an error, a removed check or effect), with pinned=false when the old rule still passes every \
+related test. Compare each with the requirements and the merge request's description. A change they do not ask for \
+that alters what users, money, stock, permissions or stored data get is a likely silent break: prove it with a \
+FailingTest that pins the old behaviour an existing caller relies on.";
 
 /// The reviewer prompt. Everything but the rules is data.
 pub fn render(input: &ReviewInput) -> (String, String) {

@@ -4,6 +4,7 @@ pub mod api_diff;
 pub mod backtest;
 pub mod blindspots;
 pub mod cheating;
+pub mod codemap;
 pub mod diff;
 pub mod generated;
 pub mod inject;
@@ -15,7 +16,9 @@ pub mod privacy;
 pub mod project;
 pub mod risk;
 pub mod rng;
+pub mod rules;
 pub mod scope;
+pub mod security_leads;
 pub mod syntax;
 
 pub use interface::{public_interface, InterfaceSummary, Symbol, SymbolKind};

@@ -312,6 +312,55 @@ pub async fn prepare(repo: &Path, mr: &Mr, budget: usize) -> anyhow::Result<Prep
     })
 }
 
+/// The static leads AttestMR shows next to its review (N+1, broken callers,
+/// duplicated helpers, whole-table loads, SQL and path leads), as comments.
+pub fn lead_comments(repo: &Path, mr: &Mr) -> anyhow::Result<Vec<Comment>> {
+    let files = attestmr_analysis::diff::file_versions(repo, &mr.base, &mr.head)?;
+    let changed = attestmr_analysis::diff::changed_lines(repo, &mr.base, &mr.head)?;
+    let sources = attestmr_analysis::scope::blindspot_sources(repo, &mr.head, &files, 64 << 20);
+    let spots = attestmr_analysis::blindspots::analyse(&files, &changed, &sources);
+    let lead = |file: &str, line: u32, category: &str, text: String| Comment {
+        file: file.to_owned(),
+        line,
+        category: category.to_owned(),
+        source: "lead".into(),
+        proven: false,
+        kind: None,
+        text,
+    };
+    let mut out = Vec::new();
+    for l in &spots.query_loops {
+        out.push(lead(&l.file, l.line, "performance", l.evidence.clone()));
+    }
+    for u in &spots.unbounded_queries {
+        out.push(lead(&u.file, u.line, "performance", u.evidence.clone()));
+    }
+    for s in &spots.security {
+        out.push(lead(&s.file, s.line, "security", s.evidence.clone()));
+    }
+    for b in &spots.broken_callers {
+        for at in &b.called_at {
+            let (file, line) = at.rsplit_once(':').unwrap_or((at, "0"));
+            out.push(lead(
+                file,
+                line.parse().unwrap_or(0),
+                "correctness",
+                format!("{} removed or changed", b.symbol),
+            ));
+        }
+    }
+    for d in &spots.duplicates {
+        let (file, line) = d.added_at.rsplit_once(':').unwrap_or((&d.added_at, "0"));
+        out.push(lead(
+            file,
+            line.parse().unwrap_or(0),
+            "maintainability",
+            format!("duplicates {}", d.existing),
+        ));
+    }
+    Ok(out)
+}
+
 /// The cheating detector on the MR's changed files.
 pub fn cheat_comments(repo: &Path, mr: &Mr) -> anyhow::Result<Vec<Comment>> {
     let files: Vec<FileVersions> =
@@ -460,6 +509,7 @@ async fn run_inner(
         if system != System::S6 {
             result.comments.extend(cheat_comments(env.repo, mr)?);
         }
+        result.comments.extend(lead_comments(env.repo, mr)?);
         let mut skipped = Vec::new();
         result
             .comments

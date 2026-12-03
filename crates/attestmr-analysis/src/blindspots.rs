@@ -71,14 +71,22 @@ pub struct BlindSpots {
     /// Queries that load a whole table.
     #[serde(default)]
     pub unbounded_queries: Vec<crate::orm::UnboundedQuery>,
+    /// SQL built from values, file paths built from parameters.
+    #[serde(default)]
+    pub security: Vec<crate::security_leads::SecurityLead>,
     pub broken_callers: Vec<BrokenCaller>,
     pub duplicates: Vec<Duplicate>,
+    /// Business rules changed inside existing functions; for a person to
+    /// confirm, not problems in themselves, so not counted by `is_empty`.
+    #[serde(default)]
+    pub rule_changes: Vec<crate::rules::RuleChange>,
 }
 
 impl BlindSpots {
     pub fn is_empty(&self) -> bool {
         self.query_loops.is_empty()
             && self.unbounded_queries.is_empty()
+            && self.security.is_empty()
             && self.broken_callers.is_empty()
             && self.duplicates.is_empty()
     }
@@ -98,7 +106,7 @@ pub fn is_source(path: &str) -> bool {
     SOURCE_EXTENSIONS.contains(&ext(path))
 }
 
-pub(crate) fn is_test_path(path: &str) -> bool {
+pub fn is_test_path(path: &str) -> bool {
     let lower = path.to_ascii_lowercase();
     let name = lower.rsplit('/').next().unwrap_or(&lower);
     lower.split('/').any(|c| {
@@ -386,7 +394,7 @@ fn first_match(regexes: &[Regex], line: &str) -> bool {
 /// a changed line.
 /// Folders of code that runs once or offline (data seeding, fixtures,
 /// scripts, migrations), where a query per item is how it is written.
-pub(crate) fn batch_or_dev_path(path: &str) -> bool {
+pub fn batch_or_dev_path(path: &str) -> bool {
     path.split('/').rev().skip(1).any(|d| {
         matches!(
             d.to_ascii_lowercase().as_str(),
@@ -563,38 +571,40 @@ fn lazy_loads(
     out
 }
 
-static DEFINITIONS: LazyLock<Vec<(&'static [&'static str], Regex)>> = LazyLock::new(|| {
-    let defs: &[(&[&str], &str)] = &[
-        // `def f(`, and Python 3.12's generic `def f[T](`
-        (&["py"], r"^\s*(?:async\s+)?def\s+(\w+)\s*[\[(]"),
-        (&["rb"], r"^\s*def\s+(?:self\.)?(\w+[?!]?)"),
-        (&["go"], r"^func\s+(?:\([^)]*\)\s*)?(\w+)\s*[\[(]"),
-        (&["rs"], r"\bfn\s+(\w+)\s*[<(]"),
-        (&["php"], r"\bfunction\s+(\w+)\s*\("),
-        (
-            &["kt", "kts"],
-            r"\bfun\s+(?:<[^>]*>\s*)?(?:[\w.]+\.)?(\w+)\s*\(",
-        ),
-        (&["swift"], r"\bfunc\s+(\w+)\s*[<(]"),
-        (
-            &["js", "jsx", "mjs", "cjs", "ts", "tsx", "mts", "cts"],
-            r"(?:\bfunction\s*\*?\s+(\w+)\s*[<(]|^\s*(?:export\s+)?(?:const|let|var)\s+(\w+)\s*=\s*(?:async\s+)?(?:function\b|\([^)]*\)\s*(?::[^=]+)?=>|\w+\s*=>))",
-        ),
-        (
-            &["java", "cs", "dart", "scala"],
-            r"^\s*(?:(?:public|private|protected|internal|static|final|abstract|override|virtual|async|synchronized|sealed|partial|def)\s+)+[\w<>\[\],.?]+\s+(\w+)\s*\(",
-        ),
-        // Interface and abstract methods, often written without modifiers:
-        // `List<PetType> findPetTypes();`
-        (
-            &["java", "cs", "dart"],
-            r"^\s*(?:@\w+(?:\([^)]*\))?\s+)*[\w<>\[\],.?]+\s+(\w+)\s*\([^)]*\)\s*(?:throws\s+[\w.,\s]+)?;",
-        ),
-    ];
-    defs.iter()
-        .filter_map(|(exts, p)| Regex::new(p).ok().map(|r| (*exts, r)))
-        .collect()
-});
+pub(crate) static DEFINITIONS: LazyLock<Vec<(&'static [&'static str], Regex)>> = LazyLock::new(
+    || {
+        let defs: &[(&[&str], &str)] = &[
+            // `def f(`, and Python 3.12's generic `def f[T](`
+            (&["py"], r"^\s*(?:async\s+)?def\s+(\w+)\s*[\[(]"),
+            (&["rb"], r"^\s*def\s+(?:self\.)?(\w+[?!]?)"),
+            (&["go"], r"^func\s+(?:\([^)]*\)\s*)?(\w+)\s*[\[(]"),
+            (&["rs"], r"\bfn\s+(\w+)\s*[<(]"),
+            (&["php"], r"\bfunction\s+(\w+)\s*\("),
+            (
+                &["kt", "kts"],
+                r"\bfun\s+(?:<[^>]*>\s*)?(?:[\w.]+\.)?(\w+)\s*\(",
+            ),
+            (&["swift"], r"\bfunc\s+(\w+)\s*[<(]"),
+            (
+                &["js", "jsx", "mjs", "cjs", "ts", "tsx", "mts", "cts"],
+                r"(?:\bfunction\s*\*?\s+(\w+)\s*[<(]|^\s*(?:export\s+)?(?:const|let|var)\s+(\w+)\s*=\s*(?:async\s+)?(?:function\b|\([^)]*\)\s*(?::[^=]+)?=>|\w+\s*=>))",
+            ),
+            (
+                &["java", "cs", "dart", "scala"],
+                r"^\s*(?:(?:public|private|protected|internal|static|final|abstract|override|virtual|async|synchronized|sealed|partial|def)\s+)+[\w<>\[\],.?]+\s+(\w+)\s*\(",
+            ),
+            // Interface and abstract methods, often written without modifiers:
+            // `List<PetType> findPetTypes();`
+            (
+                &["java", "cs", "dart"],
+                r"^\s*(?:@\w+(?:\([^)]*\))?\s+)*[\w<>\[\],.?]+\s+(\w+)\s*\([^)]*\)\s*(?:throws\s+[\w.,\s]+)?;",
+            ),
+        ];
+        defs.iter()
+            .filter_map(|(exts, p)| Regex::new(p).ok().map(|r| (*exts, r)))
+            .collect()
+    },
+);
 
 /// Names defined in a file, with their lines.
 fn defined(path: &str, src: &str) -> BTreeMap<String, u32> {
@@ -1133,12 +1143,14 @@ pub fn analyse(
     BlindSpots {
         query_loops: loops,
         unbounded_queries: crate::orm::unbounded_queries(files, changed),
+        security: crate::security_leads::security_leads(files, changed),
         broken_callers: {
             let mut b = broken_callers(files, head_sources);
             b.extend(signature_breaks(files, head_sources));
             b
         },
         duplicates: duplicates(files, head_sources),
+        rule_changes: crate::rules::rule_changes(files, changed),
     }
 }
 

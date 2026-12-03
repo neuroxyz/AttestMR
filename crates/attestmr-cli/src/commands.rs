@@ -1608,6 +1608,7 @@ pub fn check(
             "{} lead(s) reviews often miss (not blocking; worth a look)",
             spots.query_loops.len()
                 + spots.unbounded_queries.len()
+                + spots.security.len()
                 + spots.broken_callers.len()
                 + spots.duplicates.len()
         )?;
@@ -1617,6 +1618,17 @@ pub fn check(
                 attestmr_analysis::blindspots::CallKind::Remote => "remote call in a loop",
                 attestmr_analysis::blindspots::CallKind::LazyLoad => "lazy load in a loop (N+1)",
                 attestmr_analysis::blindspots::CallKind::EagerPerRow => "eager load per row (N+1)",
+            };
+            writeln!(out, "  {what:<26} {}:{}  {}", l.file, l.line, l.evidence)?;
+        }
+        for l in &spots.security {
+            let what = match l.kind {
+                attestmr_analysis::security_leads::SecurityLeadKind::SqlFromValue => {
+                    "SQL built from a value"
+                }
+                attestmr_analysis::security_leads::SecurityLeadKind::PathFromParameter => {
+                    "unchecked path from caller"
+                }
             };
             writeln!(out, "  {what:<26} {}:{}  {}", l.file, l.line, l.evidence)?;
         }
@@ -1652,6 +1664,36 @@ pub fn check(
                 out,
                 "  {:<26} {} at {} (existing: {})",
                 "duplicates a helper", d.name, d.added_at, d.existing
+            )?;
+        }
+    }
+    let map = attestmr_analysis::codemap::build(repo, base, head, &changed);
+    let impact = attestmr_analysis::codemap::summary_lines(&map);
+    if !impact.is_empty() {
+        writeln!(
+            out,
+            "\nwho depends on the changed code ({} not reached by any test)",
+            map.untested().len()
+        )?;
+        for l in &impact {
+            writeln!(out, "  {l}")?;
+        }
+    }
+    if !spots.rule_changes.is_empty() {
+        writeln!(
+            out,
+            "\n{} business rule(s) changed in existing code (confirm each is intended; the review checks whether a test notices)",
+            spots.rule_changes.len()
+        )?;
+        for c in &spots.rule_changes {
+            writeln!(
+                out,
+                "  {:<26} {}:{} {}  {}",
+                c.kind.describe(),
+                c.file,
+                c.line,
+                c.function,
+                attestmr_analysis::rules::summary(c)
             )?;
         }
     }

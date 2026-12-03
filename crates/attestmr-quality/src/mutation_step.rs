@@ -150,6 +150,7 @@ async fn builtin(
     target: &ChangedLines,
     sampled: Option<String>,
     timeout_secs: u64,
+    given: Option<Vec<crate::builtin_mutation::Candidate>>,
 ) -> Result<serde_json::Value, StepError> {
     use crate::builtin_mutation::{candidates, mutant, status, MAX_MUTANTS};
     if project.test_commands.is_empty() {
@@ -231,24 +232,30 @@ async fn builtin(
             serde_json::json!({"tool": MutationTool::Builtin, "error": "the tests fail without any mutation"}),
         );
     }
-    // Spread the cap over the files, so one large file does not take it all.
-    let mut per_file: Vec<Vec<crate::builtin_mutation::Candidate>> = target
-        .files
-        .iter()
-        .filter_map(|(f, lines)| {
-            std::fs::read_to_string(work.join(f))
-                .ok()
-                .map(|c| candidates(f, &c, lines))
-        })
-        .collect();
-    let mut chosen = Vec::new();
-    while chosen.len() < MAX_MUTANTS && per_file.iter().any(|v| !v.is_empty()) {
-        for v in per_file.iter_mut() {
-            if !v.is_empty() && chosen.len() < MAX_MUTANTS {
-                chosen.push(v.remove(0));
+    let chosen = match given {
+        Some(given) => given,
+        None => {
+            // Spread the cap over the files, so one large file does not take it all.
+            let mut per_file: Vec<Vec<crate::builtin_mutation::Candidate>> = target
+                .files
+                .iter()
+                .filter_map(|(f, lines)| {
+                    std::fs::read_to_string(work.join(f))
+                        .ok()
+                        .map(|c| candidates(f, &c, lines))
+                })
+                .collect();
+            let mut chosen = Vec::new();
+            while chosen.len() < MAX_MUTANTS && per_file.iter().any(|v| !v.is_empty()) {
+                for v in per_file.iter_mut() {
+                    if !v.is_empty() && chosen.len() < MAX_MUTANTS {
+                        chosen.push(v.remove(0));
+                    }
+                }
             }
+            chosen
         }
-    }
+    };
     let started = std::time::Instant::now();
     let mut mutants = Vec::new();
     let mut timed_out = false;
@@ -282,7 +289,110 @@ async fn builtin(
     let mut out = summary(&report);
     // Survivors mean "the related tests missed it" when the suite was narrowed.
     out["tests"] = serde_json::json!(if narrowed { "related" } else { "all" });
+    out["statuses"] =
+        serde_json::json!(report.mutants.iter().map(|m| m.status).collect::<Vec<_>>());
     Ok(out)
+}
+
+/// Most changed rules put back per run; each is one run of the related tests.
+const MAX_RULES: usize = 12;
+
+/// Each business rule the change alters, put back to its old version alone,
+/// with the related tests run against it: when they still pass, no test
+/// tells the old rule from the new one, and a silent change would go
+/// unnoticed. None when no rule changed.
+#[allow(clippy::too_many_arguments)]
+async fn rule_pins(
+    s: &CodeServices,
+    project: &attestmr_core::config::ProjectConfig,
+    services: &[attestmr_sandbox::ServiceSpec],
+    language: Language,
+    image: &str,
+    (repo, base, branch): (&Path, &str, &str),
+    all: &ChangedLines,
+    source: &ChangedLines,
+    timeout_secs: u64,
+) -> Result<Option<serde_json::Value>, StepError> {
+    let files = attestmr_analysis::diff::file_versions(repo, base, branch).map_err(failed)?;
+    let mut changes = attestmr_analysis::rules::rule_changes(&files, all);
+    changes.retain(|c| source.files.contains_key(&c.file));
+    if changes.is_empty() {
+        return Ok(None);
+    }
+    let listed = |c: &attestmr_analysis::rules::RuleChange, pinned: serde_json::Value| {
+        serde_json::json!({
+            "file": c.file, "line": c.line, "function": c.function, "kind": c.kind,
+            "before": c.before, "after": c.after, "pinned": pinned,
+        })
+    };
+    let checkable: Vec<usize> = changes
+        .iter()
+        .enumerate()
+        .filter(|(_, c)| c.reverted.is_some())
+        .map(|(i, _)| i)
+        .take(MAX_RULES)
+        .collect();
+    let given: Vec<crate::builtin_mutation::Candidate> = checkable
+        .iter()
+        .filter_map(|&i| {
+            let c = &changes[i];
+            Some(crate::builtin_mutation::Candidate {
+                file: c.file.clone(),
+                line: c.line,
+                description: format!(
+                    "{}: {}",
+                    c.kind.describe(),
+                    attestmr_analysis::rules::summary(c)
+                ),
+                mutated: c.reverted.clone()?,
+            })
+        })
+        .collect();
+    let mut result = serde_json::json!({});
+    let mut pinned: BTreeMap<usize, serde_json::Value> = BTreeMap::new();
+    if !given.is_empty() {
+        let tmp = tempfile::tempdir().map_err(failed)?;
+        let work = tmp.path().join("work");
+        clone_branch(repo, branch, &work).await.map_err(failed)?;
+        let r = builtin(
+            s,
+            project,
+            services,
+            language,
+            image,
+            &work,
+            source,
+            None,
+            timeout_secs,
+            Some(given),
+        )
+        .await?;
+        if let Some(e) = r["error"].as_str() {
+            result["error"] = e.into();
+        }
+        result["tests"] = r["tests"].clone();
+        for (k, status) in r["statuses"].as_array().into_iter().flatten().enumerate() {
+            let v = match status.as_str() {
+                Some("killed") => serde_json::Value::Bool(true),
+                Some("survived") => serde_json::Value::Bool(false),
+                _ => serde_json::Value::Null,
+            };
+            if let Some(&i) = checkable.get(k) {
+                pinned.insert(i, v);
+            }
+        }
+    }
+    result["changes"] = changes
+        .iter()
+        .enumerate()
+        .map(|(i, c)| {
+            listed(
+                c,
+                pinned.get(&i).cloned().unwrap_or(serde_json::Value::Null),
+            )
+        })
+        .collect();
+    Ok(Some(result))
 }
 
 #[async_trait]
@@ -296,7 +406,8 @@ impl StepHandler for MutationStep {
             .and_then(|r| r.output.as_ref())
             .and_then(|o| o["mutation_required"].as_bool())
             .unwrap_or(false);
-        if !policy.enabled && !required_by_risk {
+        let mutate = policy.enabled || required_by_risk;
+        if !mutate && !policy.rules {
             return Ok(StepOutcome::Skipped {
                 reason: "mutation testing is not enabled and not required by risk routing".into(),
             });
@@ -333,6 +444,46 @@ impl StepHandler for MutationStep {
                 reason: "no project language configured".into(),
             });
         };
+        let image = s
+            .config
+            .sandbox
+            .images
+            .get(&language)
+            .cloned()
+            .ok_or_else(|| failed(format!("no sandbox image for {language:?}")))?;
+        let rules = if policy.rules {
+            rule_pins(
+                s,
+                &project,
+                &services,
+                language,
+                &image,
+                (&repo, &ctx.run.base_ref, &branch),
+                &all,
+                &source,
+                policy.timeout_secs,
+            )
+            .await?
+        } else {
+            None
+        };
+        if !mutate {
+            let Some(rules) = rules else {
+                return Ok(StepOutcome::Skipped {
+                    reason: "mutation testing is not enabled and no business rule changed".into(),
+                });
+            };
+            let payload = serde_json::json!({ "rules": rules });
+            ctx.store
+                .append_event(
+                    ctx.run.id,
+                    Some(StepKind::Mutation),
+                    "mutation.report",
+                    &payload,
+                )
+                .await?;
+            return Ok(StepOutcome::Completed(payload));
+        }
         let (target, sampled) = sample(&source, policy.max_changed_lines);
         let shard = sampled
             .as_ref()
@@ -344,14 +495,6 @@ impl StepHandler for MutationStep {
             let key = std::env::var(&s.config.policy.hidden_tests.seal_key_env).ok();
             read_suite(&s.data_dir, &ctx.run.id.to_string(), key.as_deref()).map_err(failed)?
         };
-        let image = s
-            .config
-            .sandbox
-            .images
-            .get(&language)
-            .cloned()
-            .ok_or_else(|| failed(format!("no sandbox image for {language:?}")))?;
-
         let mut results = BTreeMap::new();
         for which in [Suite::Visible, Suite::Hidden] {
             if which == Suite::Hidden && suite.is_none() {
@@ -377,6 +520,7 @@ impl StepHandler for MutationStep {
                         &target,
                         sampled.clone(),
                         policy.timeout_secs,
+                        None,
                     )
                     .await?;
                     results.insert("visible", r);
@@ -448,6 +592,7 @@ impl StepHandler for MutationStep {
             "visible": results.get("visible"),
             "hidden": results.get("hidden"),
             "sampled": sampled,
+            "rules": rules,
         });
         ctx.store
             .append_event(

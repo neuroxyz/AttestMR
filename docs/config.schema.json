@@ -840,6 +840,11 @@
           "minimum": 0,
           "type": "integer"
         },
+        "rules": {
+          "default": true,
+          "description": "Put back each business rule the change alters (a threshold, a\nboundary, a check, an effect) one at a time and run the related\ntests, to show which changed rules no test notices. Runs even when\nmutation testing is off; needs `test_commands`.",
+          "type": "boolean"
+        },
         "scope": {
           "$ref": "#/$defs/MutationScope",
           "default": "related",
@@ -1019,6 +1024,7 @@
           "default": {
             "enabled": false,
             "max_changed_lines": 300,
+            "rules": true,
             "scope": "related",
             "timeout_secs": 1800
           }
@@ -2116,6 +2122,7 @@
         "mutation": {
           "enabled": false,
           "max_changed_lines": 300,
+          "rules": true,
           "scope": "related",
           "timeout_secs": 1800
         },

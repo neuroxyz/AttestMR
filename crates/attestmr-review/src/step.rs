@@ -16,7 +16,7 @@ use attestmr_spec::SpecDir;
 use attestmr_workers::step::{agent_attempt, open_worktree, CodeServices};
 
 use crate::debate::{debate, tally, Reviewers, Tier, TieredFinding};
-use crate::inputs::{check_reviewer_independence, related_context, ReviewInput};
+use crate::inputs::{check_reviewer_independence, packed_context, ReviewInput};
 use crate::model::Proof;
 use crate::verify::{counterexample_test, SandboxRunner};
 
@@ -199,8 +199,16 @@ impl StepHandler for ReviewStep {
             .await
             .map_err(failed)?;
             let changed = changed_lines(&repo, &ctx.run.base_ref, &branch).map_err(failed)?;
+            let map: attestmr_analysis::codemap::CodeMap = ctx
+                .run
+                .step(StepKind::Risk)
+                .and_then(|st| st.output.as_ref().map(|o| o["impact"].clone()))
+                .and_then(|v| serde_json::from_value(v).ok())
+                .unwrap_or_else(|| {
+                    attestmr_analysis::codemap::build(&repo, &ctx.run.base_ref, &branch, &changed)
+                });
             let (context, mut visible_tests) =
-                related_context(&head_dir, &changed, policy.context_budget_chars);
+                packed_context(&head_dir, &changed, &map, policy.context_budget_chars);
             for file in changed.files.keys().filter(|f| f.contains("test")) {
                 if let Ok(t) = std::fs::read_to_string(head_dir.join(file)) {
                     visible_tests.push_str(&format!("\n# {file}\n{t}"));
@@ -211,6 +219,14 @@ impl StepHandler for ReviewStep {
                 .step(StepKind::Risk)
                 .and_then(|st| st.output.clone())
                 .unwrap_or_default();
+            // With the mutation step's verdict on each, when it ran.
+            let rule_changes = ctx
+                .run
+                .step(StepKind::Mutation)
+                .and_then(|st| st.output.clone())
+                .map(|o| o["rules"]["changes"].clone())
+                .filter(|v| v.is_array())
+                .unwrap_or_else(|| risk["blind_spots"]["rule_changes"].clone());
             let symbols: Vec<String> =
                 serde_json::from_value(risk["changed_symbols"].clone()).unwrap_or_default();
             let files: Vec<String> = changed.files.keys().cloned().collect();
@@ -289,7 +305,7 @@ impl StepHandler for ReviewStep {
                 diff,
                 context,
                 visible_tests,
-                prior_findings: serde_json::json!({ "cheating": cheat["findings"], "security": security["findings"], "packages": security["packages"], "personal_data_flows": privacy, "blind_spots": risk["blind_spots"] }).to_string(),
+                prior_findings: serde_json::json!({ "cheating": cheat["findings"], "security": security["findings"], "packages": security["packages"], "personal_data_flows": privacy, "blind_spots": risk["blind_spots"], "rule_changes": rule_changes }).to_string(),
                 history_notes: serde_json::to_string(&notes).unwrap_or_default(),
                 conventions: attestmr_learn::conventions::ConventionStore::new(&s.code.data_dir, &repo)
                     .active()

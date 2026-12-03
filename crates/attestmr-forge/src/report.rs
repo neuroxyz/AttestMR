@@ -617,14 +617,22 @@ pub fn render(input: &ReportInput) -> Report {
         .get(&StepKind::Risk)
         .map(|r| r["blind_spots"].clone())
         .unwrap_or_default();
+    business_rules(&mut md, input, &spots);
+    impact(&mut md, input);
     let list = |k: &str| spots[k].as_array().cloned().unwrap_or_default();
-    let (loops, broken, dupes, unbounded) = (
+    let (loops, broken, dupes, unbounded, sec_leads) = (
         list("query_loops"),
         list("broken_callers"),
         list("duplicates"),
         list("unbounded_queries"),
+        list("security"),
     );
-    if !loops.is_empty() || !broken.is_empty() || !dupes.is_empty() || !unbounded.is_empty() {
+    if !loops.is_empty()
+        || !broken.is_empty()
+        || !dupes.is_empty()
+        || !unbounded.is_empty()
+        || !sec_leads.is_empty()
+    {
         md.push_str("### Often missed in review
 
 Found by a static scan of the changed lines, without a model. Each was handed to the reviewers to prove; only a proven one blocks.
@@ -661,6 +669,22 @@ Found by a static scan of the changed lines, without a model. Each was handed to
         }
         for (file, n) in per_file.iter().filter(|(_, n)| **n > 3) {
             let _ = writeln!(md, "- {} more in {}", n - 3, code(file));
+        }
+        for l in &sec_leads {
+            let what = match l["kind"].as_str() {
+                Some("sql_from_value") => "SQL built from a value instead of a parameter",
+                _ => "a file path from the caller with no check that it stays in its folder",
+            };
+            let _ = writeln!(
+                md,
+                "- {} {what}: {}",
+                code(&format!(
+                    "{}:{}",
+                    l["file"].as_str().unwrap_or(""),
+                    l["line"]
+                )),
+                code(l["evidence"].as_str().unwrap_or(""))
+            );
         }
         for u in &unbounded {
             let _ = writeln!(
@@ -1058,7 +1082,8 @@ Found by a static scan of the changed lines, without a model. Each was handed to
         md.push('\n');
     }
 
-    if !mutation.is_null() {
+    // The step may have only checked business rules, which have their own section.
+    if !mutation["visible"].is_null() || !mutation["hidden"].is_null() {
         md.push_str("### Mutation testing\n\n");
         for which in ["visible", "hidden"] {
             let m = &mutation[which];
@@ -1218,6 +1243,103 @@ Found by a static scan of the changed lines, without a model. Each was handed to
         blocking,
         inline,
     }
+}
+
+/// Who depends on the changed functions, and which no test reaches.
+fn impact(md: &mut String, input: &ReportInput) {
+    let Some(map) = input.steps.get(&StepKind::Risk).and_then(|r| {
+        serde_json::from_value::<attestmr_analysis::codemap::CodeMap>(r["impact"].clone()).ok()
+    }) else {
+        return;
+    };
+    let lines = attestmr_analysis::codemap::summary_lines(&map);
+    if lines.is_empty() {
+        return;
+    }
+    let untested = map.untested().len();
+    md.push_str("### Who depends on the changed code\n\n");
+    if untested > 0 {
+        let _ = writeln!(
+            md,
+            "**{untested} changed function(s) no test reaches**, directly or through their callers.\n"
+        );
+    }
+    for l in lines.iter().take(12) {
+        let _ = writeln!(md, "- {}", esc(l));
+    }
+    if lines.len() > 12 {
+        let _ = writeln!(md, "- {} more", lines.len() - 12);
+    }
+    md.push('\n');
+}
+
+/// Rules a change alters in existing code, with whether a test notices the
+/// old rule. Tests can all pass while one of these changes what users get.
+fn business_rules(md: &mut String, input: &ReportInput, spots: &Value) {
+    let checked = input
+        .steps
+        .get(&StepKind::Mutation)
+        .map(|m| m["rules"].clone())
+        .filter(|r| r["changes"].is_array());
+    let changes = checked
+        .as_ref()
+        .map(|r| r["changes"].clone())
+        .unwrap_or_else(|| spots["rule_changes"].clone());
+    let Some(changes) = changes.as_array().filter(|c| !c.is_empty()) else {
+        return;
+    };
+    let unpinned = changes.iter().filter(|c| c["pinned"] == false).count();
+    md.push_str("### Business rules this change alters\n\n");
+    if let Some(r) = &checked {
+        let tests = if r["tests"] == "related" {
+            "related"
+        } else {
+            "project's"
+        };
+        let verdict = if unpinned == 0 {
+            "Every rule checked is pinned by a test.".to_owned()
+        } else {
+            format!(
+                "**{unpinned} still pass{} every test with the old rule**: if the change was not meant, nothing would catch it. Confirm each against the requirements, or add a test.",
+                if unpinned == 1 { "es" } else { "" }
+            )
+        };
+        let _ = writeln!(
+            md,
+            "Each was put back to its old version alone and the {tests} tests run against it. {verdict}\n"
+        );
+    } else {
+        md.push_str("Confirm each is intended.\n\n");
+    }
+    for c in changes.iter().take(16) {
+        let kind = c["kind"].as_str().unwrap_or("").replace('_', " ");
+        let before = c["before"].as_str().unwrap_or("");
+        let after = c["after"].as_str().unwrap_or("");
+        let what = if after.is_empty() {
+            format!("{} removed", code(before))
+        } else {
+            format!("{} → {}", code(before), code(after))
+        };
+        let pin = match c["pinned"].as_bool() {
+            Some(true) => " — a test notices",
+            Some(false) => " — **no test notices**",
+            None => "",
+        };
+        let _ = writeln!(
+            md,
+            "- {} in {}, {kind}: {what}{pin}",
+            code(&format!(
+                "{}:{}",
+                c["file"].as_str().unwrap_or(""),
+                c["line"]
+            )),
+            code(c["function"].as_str().unwrap_or(""))
+        );
+    }
+    if changes.len() > 16 {
+        let _ = writeln!(md, "- {} more", changes.len() - 16);
+    }
+    md.push('\n');
 }
 
 fn join(v: &[usize]) -> String {

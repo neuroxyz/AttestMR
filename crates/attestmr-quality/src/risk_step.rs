@@ -101,6 +101,7 @@ impl StepHandler for RiskStep {
             "changed_symbols": report.changed_symbols,
             "sensitive_files": report.sensitive_files,
             "blind_spots": blind_spots,
+            "impact": attestmr_analysis::codemap::build(&repo, &ctx.run.base_ref, &branch, &changed),
         });
         ctx.store
             .append_event(ctx.run.id, Some(StepKind::Risk), "risk.score", &payload)

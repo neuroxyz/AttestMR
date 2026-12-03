@@ -1420,6 +1420,12 @@ pub struct MutationPolicy {
     /// that should catch it.
     #[serde(default)]
     pub scope: MutationScope,
+    /// Put back each business rule the change alters (a threshold, a
+    /// boundary, a check, an effect) one at a time and run the related
+    /// tests, to show which changed rules no test notices. Runs even when
+    /// mutation testing is off; needs `test_commands`.
+    #[serde(default = "default_true")]
+    pub rules: bool,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -1444,6 +1450,7 @@ impl Default for MutationPolicy {
             timeout_secs: default_mutation_timeout(),
             max_changed_lines: default_mutation_lines(),
             scope: MutationScope::default(),
+            rules: true,
         }
     }
 }
