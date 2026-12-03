@@ -37,6 +37,12 @@ pub struct Handler {
 }
 
 /// People who may trigger paid work or approve: the configured approvers.
+/// Whether `who` opened the merge request. An author the forge did not
+/// report matches nobody.
+fn is_author(who: &str, opened_by: &str) -> bool {
+    !opened_by.is_empty() && opened_by.eq_ignore_ascii_case(who)
+}
+
 fn may_run(ctx: &Context, author: &str) -> bool {
     ctx.config
         .policy
@@ -118,6 +124,7 @@ async fn review_job(
     project: String,
     mr: u64,
     fallback: Option<Fallback>,
+    only_author: Option<String>,
 ) -> Result<()> {
     let key = format!("{forge_name}/{project}!{mr}");
     let lock = REVIEW_LOCKS
@@ -136,7 +143,15 @@ async fn review_job(
         url: String::new(),
         node_id: None,
     };
-    let (head, base, title, description) = match open_mr.forge.fetch_change(&repo, &mref).await {
+    let fetched = open_mr.forge.fetch_change(&repo, &mref).await;
+    if let Some(who) = &only_author {
+        let opened_by = fetched.as_ref().map(|i| i.author.as_str()).unwrap_or("");
+        if !is_author(who, opened_by) {
+            tracing::warn!(%who, mr, "refused /attestmr review: not an approver and not the merge request's author");
+            return Ok(());
+        }
+    }
+    let (head, base, title, description) = match fetched {
         Ok(info) => {
             let (head, base) = attestmr_forge::change_refs(mr);
             (head, base, info.title, info.description)
@@ -190,6 +205,7 @@ impl Handler {
         project: String,
         mr: u64,
         fallback: Option<Fallback>,
+        only_author: Option<String>,
     ) -> Result<()> {
         let repo = match &self.starter {
             Some(st) => st.repo.clone(),
@@ -214,7 +230,15 @@ impl Handler {
                 dir
             }
         };
-        let job = review_job(self.ctx.clone(), repo, forge, project, mr, fallback);
+        let job = review_job(
+            self.ctx.clone(),
+            repo,
+            forge,
+            project,
+            mr,
+            fallback,
+            only_author,
+        );
         match self.mode {
             Mode::Inline => job.await,
             Mode::Background => {
@@ -279,11 +303,10 @@ impl Handler {
                     .collect();
                 let wants_run = cmds.iter().any(|c| matches!(c, Command::Run));
                 if cmds.iter().any(|c| matches!(c, Command::Review)) {
-                    if !may_run(&self.ctx, &author) {
-                        tracing::warn!(%author, "refused /attestmr review: not in [policy] spec_approvers or required_approvers");
-                        return Ok(());
-                    }
-                    return self.review(forge, project, mr, None).await;
+                    // Approvers may ask on any merge request; anyone else
+                    // only on their own, which the forge confirms.
+                    let only_author = (!may_run(&self.ctx, &author)).then(|| author.clone());
+                    return self.review(forge, project, mr, None, only_author).await;
                 }
                 if wants_run && !may_run(&self.ctx, &author) {
                     tracing::warn!(%author, "refused /attestmr run: not in [policy] spec_approvers or required_approvers");
@@ -375,6 +398,7 @@ impl Handler {
                         title,
                         description,
                     }),
+                    None,
                 )
                 .await
             }
@@ -651,6 +675,13 @@ pub async fn run_ci_event(ctx: Context, starter: Starter) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn only_the_merge_requests_own_author_may_ask_without_being_an_approver() {
+        assert!(super::is_author("alice", "Alice"));
+        assert!(!super::is_author("mallory", "alice"));
+        assert!(!super::is_author("alice", ""));
+    }
+
     use super::*;
     use std::collections::HashMap;
 

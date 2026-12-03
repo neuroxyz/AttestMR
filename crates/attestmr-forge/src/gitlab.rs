@@ -172,6 +172,11 @@ impl Forge for GitLab {
             head_sha: v["sha"].as_str().unwrap_or("").to_owned(),
             base_ref: v["target_branch"].as_str().unwrap_or("").to_owned(),
             draft: v["draft"] == true || v["work_in_progress"] == true,
+            author: v
+                .pointer("/author/username")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_owned(),
         };
         if info.base_ref.is_empty() {
             return Err(ForgeError::Config(format!(

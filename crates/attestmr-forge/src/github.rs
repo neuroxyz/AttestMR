@@ -277,6 +277,11 @@ impl Forge for GitHub {
                 .unwrap_or("")
                 .to_owned(),
             draft: v["draft"] == true,
+            author: v
+                .pointer("/user/login")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_owned(),
         };
         if info.base_ref.is_empty() {
             return Err(ForgeError::Config(format!(

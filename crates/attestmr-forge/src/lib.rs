@@ -46,6 +46,9 @@ pub struct MrInfo {
     pub head_sha: String,
     pub base_ref: String,
     pub draft: bool,
+    /// Who opened it, as the forge's comment events name people.
+    #[serde(default)]
+    pub author: String,
 }
 
 /// Where `fetch_change` puts a merge request's head and base, in a repository

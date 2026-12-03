@@ -254,6 +254,11 @@ impl Forge for AzureDevOps {
                 .to_owned(),
             base_ref: branch("targetRefName"),
             draft: v["isDraft"] == true,
+            author: v
+                .pointer("/createdBy/uniqueName")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_owned(),
         };
         if info.base_ref.is_empty() {
             return Err(ForgeError::Config(format!(

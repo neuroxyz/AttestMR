@@ -195,6 +195,11 @@ impl Forge for Bitbucket {
                 .unwrap_or("")
                 .to_owned(),
             draft: v["draft"] == true,
+            author: v
+                .pointer("/author/nickname")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_owned(),
         };
         let head_branch = v
             .pointer("/source/branch/name")
