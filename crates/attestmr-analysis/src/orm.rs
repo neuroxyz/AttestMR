@@ -476,6 +476,22 @@ pub fn lazy_associations(
             by_lang.entry(lang).or_default().push((l, re.clone()));
         }
     }
+    // Each entity's name pattern, compiled once for all files.
+    let entity_res: BTreeMap<&str, Option<Regex>> = lazy
+        .iter()
+        .map(|l| l.entity.as_str())
+        .filter(|e| !e.is_empty())
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .map(|e| {
+            let alts = e
+                .split('|')
+                .map(regex::escape)
+                .collect::<Vec<_>>()
+                .join("|");
+            (e, Regex::new(&format!(r"\b(?:{alts})\b")).ok())
+        })
+        .collect();
     let mut out = Vec::new();
     for f in files {
         let (Some(head), Some(touched)) = (&f.head, changed.files.get(&f.path)) else {
@@ -487,20 +503,18 @@ pub fn lazy_associations(
         let Some(candidates) = by_lang.get(ext(&f.path)) else {
             continue;
         };
-        // Only associations of entities this file uses.
+        // Only associations of entities this file uses, each entity tested once.
+        let mut uses: BTreeMap<&str, bool> = BTreeMap::new();
         let candidates: Vec<&(&Lazy, Regex)> = candidates
             .iter()
             .filter(|(l, _)| {
                 l.entity.is_empty()
-                    || Regex::new(&format!(
-                        r"\b(?:{})\b",
-                        l.entity
-                            .split('|')
-                            .map(regex::escape)
-                            .collect::<Vec<_>>()
-                            .join("|")
-                    ))
-                    .is_ok_and(|r| r.is_match(head))
+                    || *uses.entry(l.entity.as_str()).or_insert_with(|| {
+                        entity_res
+                            .get(l.entity.as_str())
+                            .and_then(Option::as_ref)
+                            .is_some_and(|r| r.is_match(head))
+                    })
             })
             .collect();
         if candidates.is_empty() {

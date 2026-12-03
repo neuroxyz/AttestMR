@@ -254,7 +254,9 @@ is where a silent break hides; trace the callers' expectations there first.\n\
 layer or a new helper that duplicates an existing one, naming the existing file.\n\
 The earlier findings contain leads from a static scan (blind_spots): queries in loops, lazy ORM associations read per \
 row (Hibernate/JPA, Entity Framework, Eloquent, Django, Rails), whole-table loads, removed functions still called, \
-duplicated helpers, SQL built from values and file paths from callers. Confirm each with proof or ignore it; a lead alone is not \
+duplicated helpers, SQL built from values, file paths from callers, removed null checks, lookups that may find nothing used \
+directly, new functions that take the acting user and never check it, and new handlers without the authentication their \
+neighbours require. Confirm each with proof or ignore it; a lead alone is not \
 a finding.\n\
 - Business rules: rule_changes lists rules this change alters inside existing functions (a threshold, a boundary, a \
 condition, a default, an error, a removed check or effect), with pinned=false when the old rule still passes every \

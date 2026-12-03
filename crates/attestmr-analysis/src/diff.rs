@@ -138,6 +138,70 @@ pub fn raw_diff(repo: &Path, base: &str, head: &str) -> Result<String, DiffError
 }
 
 /// Content of `path` at `rev`, or `None` if it does not exist there.
+/// Several files at revisions in one `git cat-file --batch`, decoded like
+/// [`file_at`]; a path missing at its revision is left out.
+fn files_at(
+    repo: &Path,
+    wanted: &[(String, String)],
+) -> std::collections::HashMap<(String, String), String> {
+    use std::io::{BufRead, Read, Write};
+    let mut out = std::collections::HashMap::new();
+    if wanted.is_empty() {
+        return out;
+    }
+    let Ok(mut child) = std::process::Command::new("git")
+        .arg("-C")
+        .arg(repo)
+        .args(["cat-file", "--batch"])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+    else {
+        return out;
+    };
+    let requests: String = wanted
+        .iter()
+        .map(|(rev, p)| format!("{rev}:{p}\n"))
+        .collect();
+    let writer = child.stdin.take().map(|mut stdin| {
+        std::thread::spawn(move || {
+            let _ = stdin.write_all(requests.as_bytes());
+        })
+    });
+    if let Some(stdout) = child.stdout.take() {
+        let mut reader = std::io::BufReader::new(stdout);
+        for key in wanted {
+            let mut header = String::new();
+            if reader.read_line(&mut header).unwrap_or(0) == 0 {
+                break;
+            }
+            let mut parts = header.split_whitespace();
+            let (Some(_), Some(kind), Some(size)) = (parts.next(), parts.next(), parts.next())
+            else {
+                continue;
+            };
+            let Ok(size) = size.parse::<usize>() else {
+                continue;
+            };
+            let mut body = vec![0u8; size + 1];
+            if reader.read_exact(&mut body).is_err() {
+                break;
+            }
+            body.pop();
+            if kind == "blob" {
+                out.insert(key.clone(), String::from_utf8_lossy(&body).into_owned());
+            }
+        }
+    }
+    if let Some(w) = writer {
+        let _ = w.join();
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+    out
+}
+
 pub fn file_at(repo: &Path, rev: &str, path: &str) -> Option<String> {
     git(repo, &["show", &format!("{rev}:{path}")]).ok()
 }
@@ -175,7 +239,8 @@ pub fn file_versions(
     )?;
     let merge_base = git(repo, &["merge-base", base, head])?.trim().to_owned();
     let mut parts = text.split('\0').filter(|s| !s.is_empty());
-    let mut out = Vec::new();
+    // (status, old path, new path), then both sides read in one batch.
+    let mut entries: Vec<(String, String, String)> = Vec::new();
     while let Some(status) = parts.next() {
         let renamed = status.starts_with('R') || status.starts_with('C');
         let Some(first) = parts.next() else { break };
@@ -185,22 +250,34 @@ pub fn file_versions(
         } else {
             (first.to_owned(), first.to_owned())
         };
-        let deleted = status.starts_with('D');
-        out.push(crate::cheating::FileVersions {
+        entries.push((status.to_owned(), old, new));
+    }
+    let mut wanted: Vec<(String, String)> = Vec::new();
+    for (status, old, new) in &entries {
+        if !status.starts_with('A') {
+            wanted.push((merge_base.clone(), old.clone()));
+        }
+        if !status.starts_with('D') {
+            wanted.push((head.to_owned(), new.clone()));
+        }
+    }
+    let mut contents = files_at(repo, &wanted);
+    Ok(entries
+        .into_iter()
+        .map(|(status, old, new)| crate::cheating::FileVersions {
             base: if status.starts_with('A') {
                 None
             } else {
-                file_at(repo, &merge_base, &old)
+                contents.remove(&(merge_base.clone(), old))
             },
-            head: if deleted {
+            head: if status.starts_with('D') {
                 None
             } else {
-                file_at(repo, head, &new)
+                contents.remove(&(head.to_owned(), new.clone()))
             },
             path: new,
-        });
-    }
-    Ok(out)
+        })
+        .collect())
 }
 
 /// Code files at a revision (path, content), for rules that need unchanged

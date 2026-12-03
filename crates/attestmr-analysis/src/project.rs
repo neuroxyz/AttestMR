@@ -61,6 +61,9 @@ pub struct ProjectProfile {
     pub python_version: Option<String>,
     /// Package repositories the build declares beyond the default registries.
     pub repository_hosts: Vec<String>,
+    /// PHP extensions `composer.json` requires that the default `composer`
+    /// image lacks; the project then needs the PHP sandbox image.
+    pub php_extensions: Vec<String>,
     /// The configuration reaches services on `localhost` and no two of them
     /// share a port, so they can share one network namespace.
     pub shared_localhost: bool,
@@ -269,6 +272,90 @@ fn python_version(repo: &Repo) -> Option<String> {
     (chosen != 13).then(|| format!("3.{chosen}"))
 }
 
+/// Extensions the `composer:2` image has, besides PHP's built-in ones.
+const COMPOSER_IMAGE_EXTENSIONS: &[&str] = &[
+    "bz2",
+    "ctype",
+    "curl",
+    "dom",
+    "fileinfo",
+    "filter",
+    "hash",
+    "iconv",
+    "json",
+    "libxml",
+    "mbstring",
+    "mysqlnd",
+    "openssl",
+    "pcre",
+    "pdo",
+    "pdo_sqlite",
+    "phar",
+    "posix",
+    "random",
+    "readline",
+    "reflection",
+    "session",
+    "simplexml",
+    "sodium",
+    "spl",
+    "sqlite3",
+    "standard",
+    "tokenizer",
+    "xml",
+    "xmlreader",
+    "xmlwriter",
+    "zip",
+    "zlib",
+    "date",
+    "core",
+    "opcache",
+];
+
+/// `ext-*` requirements of the root `composer.json` the composer image lacks.
+fn php_extensions(repo: &Repo) -> Vec<String> {
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(&repo.read("composer.json")) else {
+        return Vec::new();
+    };
+    let mut out: Vec<String> = ["require", "require-dev"]
+        .iter()
+        .filter_map(|k| v[*k].as_object())
+        .flat_map(|o| o.keys())
+        .filter_map(|k| k.strip_prefix("ext-"))
+        .map(str::to_ascii_lowercase)
+        .filter(|e| !COMPOSER_IMAGE_EXTENSIONS.contains(&e.as_str()))
+        .collect();
+    out.sort();
+    out.dedup();
+    out
+}
+
+/// The PHPUnit configuration to pass with `-c` when none is at the root,
+/// as in Magento (`dev/tests/unit/phpunit.xml.dist`): the shallowest one,
+/// unit tests first.
+fn phpunit_config(repo: &Repo) -> Option<String> {
+    let names = ["phpunit.xml", "phpunit.xml.dist", "phpunit.dist.xml"];
+    if names.iter().any(|n| repo.has(n)) {
+        return None;
+    }
+    let mut found: Vec<&String> = repo
+        .files
+        .iter()
+        .filter(|f| {
+            let name = f.rsplit('/').next().unwrap_or(f);
+            names.contains(&name) && !f.starts_with("vendor/") && !f.contains("/vendor/")
+        })
+        .collect();
+    found.sort_by_key(|f| {
+        (
+            !f.to_ascii_lowercase().contains("unit"),
+            f.matches('/').count(),
+            f.len(),
+        )
+    });
+    found.first().map(|f| (*f).clone())
+}
+
 /// Java release pinned by a Gradle or Maven build.
 fn java_version(repo: &Repo) -> Option<u32> {
     static PATTERNS: LazyLock<Vec<Regex>> = LazyLock::new(|| {
@@ -280,6 +367,9 @@ fn java_version(repo: &Repo) -> Option<u32> {
             r"<maven\.compiler\.release>\s*(\d+)\s*<",
             r"<maven\.compiler\.(?:source|target)>\s*(?:1\.)?(\d+)\s*<",
             r"<release>\s*(\d+)\s*</release>",
+            // maven-compiler-plugin's own `<source>17</source>`, as in
+            // Broadleaf Commerce.
+            r"<(?:source|target)>\s*(?:1\.)?(\d+)\s*</(?:source|target)>",
         ]
         .iter()
         .filter_map(|p| Regex::new(p).ok())
@@ -985,7 +1075,10 @@ fn commands_for(language: Language, repo: &Repo, fws: &[Framework], c: &mut Comm
             {
                 c.test.push("vendor/bin/pest".into());
             } else {
-                c.test.push("vendor/bin/phpunit".into());
+                match phpunit_config(repo) {
+                    Some(cfg) => c.test.push(format!("vendor/bin/phpunit -c {cfg}")),
+                    None => c.test.push("vendor/bin/phpunit".into()),
+                }
             }
         }
         Language::Csharp => {
@@ -1552,6 +1645,7 @@ fn detect_one(root: &Path, with_components: bool) -> ProjectProfile {
         container_images: testcontainer_images(&repo),
         env: test_env(&repo),
         python_version: python_version(&repo),
+        php_extensions: php_extensions(&repo),
         repository_hosts: if with_components {
             declared_repository_hosts(repo.root)
         } else {

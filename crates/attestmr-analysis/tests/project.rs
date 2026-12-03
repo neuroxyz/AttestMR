@@ -597,3 +597,35 @@ fn repository_hosts_a_project_declares_are_allowed_for_installs() {
         ]
     );
 }
+
+#[test]
+fn a_php_application_gets_its_phpunit_config_and_the_extensions_it_requires() {
+    let (_d, p) = repo(&[
+        (
+            "composer.json",
+            r#"{"require": {"php": "~8.3.0", "ext-intl": "*", "ext-gd": "*", "ext-json": "*", "ext-zip": "*"}}"#,
+        ),
+        ("dev/tests/unit/phpunit.xml.dist", "<phpunit/>"),
+        ("dev/tests/integration/phpunit.xml.dist", "<phpunit/>"),
+        ("app/code/Shop/Model/Cart.php", "<?php\nclass Cart {}\n"),
+    ]);
+    assert_eq!(p.php_extensions, ["gd", "intl"]);
+    assert!(
+        p.test_commands
+            .contains(&"vendor/bin/phpunit -c dev/tests/unit/phpunit.xml.dist".to_owned()),
+        "{:?}",
+        p.test_commands
+    );
+}
+
+#[test]
+fn the_jdk_a_maven_compiler_plugin_targets_is_detected() {
+    let (_d, p) = repo(&[
+        (
+            "pom.xml",
+            "<project><build><plugins><plugin><artifactId>maven-compiler-plugin</artifactId><configuration><source>17</source><target>17</target></configuration></plugin></plugins></build></project>",
+        ),
+        ("src/main/java/A.java", "class A {}\n"),
+    ]);
+    assert_eq!(p.java_version, Some(17));
+}

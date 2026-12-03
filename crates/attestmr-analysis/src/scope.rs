@@ -3,7 +3,7 @@
 //! A change to a codebase of tens of thousands of files reads the changed
 //! files plus the few hundred that mention them.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::Path;
 use std::process::{Command, Stdio};
@@ -13,6 +13,8 @@ use crate::cheating::FileVersions;
 /// Largest single file read; bigger ones are data or generated.
 const MAX_FILE: usize = 512 * 1024;
 /// Patterns per `git grep` call, well under any argv limit.
+/// Names searched for related tests, at most.
+const MAX_NAMES: usize = 1500;
 const CHUNK: usize = 200;
 
 /// Paths at `rev` (matching `pathspecs`, all when empty) that contain any of
@@ -57,6 +59,41 @@ pub fn grep(
             if !p.is_empty() {
                 out.insert(p.to_owned());
             }
+        }
+    }
+    out
+}
+
+/// For each of `names` (whole words), the paths at `rev` that contain it,
+/// from one `git grep` per chunk of names.
+pub fn files_per_name(
+    repo: &Path,
+    rev: &str,
+    names: &[String],
+) -> BTreeMap<String, BTreeSet<String>> {
+    let mut out: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    let prefix = format!("{rev}:");
+    for chunk in names.chunks(CHUNK) {
+        let mut cmd = Command::new("git");
+        cmd.arg("-C")
+            .arg(repo)
+            .args(["grep", "-o", "-w", "-F", "-I", "--null", "--no-color"]);
+        for n in chunk {
+            cmd.arg("-e").arg(n);
+        }
+        cmd.arg(rev).arg("--");
+        let Ok(o) = cmd.output() else {
+            continue;
+        };
+        // `rev:path\0name\n` per match.
+        for line in String::from_utf8_lossy(&o.stdout).lines() {
+            let Some((path, name)) = line.split_once('\0') else {
+                continue;
+            };
+            let path = path.strip_prefix(&prefix).unwrap_or(path);
+            out.entry(name.to_owned())
+                .or_default()
+                .insert(path.to_owned());
         }
     }
     out
@@ -313,8 +350,16 @@ pub fn cheat_sources(
             names.insert((*stem).to_owned());
         }
     }
-    names.extend(crate::blindspots::names_on_changed_lines(files));
-    let names: Vec<String> = names.into_iter().collect();
+    // Module keys first; in a change of thousands of files the names on
+    // changed lines would otherwise mean dozens of passes over the repository.
+    let mut names: Vec<String> = names.into_iter().collect();
+    let keys: BTreeSet<String> = names.iter().cloned().collect();
+    names.extend(
+        crate::blindspots::names_on_changed_lines(files)
+            .into_iter()
+            .filter(|n| !keys.contains(n)),
+    );
+    names.truncate(MAX_NAMES);
     let mut paths: BTreeSet<String> = files
         .iter()
         .filter(|f| f.head.is_some())
@@ -333,12 +378,13 @@ pub fn cheat_sources(
             .max()
             .unwrap_or(0)
     };
-    let mut tests: Vec<String> = grep(repo, rev, &names, true, false, &[])
+    let mut tests: Vec<(usize, String)> = grep(repo, rev, &names, true, false, &[])
         .into_iter()
         .filter(|p| crate::cheating::is_test_file(p))
+        .map(|p| (shared(&p), p))
         .collect();
-    tests.sort_by_key(|p| std::cmp::Reverse(shared(p)));
-    paths.extend(tests.into_iter().take(MAX_TESTS));
+    tests.sort_by_key(|(s, _)| std::cmp::Reverse(*s));
+    paths.extend(tests.into_iter().take(MAX_TESTS).map(|(_, p)| p));
     paths.extend(grep(repo, rev, &changed_literals(files), true, false, &[]));
     let paths: Vec<String> = paths
         .into_iter()

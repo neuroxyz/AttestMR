@@ -338,6 +338,14 @@ pub fn lead_comments(repo: &Path, mr: &Mr) -> anyhow::Result<Vec<Comment>> {
     for s in &spots.security {
         out.push(lead(&s.file, s.line, "security", s.evidence.clone()));
     }
+    for s in &spots.safety {
+        let category = match s.kind {
+            attestmr_analysis::safety_leads::SafetyLeadKind::ActorUnused
+            | attestmr_analysis::safety_leads::SafetyLeadKind::HandlerWithoutAuth => "security",
+            _ => "correctness",
+        };
+        out.push(lead(&s.file, s.line, category, s.evidence.clone()));
+    }
     for b in &spots.broken_callers {
         for at in &b.called_at {
             let (file, line) = at.rsplit_once(':').unwrap_or((at, "0"));

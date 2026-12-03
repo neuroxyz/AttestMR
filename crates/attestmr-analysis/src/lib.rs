@@ -17,6 +17,7 @@ pub mod project;
 pub mod risk;
 pub mod rng;
 pub mod rules;
+pub mod safety_leads;
 pub mod scope;
 pub mod security_leads;
 pub mod syntax;

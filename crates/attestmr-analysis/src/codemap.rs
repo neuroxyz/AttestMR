@@ -26,10 +26,15 @@ use crate::rules::function_spans;
 
 /// Callers followed this many levels up.
 const DEPTH: usize = 3;
-/// Names looked up per level; beyond this the map says it stopped.
-const NAMES_PER_LEVEL: usize = 60;
+/// Callers' names looked up per level above the first; beyond this the map
+/// says it stopped.
+const NAMES_PER_LEVEL: usize = 20;
 /// Bytes read per level.
 const READ_BYTES: usize = 48 << 20;
+/// A name in more files than this is too common to trace.
+const WIDE: usize = 400;
+/// Callers' callers are not followed once the map has taken this long.
+const BUDGET: std::time::Duration = std::time::Duration::from_secs(8);
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CallSite {
@@ -191,39 +196,76 @@ fn find_calls(repo: &Path, rev: &str, names: &[String]) -> Found {
     if names.is_empty() {
         return found;
     }
-    let files: Vec<String> = crate::scope::grep(repo, rev, names, true, true, &[])
-        .into_iter()
-        .filter(|p| is_source(p))
-        .collect();
+    // Names in very many files (`getData`) are not followed: reading them
+    // all is slow and calls by such a name cannot be told apart anyway.
+    let mut names: Vec<String> = names.to_vec();
+    let mut files: BTreeSet<String> = BTreeSet::new();
+    let per_name = crate::scope::files_per_name(repo, rev, &names);
+    names.retain(|n| {
+        let hits: Vec<&String> = per_name
+            .get(n)
+            .into_iter()
+            .flatten()
+            .filter(|p| is_source(p))
+            .collect();
+        if hits.len() > WIDE {
+            found.definers.insert(n.clone(), usize::MAX);
+            return false;
+        }
+        files.extend(hits.into_iter().cloned());
+        true
+    });
+    let files: Vec<String> = files.into_iter().collect();
+    // One pass per line for all names, instead of one per name.
+    let Ok(any) = Regex::new(&format!(
+        r"\b(?:{})\b",
+        names
+            .iter()
+            .map(|n| regex::escape(n))
+            .collect::<Vec<_>>()
+            .join("|")
+    )) else {
+        return found;
+    };
     for (path, src) in crate::scope::read(repo, rev, &files, READ_BYTES) {
         let lines: Vec<&str> = src.lines().collect();
-        let spans = function_spans(&path, &src);
+        let mut spans: Option<Vec<(String, u32, u32)>> = None;
         let test = is_test_path(&path);
-        for name in names {
-            if spans.iter().any(|(n, _, _)| n == name) {
-                *found.definers.entry(name.clone()).or_default() += 1;
-            }
-        }
+        let mut defined_here: BTreeSet<String> = BTreeSet::new();
         for (i, line) in lines.iter().enumerate() {
-            for name in names.iter().filter(|n| line.contains(n.as_str())) {
+            let on_line: BTreeSet<&str> = any.find_iter(line).map(|m| m.as_str()).collect();
+            for name in on_line {
+                if crate::blindspots::defines(&path, line, name) {
+                    defined_here.insert(name.to_owned());
+                    continue;
+                }
                 if !calls(line, name) {
                     continue;
                 }
+                // Spans only for files that call a name.
+                let spans = spans.get_or_insert_with(|| function_spans(&path, &src));
                 let n = i as u32 + 1;
-                let caller = enclosing(&spans, n).filter(|(c, _, _)| c != name);
+                let caller = enclosing(spans, n).filter(|(c, _, _)| c.as_str() != name);
                 if let Some((c, s, _)) = caller {
                     found.callers.entry(c.clone()).or_insert_with(|| {
                         (path.clone(), *s, !test && is_entry(&path, &lines, *s))
                     });
                 }
-                found.sites.entry(name.clone()).or_default().push(CallSite {
-                    file: path.clone(),
-                    line: n,
-                    text: line.trim().chars().take(200).collect(),
-                    caller: caller.map(|(c, _, _)| c.clone()),
-                    test,
-                });
+                found
+                    .sites
+                    .entry(name.to_owned())
+                    .or_default()
+                    .push(CallSite {
+                        file: path.clone(),
+                        line: n,
+                        text: line.trim().chars().take(200).collect(),
+                        caller: caller.map(|(c, _, _)| c.clone()),
+                        test,
+                    });
             }
+        }
+        for name in defined_here {
+            *found.definers.entry(name).or_default() += 1;
         }
     }
     found
@@ -331,11 +373,21 @@ pub fn build(repo: &Path, base: &str, head: &str, changed: &ChangedLines) -> Cod
         .collect::<BTreeSet<_>>()
         .into_iter()
         .collect();
+    let clock = std::time::Instant::now();
     // Level by level: the callers of the changed names, then theirs.
     let first = find_calls(repo, head, &names);
+    tracing::debug!(
+        phase = "map level 1",
+        names = names.len(),
+        ms = clock.elapsed().as_millis() as u64
+    );
     let mut levels: Vec<Found> = vec![first];
     let mut seen: BTreeSet<String> = names.iter().cloned().collect();
     for _ in 1..DEPTH {
+        if clock.elapsed() > BUDGET {
+            map.truncated = true;
+            break;
+        }
         let Some(last) = levels.last() else { break };
         let mut next: Vec<String> = last
             .callers
@@ -354,6 +406,11 @@ pub fn build(repo: &Path, base: &str, head: &str, changed: &ChangedLines) -> Cod
         }
         seen.extend(next.iter().cloned());
         levels.push(find_calls(repo, head, &next));
+        tracing::debug!(
+            phase = "map level",
+            names = next.len(),
+            ms = clock.elapsed().as_millis() as u64
+        );
     }
     // Signatures of the repository's own functions the changed code calls.
     let callee_names: Vec<String> = targets
@@ -364,7 +421,16 @@ pub fn build(repo: &Path, base: &str, head: &str, changed: &ChangedLines) -> Cod
         .into_iter()
         .take(NAMES_PER_LEVEL)
         .collect();
-    let signatures = signatures_of(repo, head, &callee_names);
+    let signatures = if clock.elapsed() > BUDGET {
+        BTreeMap::new()
+    } else {
+        signatures_of(repo, head, &callee_names)
+    };
+    tracing::debug!(
+        phase = "map signatures",
+        names = callee_names.len(),
+        ms = clock.elapsed().as_millis() as u64
+    );
     for (name, file, line, existing, callees) in targets {
         let mut impact = Impact {
             symbol: name.clone(),

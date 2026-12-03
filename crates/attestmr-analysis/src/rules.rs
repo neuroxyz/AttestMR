@@ -185,6 +185,13 @@ fn is_condition(line: &str) -> bool {
     CONDITION.as_ref().is_some_and(|r| r.is_match(line.trim()))
 }
 
+fn exits_inline(line: &str) -> bool {
+    static INLINE: LazyLock<Option<Regex>> = LazyLock::new(|| {
+        Regex::new(r"[):]\s*(?:\{\s*)?(?:return|throw|raise|continue|break)\b").ok()
+    });
+    INLINE.as_ref().is_some_and(|r| r.is_match(line))
+}
+
 fn is_exit(line: &str) -> bool {
     EXIT.as_ref().is_some_and(|r| r.is_match(line.trim()))
 }
@@ -194,6 +201,20 @@ fn replace_all(re: &Option<Regex>, s: &str, with: &str) -> String {
         .map_or_else(|| s.to_owned(), |r| r.replace_all(s, with).into_owned())
 }
 
+/// JavaScript and TypeScript class methods (`start(): this {`, `async
+/// #run(x) {`), which the top-level definition patterns leave out.
+static CLASS_METHODS: LazyLock<Vec<(&'static [&'static str], Regex)>> = LazyLock::new(|| {
+    Regex::new(
+        r"^\s+(?:(?:public|private|protected|static|async|override|readonly|get|set|abstract)\s+)*\*?#?(?P<name>[A-Za-z_$][\w$]*)\s*(?:<[^>]*>)?\s*\([^)]*\)\s*(?::\s*[^={;]+)?\{\s*$",
+    )
+    .ok()
+    .map(|r| {
+        let exts: &'static [&'static str] = &["js", "jsx", "mjs", "cjs", "ts", "tsx", "mts", "cts"];
+        vec![(exts, r)]
+    })
+    .unwrap_or_default()
+});
+
 /// Functions and methods in a file as (name, first line, last line), by
 /// indentation in Python and Ruby and by matching braces elsewhere. Text,
 /// not a parser, so it works for every language the leads cover.
@@ -201,8 +222,28 @@ pub fn function_spans(path: &str, src: &str) -> Vec<(String, u32, u32)> {
     let e = ext(path);
     let lines: Vec<&str> = src.lines().collect();
     let indent = |l: &str| l.len() - l.trim_start().len();
+    // Strings and line comments removed once per file, so finding each
+    // function's closing brace does not redo it per function.
+    let brace = !matches!(e, "py" | "rb");
+    let code: Vec<String> = if brace {
+        lines
+            .iter()
+            .map(|l| {
+                let c = STRING.as_ref().map_or_else(
+                    || (*l).to_owned(),
+                    |r| r.replace_all(l, "\"\"").into_owned(),
+                );
+                c.split("//").next().unwrap_or("").to_owned()
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
     let mut out = Vec::new();
-    for (exts, re) in crate::blindspots::DEFINITIONS.iter() {
+    for (exts, re) in crate::blindspots::DEFINITIONS
+        .iter()
+        .chain(CLASS_METHODS.iter())
+    {
         if !exts.contains(&e) {
             continue;
         }
@@ -216,6 +257,20 @@ pub fn function_spans(path: &str, src: &str) -> Vec<(String, u32, u32)> {
             }) else {
                 continue;
             };
+            // `if (x) {` has the shape of a method.
+            if matches!(
+                name.as_str(),
+                "if" | "for"
+                    | "while"
+                    | "switch"
+                    | "catch"
+                    | "with"
+                    | "function"
+                    | "return"
+                    | "else"
+            ) {
+                continue;
+            }
             let end = match e {
                 "py" => {
                     // The body starts after the signature's closing `:`.
@@ -249,7 +304,7 @@ pub fn function_spans(path: &str, src: &str) -> Vec<(String, u32, u32)> {
                         None => continue,
                     }
                 }
-                _ => match brace_end(&lines, i) {
+                _ => match brace_end(&code, i) {
                     Some(k) => k,
                     None => continue,
                 },
@@ -264,15 +319,10 @@ pub fn function_spans(path: &str, src: &str) -> Vec<(String, u32, u32)> {
 
 /// The line holding the brace that closes the body opened on or after
 /// `start`; None for a declaration without a body.
-fn brace_end(lines: &[&str], start: usize) -> Option<usize> {
+fn brace_end(code: &[String], start: usize) -> Option<usize> {
     let mut depth = 0i32;
     let mut opened = false;
-    for (k, l) in lines.iter().enumerate().skip(start).take(2000) {
-        let code = STRING.as_ref().map_or_else(
-            || (*l).to_owned(),
-            |r| r.replace_all(l, "\"\"").into_owned(),
-        );
-        let code = code.split("//").next().unwrap_or("");
+    for (k, code) in code.iter().enumerate().skip(start).take(2000) {
         for ch in code.chars() {
             match ch {
                 '{' => {
@@ -516,8 +566,8 @@ fn function_changes(
                     end += 1;
                 }
                 let block: Vec<usize> = removed[k..end].to_vec();
-                let exits = block.iter().any(|&i| is_exit(&base[i]))
-                    || (b.contains(':') || b.ends_with('{')) && is_exit(&base[r]);
+                // `if (x === null) return 0;` exits on the condition's own line.
+                let exits = block.iter().any(|&i| is_exit(&base[i])) || exits_inline(b);
                 let replaced = h.added.iter().any(|a| {
                     !used_added.contains(a) && is_condition(&head[*a]) && same_subject(b, &head[*a])
                 });
@@ -676,9 +726,11 @@ pub fn summary(c: &RuleChange) -> String {
 /// Rule changes in functions that exist on both sides and have changed lines.
 pub fn rule_changes(files: &[FileVersions], changed: &ChangedLines) -> Vec<RuleChange> {
     let mut out = Vec::new();
+    // Lines next to a removal count: a check deleted outright changes no
+    // line that is still there.
+    let all_touched = changed.touched();
     for f in files {
-        let (Some(base), Some(head), Some(touched)) =
-            (&f.base, &f.head, changed.files.get(&f.path))
+        let (Some(base), Some(head), Some(touched)) = (&f.base, &f.head, all_touched.get(&f.path))
         else {
             continue;
         };
@@ -707,8 +759,17 @@ pub fn rule_changes(files: &[FileVersions], changed: &ChangedLines) -> Vec<RuleC
             }) {
                 continue;
             }
+            // Same-named functions (`cmp` in several `impl`s, overloads) are
+            // paired by their order in the file when both sides have as many.
             let matches: Vec<_> = base_defs.iter().filter(|(n, _, _)| n == name).collect();
-            let [(_, bs, be)] = matches.as_slice() else {
+            let in_head: Vec<_> = head_defs.iter().filter(|(n, _, _)| n == name).collect();
+            let Some(nth) = in_head.iter().position(|(_, s2, _)| s2 == s) else {
+                continue;
+            };
+            if matches.len() != in_head.len() {
+                continue;
+            }
+            let Some((_, bs, be)) = matches.get(nth) else {
                 continue;
             };
             per_file.extend(function_changes(
@@ -769,6 +830,53 @@ mod tests {
         assert_eq!(
             (c[0].before.as_str(), c[0].after.as_str()),
             ("rate = 0.15", "rate = 0.20")
+        );
+    }
+
+    #[test]
+    fn class_methods_and_same_named_functions_are_compared() {
+        let base = "export class Queue {\n  start(): this {\n    if (!this.#isPaused) {\n      return this;\n    }\n    this.#isPaused = false;\n    return this;\n  }\n}\n";
+        let head = base.replace(
+            "    if (!this.#isPaused) {\n      return this;\n    }\n",
+            "",
+        );
+        assert_eq!(
+            kinds(&run("src/queue.ts", base, &head)),
+            [RuleChangeKind::GuardRemoved]
+        );
+        let base = "impl Ord for A {\n    fn cmp(&self, o: &Self) -> Ordering {\n        if self.x > 1 {\n            return Ordering::Less;\n        }\n        Ordering::Equal\n    }\n}\nimpl Ord for B {\n    fn cmp(&self, o: &Self) -> Ordering {\n        if self.y > 1 {\n            return Ordering::Less;\n        }\n        Ordering::Equal\n    }\n}\n";
+        let head = base.replacen("self.y > 1", "self.y >= 1", 1);
+        let c = run("src/ord.rs", base, &head);
+        assert_eq!(kinds(&c), [RuleChangeKind::BoundaryChanged]);
+        assert_eq!(c[0].line, 11);
+    }
+
+    #[test]
+    fn a_check_deleted_outright_is_found_from_where_it_was() {
+        let base =
+            "def ttl(maxsize):\n    if maxsize is None:\n        return 0\n    return maxsize\n";
+        let head = base.replace("    if maxsize is None:\n        return 0\n", "");
+        let f = FileVersions {
+            path: "shop/ttl.py".into(),
+            base: Some(base.into()),
+            head: Some(head.clone()),
+        };
+        // Only a removal: no line that is still there changed.
+        let changed = ChangedLines {
+            removed_at: [("shop/ttl.py".to_owned(), [1, 2].into())].into(),
+            ..Default::default()
+        };
+        let c = rule_changes(std::slice::from_ref(&f), &changed);
+        assert_eq!(kinds(&c), [RuleChangeKind::GuardRemoved], "{c:?}");
+    }
+
+    #[test]
+    fn a_removed_one_line_guard_is_found() {
+        let base = "export function size(xs: number[] | null): number {\n  if (xs === null) return 0;\n  return xs.length;\n}\n";
+        let head = base.replace("  if (xs === null) return 0;\n", "");
+        assert_eq!(
+            kinds(&run("src/size.ts", base, &head)),
+            [RuleChangeKind::GuardRemoved]
         );
     }
 

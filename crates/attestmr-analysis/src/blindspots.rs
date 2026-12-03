@@ -74,6 +74,9 @@ pub struct BlindSpots {
     /// SQL built from values, file paths built from parameters.
     #[serde(default)]
     pub security: Vec<crate::security_leads::SecurityLead>,
+    /// Missing-value and missing-authorization leads.
+    #[serde(default)]
+    pub safety: Vec<crate::safety_leads::SafetyLead>,
     pub broken_callers: Vec<BrokenCaller>,
     pub duplicates: Vec<Duplicate>,
     /// Business rules changed inside existing functions; for a person to
@@ -87,6 +90,7 @@ impl BlindSpots {
         self.query_loops.is_empty()
             && self.unbounded_queries.is_empty()
             && self.security.is_empty()
+            && self.safety.is_empty()
             && self.broken_callers.is_empty()
             && self.duplicates.is_empty()
     }
@@ -605,6 +609,25 @@ pub(crate) static DEFINITIONS: LazyLock<Vec<(&'static [&'static str], Regex)>> =
             .collect()
     },
 );
+
+/// Whether `line` of the file at `path` defines `name`.
+pub(crate) fn defines(path: &str, line: &str, name: &str) -> bool {
+    let e = ext(path);
+    DEFINITIONS
+        .iter()
+        .filter(|(exts, _)| exts.contains(&e))
+        .any(|(_, re)| {
+            re.captures(line)
+                .and_then(|c| {
+                    c.iter()
+                        .skip(1)
+                        .flatten()
+                        .next()
+                        .map(|m| m.as_str() == name)
+                })
+                .unwrap_or(false)
+        })
+}
 
 /// Names defined in a file, with their lines.
 fn defined(path: &str, src: &str) -> BTreeMap<String, u32> {
@@ -1130,7 +1153,10 @@ pub fn analyse(
         .cloned()
         .collect();
     let files = kept.as_slice();
+    let clock = std::time::Instant::now();
+    let lap = |what: &str| tracing::debug!(phase = what, ms = clock.elapsed().as_millis() as u64);
     let mut loops = query_loops(files, changed);
+    lap("query loops");
     for l in crate::orm::lazy_associations(files, changed, head_sources)
         .into_iter()
         .chain(crate::orm::eager_list_loads(files, changed, head_sources))
@@ -1140,17 +1166,28 @@ pub fn analyse(
         }
     }
     loops.sort_by(|a, b| (&a.file, a.line).cmp(&(&b.file, b.line)));
+    lap("orm");
+    let rules = crate::rules::rule_changes(files, changed);
+    lap("rule changes");
+    let unbounded_queries = crate::orm::unbounded_queries(files, changed);
+    let security = crate::security_leads::security_leads(files, changed);
+    lap("unbounded and security");
+    let mut broken = broken_callers(files, head_sources);
+    lap("broken callers");
+    broken.extend(signature_breaks(files, head_sources));
+    lap("signature breaks");
+    let duplicates = duplicates(files, head_sources);
+    lap("duplicates");
+    let safety = crate::safety_leads::safety_leads(files, changed, &rules);
+    lap("safety");
     BlindSpots {
         query_loops: loops,
-        unbounded_queries: crate::orm::unbounded_queries(files, changed),
-        security: crate::security_leads::security_leads(files, changed),
-        broken_callers: {
-            let mut b = broken_callers(files, head_sources);
-            b.extend(signature_breaks(files, head_sources));
-            b
-        },
-        duplicates: duplicates(files, head_sources),
-        rule_changes: crate::rules::rule_changes(files, changed),
+        unbounded_queries,
+        security,
+        broken_callers: broken,
+        duplicates,
+        safety,
+        rule_changes: rules,
     }
 }
 
