@@ -183,7 +183,8 @@ and fails because the count grows with the number of items.\n\
 handling that existing code relies on. The related code lists call sites; prove it with a test of the existing caller.\n\
 - Fit with the codebase: the repository map shows its structure. Report (as maintainability) logic placed in the wrong \
 layer or a new helper that duplicates an existing one, naming the existing file.\n\
-The earlier findings contain leads from a static scan (blind_spots): queries in loops, removed functions still called, \
+The earlier findings contain leads from a static scan (blind_spots): queries in loops, lazy ORM associations read per \
+row (Hibernate/JPA, Entity Framework, Eloquent, Django, Rails), whole-table loads, removed functions still called, \
 duplicated helpers. Confirm each with proof or ignore it; a lead alone is not a finding.";
 
 /// The reviewer prompt. Everything but the rules is data.

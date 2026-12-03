@@ -61,13 +61,19 @@ pub struct Duplicate {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BlindSpots {
     pub query_loops: Vec<QueryInLoop>,
+    /// Queries that load a whole table.
+    #[serde(default)]
+    pub unbounded_queries: Vec<crate::orm::UnboundedQuery>,
     pub broken_callers: Vec<BrokenCaller>,
     pub duplicates: Vec<Duplicate>,
 }
 
 impl BlindSpots {
     pub fn is_empty(&self) -> bool {
-        self.query_loops.is_empty() && self.broken_callers.is_empty() && self.duplicates.is_empty()
+        self.query_loops.is_empty()
+            && self.unbounded_queries.is_empty()
+            && self.broken_callers.is_empty()
+            && self.duplicates.is_empty()
     }
 }
 
@@ -77,7 +83,7 @@ pub const SOURCE_EXTENSIONS: &[&str] = &[
     "php", "rb", "rs", "swift", "dart", "scala", "c", "cc", "cpp", "h", "hpp",
 ];
 
-fn ext(path: &str) -> &str {
+pub(crate) fn ext(path: &str) -> &str {
     path.rsplit_once('.').map_or("", |(_, e)| e)
 }
 
@@ -85,7 +91,7 @@ pub fn is_source(path: &str) -> bool {
     SOURCE_EXTENSIONS.contains(&ext(path))
 }
 
-fn is_test_path(path: &str) -> bool {
+pub(crate) fn is_test_path(path: &str) -> bool {
     let lower = path.to_ascii_lowercase();
     let name = lower.rsplit('/').next().unwrap_or(&lower);
     lower.split('/').any(|c| {
@@ -176,7 +182,7 @@ static RB_LOOP: LazyLock<Option<Regex>> = LazyLock::new(|| {
 
 /// Text with string literals and line comments blanked, so brackets and
 /// calls inside them do not count. Byte positions are kept.
-fn code_only(line: &str, hash_comments: bool) -> String {
+pub(crate) fn code_only(line: &str, hash_comments: bool) -> String {
     let mut out = String::with_capacity(line.len());
     let mut quote: Option<char> = None;
     let mut escaped = false;
@@ -241,7 +247,7 @@ fn without_block_comments(src: &str) -> String {
 }
 
 /// Line ranges (1-based, inclusive) of loop bodies, with the loop's first line.
-fn loop_bodies(path: &str, src: &str) -> Vec<(u32, u32, u32)> {
+pub(crate) fn loop_bodies(path: &str, src: &str) -> Vec<(u32, u32, u32)> {
     let stripped;
     let src = if indented(path) {
         src
@@ -398,10 +404,50 @@ pub fn query_loops(files: &[FileVersions], changed: &ChangedLines) -> Vec<QueryI
                 }
             }
         }
+        // Python comprehensions and generator expressions loop too:
+        // `[Order.objects.get(id=i) for i in ids]`.
+        if ext(&f.path) == "py" {
+            for (i, raw) in lines.iter().enumerate() {
+                let n = i as u32 + 1;
+                if seen.contains(&n) || !touched.contains(&n) {
+                    continue;
+                }
+                let code = code_only(raw, true);
+                // The element expression, which runs once per item.
+                let Some(element) = COMPREHENSION
+                    .as_ref()
+                    .and_then(|r| r.captures(&code))
+                    .and_then(|c| c.get(1))
+                    .map(|m| m.as_str().to_owned())
+                else {
+                    continue;
+                };
+                let element = element.as_str();
+                let kind = if first_match(&DB_CALLS, element) {
+                    CallKind::Database
+                } else if first_match(&REMOTE_CALLS, element) {
+                    CallKind::Remote
+                } else {
+                    continue;
+                };
+                seen.insert(n);
+                out.push(QueryInLoop {
+                    file: f.path.clone(),
+                    line: n,
+                    loop_line: n,
+                    kind,
+                    evidence: raw.trim().chars().take(160).collect(),
+                });
+            }
+        }
         out.extend(lazy_loads(&f.path, head, touched, &seen));
     }
     out
 }
+
+/// The `for x in` of a comprehension: after an opening bracket on the line.
+static COMPREHENSION: LazyLock<Option<Regex>> =
+    LazyLock::new(|| Regex::new(r"([\[({].*?)\s(?:async\s+)?for\s+[\w, ()]+\s+in\s").ok());
 
 static DJANGO_ITER: LazyLock<Option<Regex>> = LazyLock::new(|| {
     Regex::new(r"^\s*for\s+(\w+)\s+in\s+[\w.]*\.objects\.[\w().,=\s'\x22-]*:").ok()
@@ -699,8 +745,23 @@ pub fn analyse(
     changed: &ChangedLines,
     head_sources: &[(String, String)],
 ) -> BlindSpots {
+    // Lock files, vendored and generated code are nobody's review.
+    let kept: Vec<FileVersions> = files
+        .iter()
+        .filter(|f| crate::generated::skipped(&f.path, f.head.as_deref(), None).is_none())
+        .cloned()
+        .collect();
+    let files = kept.as_slice();
+    let mut loops = query_loops(files, changed);
+    for l in crate::orm::lazy_associations(files, changed, head_sources) {
+        if !loops.iter().any(|q| q.file == l.file && q.line == l.line) {
+            loops.push(l);
+        }
+    }
+    loops.sort_by(|a, b| (&a.file, a.line).cmp(&(&b.file, b.line)));
     BlindSpots {
-        query_loops: query_loops(files, changed),
+        query_loops: loops,
+        unbounded_queries: crate::orm::unbounded_queries(files, changed),
         broken_callers: broken_callers(files, head_sources),
         duplicates: duplicates(files, head_sources),
     }
@@ -805,6 +866,12 @@ mod tests {
                 "app/services/prices.rb",
                 "def prices(ids)\n  ids.each do |id|\n    Price.find_by(id: id)\n  end\nend\n",
                 3,
+                CallKind::Database,
+            ),
+            (
+                "shop/totals.py",
+                "def totals(ids):\n    return [Order.objects.get(id=i).total for i in ids]\n",
+                2,
                 CallKind::Database,
             ),
             (
