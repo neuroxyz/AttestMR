@@ -37,6 +37,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Lazy-loading leads read the ORM mapping: Hibernate/JPA associations
+  (Java and Kotlin, respecting `EAGER`, `@BatchSize`, `SUBSELECT`,
+  `JOIN FETCH`, `@EntityGraph`), Entity Framework lazy-loading proxies
+  (unless `Include`) and Eloquent relations (unless `with`). Also queries
+  in Python comprehensions, and whole-table loads (`findAll()`,
+  `Model.objects.all()` evaluated, `Model::all()`, `SELECT *` without
+  `WHERE`).
+- Review mode keeps one review comment per merge request, edited on every
+  push, lists findings resolved since the last review and does not repost
+  inline comments. Every forge client can edit a comment.
+- `[policy.review] review_merge_requests` reviews every merge request
+  AttestMR did not open, from `attestmr ci-event` on GitHub and GitLab
+  (opened, reopened, ready or pushed; drafts with `review_drafts`).
+- Reviewers skip lock files, vendored and build folders, minified bundles
+  and generated code, plus `[policy.review] ignore` globs; the report
+  lists them.
 - `attestmr review`: the checks and the proof-based review on a change
   someone else wrote, with the merge request's title and description as the
   spec. Nothing is coded or pushed; with `--mr` the report, inline findings

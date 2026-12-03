@@ -25,10 +25,12 @@ part. AttestMR answers with things that run, not another model's opinion:
 - **An exam the agent cannot see.** Acceptance tests are written by a
   different model from the approved spec, must fail before the change, and
   are sealed away from the coding agent.
-- **A reviewer for any pull request.** `attestmr review` checks code
-  written by people or other agents and posts only what it can back up,
-  plus leads models often miss: N+1 queries, removed functions still
-  called, duplicated helpers.
+- **A reviewer for any pull request.** `attestmr review`, or every pull
+  request automatically from CI, checks code written by people or other
+  agents and posts only what it can back up, in one comment kept up to date.
+  It adds leads models often miss: N+1 queries and lazy loading (Hibernate,
+  Entity Framework, Eloquent, Django, Rails), whole-table loads, removed
+  functions still called and duplicated helpers.
 - **Cheating is caught.** Deleted, skipped or weakened tests, special-cased
   inputs and tampered CI are found by syntax-tree comparison, with no model.
 - **Your stack as it is.** Any agent, any models (hosted or local), four
