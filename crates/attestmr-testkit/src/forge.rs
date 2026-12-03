@@ -154,6 +154,17 @@ impl Forge for FakeForge {
         Ok(lock(&self.calls).len() as u64)
     }
 
+    async fn fetch_change(
+        &self,
+        _repo: &Path,
+        mr: &MrRef,
+    ) -> Result<attestmr_forge::MrInfo, ForgeError> {
+        Err(ForgeError::Config(format!(
+            "the fake forge has no merge request {}",
+            mr.number
+        )))
+    }
+
     async fn update_comment(&self, mr: &MrRef, id: u64, body: &str) -> Result<(), ForgeError> {
         self.record(ForgeCall::UpdateComment {
             mr: mr.number,

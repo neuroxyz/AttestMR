@@ -274,12 +274,18 @@ async fn ci_reviews_an_opened_pull_request() {
         "def order_totals(ids):\n    return [Order.objects.get(id=i).total for i in ids]\n",
     );
     git(r, &["commit", "-qam", "totals"]);
+    let head_sha = Command::new("git")
+        .current_dir(r)
+        .args(["rev-parse", "HEAD"])
+        .output()
+        .unwrap();
+    let head_sha = String::from_utf8_lossy(&head_sha.stdout).trim().to_owned();
     let event = data.path().join("event.json");
     std::fs::write(
         &event,
         json!({"action": "opened", "number": 9, "repository": {"full_name": "acme/shop"},
             "pull_request": {"title": "Order totals", "body": "Totals per order.", "draft": false,
-                "head": {"ref": "feature"}, "base": {"ref": "main"}}})
+                "head": {"ref": "feature", "sha": head_sha}, "base": {"ref": "main"}}})
         .to_string(),
     )
     .unwrap();

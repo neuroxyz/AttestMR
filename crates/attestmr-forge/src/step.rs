@@ -443,6 +443,26 @@ impl OpenMrStep {
             .filter(|e| e.kind == INLINE_EVENT)
             .filter_map(|e| e.payload["id"].as_str().map(String::from))
             .collect();
+        // One review comment per merge request, updated on every push: found
+        // by its marker, and only if AttestMR's account wrote it.
+        let bot = s.config.forge.as_ref().and_then(|f| f.bot_username.clone());
+        let existing = forge.comments(&mr).await.ok().and_then(|all| {
+            all.into_iter()
+                .filter(|c| {
+                    c.body.contains(crate::report::MARKER)
+                        && bot
+                            .as_deref()
+                            .is_none_or(|b| c.author.eq_ignore_ascii_case(b))
+                })
+                .max_by_key(|c| c.id)
+        });
+        // The comment carries what earlier reviews posted, so a CI job that
+        // starts with an empty store still knows.
+        if let Some(c) = &existing {
+            for (path, claim) in read_posted(&c.body) {
+                earlier.insert(key(&path, &claim), (path, claim));
+            }
+        }
         let current: BTreeSet<String> = report
             .inline
             .iter()
@@ -466,19 +486,12 @@ impl OpenMrStep {
                 ));
             }
         }
-        // One review comment per merge request, updated on every push: found
-        // by its marker, and only if AttestMR's account wrote it.
-        let bot = s.config.forge.as_ref().and_then(|f| f.bot_username.clone());
-        let existing = forge.comments(&mr).await.ok().and_then(|all| {
-            all.into_iter()
-                .filter(|c| {
-                    c.body.contains(crate::report::MARKER)
-                        && bot
-                            .as_deref()
-                            .is_none_or(|b| c.author.eq_ignore_ascii_case(b))
-                })
-                .max_by_key(|c| c.id)
-        });
+        let posted_now: Vec<(String, String)> = report
+            .inline
+            .iter()
+            .map(|i| (i.path.clone(), i.claim.clone()))
+            .collect();
+        text.push_str(&write_posted(&posted_now));
         let updated = match &existing {
             Some(c) => forge.update_comment(&mr, c.id, &text).await.is_ok(),
             None => false,
@@ -561,6 +574,33 @@ impl OpenMrStep {
             "resolved": resolved.len(),
         })))
     }
+}
+
+const POSTED: &str = "<!-- attestmr:posted ";
+
+/// The findings a review comment stands for, hidden in it: base64 JSON, so
+/// no claim text can end the HTML comment early.
+fn write_posted(items: &[(String, String)]) -> String {
+    use base64::Engine;
+    let json = serde_json::to_vec(items).unwrap_or_default();
+    format!(
+        "\n{POSTED}{} -->\n",
+        base64::engine::general_purpose::STANDARD.encode(json)
+    )
+}
+
+fn read_posted(body: &str) -> Vec<(String, String)> {
+    use base64::Engine;
+    body.find(POSTED)
+        .map(|i| &body[i + POSTED.len()..])
+        .and_then(|rest| rest.split(" -->").next())
+        .and_then(|b64| {
+            base64::engine::general_purpose::STANDARD
+                .decode(b64.trim())
+                .ok()
+        })
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .unwrap_or_default()
 }
 
 /// Stands in for `open_mr` when no forge is configured, so a local run

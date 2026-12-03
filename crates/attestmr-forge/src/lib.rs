@@ -33,6 +33,28 @@ pub enum ForgeError {
     Config(String),
     #[error("git push failed: {0}")]
     Push(String),
+    #[error("git fetch failed: {0}")]
+    Fetch(String),
+}
+
+/// A merge request someone else opened, as review mode needs it. Its head
+/// and base commits have been fetched to `change_refs(number)`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MrInfo {
+    pub title: String,
+    pub description: String,
+    pub head_sha: String,
+    pub base_ref: String,
+    pub draft: bool,
+}
+
+/// Where `fetch_change` puts a merge request's head and base, in a repository
+/// that may hold nothing else (the webhook server's checkout).
+pub fn change_refs(number: u64) -> (String, String) {
+    (
+        format!("refs/attestmr/mr-{number}/head"),
+        format!("refs/attestmr/mr-{number}/base"),
+    )
 }
 
 /// A merge request (GitLab) or pull request (GitHub).
@@ -82,6 +104,9 @@ pub trait Forge: Send + Sync {
     /// Replaces the text of a general comment AttestMR posted, so a review
     /// stays one comment however often the merge request is pushed.
     async fn update_comment(&self, mr: &MrRef, id: u64, body: &str) -> Result<(), ForgeError>;
+    /// Reads a merge request and fetches its head and base into `repo`
+    /// (see `change_refs`), including a head that lives in a fork.
+    async fn fetch_change(&self, repo: &std::path::Path, mr: &MrRef) -> Result<MrInfo, ForgeError>;
     /// A comment on a line of the head version of `path`.
     async fn inline_comment(
         &self,

@@ -252,6 +252,50 @@ impl Forge for GitHub {
         Ok(v["id"].as_u64().unwrap_or(0))
     }
 
+    async fn fetch_change(
+        &self,
+        repo: &std::path::Path,
+        mr: &MrRef,
+    ) -> Result<crate::MrInfo, ForgeError> {
+        let v: Value = self
+            .send(self.http.get(self.url(&format!("/pulls/{}", mr.number))))
+            .await?
+            .json()
+            .await
+            .map_err(transport(NAME))?;
+        let info = crate::MrInfo {
+            title: v["title"].as_str().unwrap_or("").to_owned(),
+            description: v["body"].as_str().unwrap_or("").to_owned(),
+            head_sha: v
+                .pointer("/head/sha")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_owned(),
+            base_ref: v
+                .pointer("/base/ref")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_owned(),
+            draft: v["draft"] == true,
+        };
+        if info.base_ref.is_empty() {
+            return Err(ForgeError::Config(format!(
+                "pull request {} not found",
+                mr.number
+            )));
+        }
+        let token = self.token().await?;
+        let url = format!("{}/{}.git", self.web_host(), self.repo);
+        // `refs/pull/N/head` is on the base repository, fork or not.
+        let refspecs = crate::push::change_refspecs(
+            mr.number,
+            &format!("refs/pull/{}/head", mr.number),
+            &info.base_ref,
+        );
+        crate::push::fetch(repo, &url, &refspecs, "x-access-token", &token).await?;
+        Ok(info)
+    }
+
     async fn update_comment(&self, _mr: &MrRef, id: u64, body: &str) -> Result<(), ForgeError> {
         self.send(
             self.http

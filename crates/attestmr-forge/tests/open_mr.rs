@@ -475,3 +475,91 @@ async fn review_mode_comments_on_someone_elses_merge_request_and_changes_nothing
         .iter()
         .any(|c| matches!(c, ForgeCall::Comment { .. } | ForgeCall::Inline { .. })));
 }
+
+/// A CI job with an empty store still knows what earlier reviews posted:
+/// the review comment carries it.
+#[tokio::test]
+async fn review_memory_survives_an_empty_store() {
+    let repo = tempfile::tempdir().unwrap();
+    git(repo.path(), &["init", "-q", "-b", "main"]);
+    std::fs::write(
+        repo.path().join("export.py"),
+        "def export():\n    return []\n",
+    )
+    .unwrap();
+    git(repo.path(), &["add", "-A"]);
+    git(repo.path(), &["commit", "-qm", "init"]);
+    git(repo.path(), &["checkout", "-qb", "contributor/export"]);
+    std::fs::write(
+        repo.path().join("export.py"),
+        "def export():\n    return ['a,b']\n",
+    )
+    .unwrap();
+    git(repo.path(), &["commit", "-qam", "export"]);
+    git(repo.path(), &["checkout", "-q", "main"]);
+    let forge = Arc::new(FakeForge::new());
+
+    let review_once = |findings: serde_json::Value| {
+        let forge = forge.clone();
+        let repo = repo.path().to_path_buf();
+        async move {
+            // A new data directory each time, as in a CI job without a cache.
+            let data = tempfile::tempdir().unwrap();
+            let store = Store::open_in(data.path(), Redactor::new()).await.unwrap();
+            let run = store
+                .create_run(NewRun {
+                    repo: repo.display().to_string(),
+                    base_ref: "main".into(),
+                    plan: vec![StepKind::Code, StepKind::Review, StepKind::OpenMr],
+                })
+                .await
+                .unwrap();
+            let dir = SpecDir::new(data.path(), &run.id.to_string());
+            dir.write(&common::spec(&run.id.to_string())).unwrap();
+            attestmr_spec::approve(&dir, "review mode", &[], true).unwrap();
+            let services = Arc::new(OpenMrServices {
+                config: Config::default(),
+                data_dir: data.path().to_path_buf(),
+                forge: forge.clone(),
+                providers: Providers::from_parts(BTreeMap::new(), BTreeMap::new()),
+                redactor: Redactor::new(),
+            });
+            let mut reg = StepRegistry::new();
+            reg.register(
+                StepKind::Code,
+                Arc::new(Fixed(json!({"branch": "contributor/export", "review_only": true, "mr": 8, "not_delivered": []}))),
+            );
+            reg.register(StepKind::Review, Arc::new(Fixed(findings)));
+            reg.register(StepKind::OpenMr, Arc::new(OpenMrStep(services)));
+            let before = forge.calls().len();
+            Pipeline::new(store, reg, BudgetConfig::default())
+                .drive(run.id)
+                .await
+                .unwrap();
+            forge
+                .calls()
+                .into_iter()
+                .skip(before)
+                .collect::<Vec<ForgeCall>>()
+        }
+    };
+    let first =
+        review_once(json!({"findings": [common::proven_finding()], "blocking": true})).await;
+    let Some(ForgeCall::Comment { body, .. }) = first.first() else {
+        panic!("{first:?}")
+    };
+    assert!(first.iter().any(|c| matches!(c, ForgeCall::Inline { .. })));
+    // The forge now shows that comment, as it would to the next job.
+    forge.add_comment("attestmr-bot", body);
+
+    let second =
+        review_once(json!({"findings": [common::proven_finding()], "blocking": true})).await;
+    assert!(
+        matches!(second.first(), Some(ForgeCall::UpdateComment { .. })),
+        "{second:?}"
+    );
+    assert!(
+        !second.iter().any(|c| matches!(c, ForgeCall::Inline { .. })),
+        "the same finding is not posted twice: {second:?}"
+    );
+}

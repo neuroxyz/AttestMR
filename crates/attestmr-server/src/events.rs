@@ -44,6 +44,8 @@ pub enum ForgeEvent {
         title: String,
         description: String,
         draft: bool,
+        /// The head commit, when the event names it.
+        head_sha: String,
     },
     /// Closed or merged by a person; feeds the precision study.
     Closed {
@@ -133,6 +135,11 @@ pub fn github(event: &str, payload: &Value) -> Option<ForgeEvent> {
                         title: pr["title"].as_str().unwrap_or("").to_owned(),
                         description: pr["body"].as_str().unwrap_or("").to_owned(),
                         draft: pr["draft"] == true,
+                        head_sha: pr
+                            .pointer("/head/sha")
+                            .and_then(Value::as_str)
+                            .unwrap_or("")
+                            .to_owned(),
                     })
                 }
                 "closed" => Some(ForgeEvent::Closed {
@@ -238,6 +245,11 @@ pub fn gitlab(event: &str, payload: &Value) -> Option<ForgeEvent> {
                             title: attrs["title"].as_str().unwrap_or("").to_owned(),
                             description: attrs["description"].as_str().unwrap_or("").to_owned(),
                             draft: attrs["draft"] == true || attrs["work_in_progress"] == true,
+                            head_sha: attrs
+                                .pointer("/last_commit/id")
+                                .and_then(Value::as_str)
+                                .unwrap_or("")
+                                .to_owned(),
                         }
                     })
                 }
@@ -250,6 +262,11 @@ pub fn gitlab(event: &str, payload: &Value) -> Option<ForgeEvent> {
                     title: attrs["title"].as_str().unwrap_or("").to_owned(),
                     description: attrs["description"].as_str().unwrap_or("").to_owned(),
                     draft: attrs["draft"] == true,
+                    head_sha: attrs
+                        .pointer("/last_commit/id")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_owned(),
                 }),
                 _ => None,
             }

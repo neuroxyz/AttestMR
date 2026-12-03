@@ -87,7 +87,147 @@ async fn publish(ctx: Arc<Context>, run: RunId) -> Result<()> {
     Ok(())
 }
 
+/// What the triggering event says about the change, for when the forge
+/// cannot be asked (CI with the change already checked out).
+pub struct Fallback {
+    pub head_sha: String,
+    pub base_ref: String,
+    pub title: String,
+    pub description: String,
+}
+
+/// One review at a time per merge request: two pushes in quick succession
+/// share a checkout and its refs.
+static REVIEW_LOCKS: std::sync::LazyLock<
+    std::sync::Mutex<std::collections::HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
+> = std::sync::LazyLock::new(Default::default);
+
+fn git_ok(repo: &std::path::Path, args: &[&str]) -> bool {
+    std::process::Command::new("git")
+        .current_dir(repo)
+        .args(args)
+        .output()
+        .is_ok_and(|o| o.status.success())
+}
+
+/// Fetches the merge request through the forge and reviews it.
+async fn review_job(
+    ctx: Arc<Context>,
+    repo: PathBuf,
+    forge_name: String,
+    project: String,
+    mr: u64,
+    fallback: Option<Fallback>,
+) -> Result<()> {
+    let key = format!("{forge_name}/{project}!{mr}");
+    let lock = REVIEW_LOCKS
+        .lock()
+        .map_err(|_| anyhow::anyhow!("review lock poisoned"))?
+        .entry(key)
+        .or_default()
+        .clone();
+    let _held = lock.lock().await;
+    let services = ctx.services().await?;
+    let open_mr = services
+        .open_mr
+        .context("review mode needs a [forge] section")?;
+    let mref = attestmr_forge::MrRef {
+        number: mr,
+        url: String::new(),
+        node_id: None,
+    };
+    let (head, base, title, description) = match open_mr.forge.fetch_change(&repo, &mref).await {
+        Ok(info) => {
+            let (head, base) = attestmr_forge::change_refs(mr);
+            (head, base, info.title, info.description)
+        }
+        // In CI the change is usually checked out already.
+        Err(e) => match fallback {
+            Some(f)
+                if !f.head_sha.is_empty()
+                    && git_ok(
+                        &repo,
+                        &["cat-file", "-e", &format!("{}^{{commit}}", f.head_sha)],
+                    ) =>
+            {
+                tracing::info!(error = %e, "reviewing the checked-out commit");
+                let remote = format!("origin/{}", f.base_ref);
+                let base = if git_ok(&repo, &["rev-parse", "--verify", "--quiet", &remote]) {
+                    remote
+                } else {
+                    f.base_ref
+                };
+                (f.head_sha, base, f.title, f.description)
+            }
+            _ => return Err(e).context("fetching the merge request"),
+        },
+    };
+    let mut out = Vec::new();
+    let result = commands::review(
+        &ctx,
+        commands::ReviewArgs {
+            repo,
+            base,
+            head,
+            title,
+            description,
+            mr: Some(mr),
+            check: false,
+        },
+        &mut out,
+    )
+    .await;
+    tracing::info!(mr, output = %String::from_utf8_lossy(&out).lines().next().unwrap_or(""), "reviewed");
+    result.map(|_| ())
+}
+
 impl Handler {
+    /// Reviews a merge request in CI's checkout, or, for the webhook server,
+    /// in a checkout of its own under the data directory.
+    async fn review(
+        &self,
+        forge: String,
+        project: String,
+        mr: u64,
+        fallback: Option<Fallback>,
+    ) -> Result<()> {
+        let repo = match &self.starter {
+            Some(st) => st.repo.clone(),
+            None => {
+                let name: String = format!("{forge}-{project}")
+                    .chars()
+                    .map(|c| {
+                        if c.is_ascii_alphanumeric() || c == '-' {
+                            c
+                        } else {
+                            '_'
+                        }
+                    })
+                    .collect();
+                let dir = self.ctx.data_dir.join("checkouts").join(name);
+                if !dir.join(".git").exists() {
+                    std::fs::create_dir_all(&dir)?;
+                    if !git_ok(&dir, &["init", "-q"]) {
+                        bail!("cannot create a checkout in {}", dir.display());
+                    }
+                }
+                dir
+            }
+        };
+        let job = review_job(self.ctx.clone(), repo, forge, project, mr, fallback);
+        match self.mode {
+            Mode::Inline => job.await,
+            Mode::Background => {
+                tokio::spawn(async move {
+                    if let Err(e) = job.await {
+                        tracing::warn!(mr, error = %e, "review after a forge event");
+                    }
+                });
+                Ok(())
+            }
+        }
+    }
+
     async fn follow_up<F>(&self, what: &'static str, run: RunId, work: F) -> Result<()>
     where
         F: std::future::Future<Output = Result<()>> + Send + 'static,
@@ -138,6 +278,13 @@ impl Handler {
                     .filter_map(Result::ok)
                     .collect();
                 let wants_run = cmds.iter().any(|c| matches!(c, Command::Run));
+                if cmds.iter().any(|c| matches!(c, Command::Review)) {
+                    if !may_run(&self.ctx, &author) {
+                        tracing::warn!(%author, "refused /attestmr review: not in [policy] spec_approvers or required_approvers");
+                        return Ok(());
+                    }
+                    return self.review(forge, project, mr, None).await;
+                }
                 if wants_run && !may_run(&self.ctx, &author) {
                     tracing::warn!(%author, "refused /attestmr run: not in [policy] spec_approvers or required_approvers");
                     return Ok(());
@@ -198,6 +345,7 @@ impl Handler {
                 title,
                 description,
                 draft,
+                head_sha,
             } => {
                 let policy = &self.ctx.config.policy.review;
                 if !policy.review_merge_requests || (draft && !policy.review_drafts) {
@@ -217,40 +365,18 @@ impl Handler {
                 if head_ref.starts_with("attestmr/") {
                     return Ok(());
                 }
-                // Review mode needs the change checked out: CI has it, the
-                // webhook server does not.
-                let Some(st) = &self.starter else {
-                    tracing::info!(%forge, %project, mr, "merge request updated; review mode runs from `attestmr ci-event` in CI");
-                    return Ok(());
-                };
-                let remote = format!("origin/{base_ref}");
-                let base = if std::process::Command::new("git")
-                    .current_dir(&st.repo)
-                    .args(["rev-parse", "--verify", "--quiet", &remote])
-                    .output()
-                    .is_ok_and(|o| o.status.success())
-                {
-                    remote
-                } else {
-                    base_ref
-                };
-                let mut out = Vec::new();
-                let result = commands::review(
-                    &self.ctx,
-                    commands::ReviewArgs {
-                        repo: st.repo.clone(),
-                        base,
-                        head: "HEAD".into(),
+                self.review(
+                    forge,
+                    project,
+                    mr,
+                    Some(Fallback {
+                        head_sha,
+                        base_ref,
                         title,
                         description,
-                        mr: Some(mr),
-                        check: false,
-                    },
-                    &mut out,
+                    }),
                 )
-                .await;
-                tracing::info!(output = %String::from_utf8_lossy(&out).lines().next().unwrap_or(""), "reviewed");
-                result.map(|_| ())
+                .await
             }
             ForgeEvent::Closed {
                 forge,
@@ -430,6 +556,13 @@ pub async fn serve(ctx: Context, listen: &str, learn_every_minutes: u64) -> Resu
 pub fn ci_event(env: &dyn Fn(&str) -> Option<String>) -> Result<Option<ForgeEvent>> {
     if env("GITHUB_ACTIONS").as_deref() == Some("true") {
         let name = env("GITHUB_EVENT_NAME").unwrap_or_default();
+        // The same payload; the workflow runs from the base branch with its
+        // secrets, and review mode fetches the change through the API.
+        let name = if name == "pull_request_target" {
+            "pull_request".to_owned()
+        } else {
+            name
+        };
         let path = env("GITHUB_EVENT_PATH").context("GITHUB_EVENT_PATH is not set")?;
         let payload: serde_json::Value = serde_json::from_str(
             &std::fs::read_to_string(&path).with_context(|| format!("reading {path}"))?,
@@ -471,6 +604,7 @@ pub fn ci_event(env: &dyn Fn(&str) -> Option<String>) -> Result<Option<ForgeEven
                 title: env("CI_MERGE_REQUEST_TITLE").unwrap_or_default(),
                 description: env("CI_MERGE_REQUEST_DESCRIPTION").unwrap_or_default(),
                 draft: env("CI_MERGE_REQUEST_DRAFT").as_deref() == Some("true"),
+                head_sha: env("CI_COMMIT_SHA").unwrap_or_default(),
             }));
         }
         if labels
@@ -545,6 +679,7 @@ mod tests {
                 title: "Order totals".into(),
                 description: "Totals per order.".into(),
                 draft: false,
+                head_sha: String::new(),
             })
         );
     }

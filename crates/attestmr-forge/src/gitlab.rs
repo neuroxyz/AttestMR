@@ -160,6 +160,37 @@ impl Forge for GitLab {
         Ok(v["id"].as_u64().unwrap_or(0))
     }
 
+    async fn fetch_change(
+        &self,
+        repo: &std::path::Path,
+        mr: &MrRef,
+    ) -> Result<crate::MrInfo, ForgeError> {
+        let v = self.json(self.http.get(self.mr(mr, ""))).await?;
+        let info = crate::MrInfo {
+            title: v["title"].as_str().unwrap_or("").to_owned(),
+            description: v["description"].as_str().unwrap_or("").to_owned(),
+            head_sha: v["sha"].as_str().unwrap_or("").to_owned(),
+            base_ref: v["target_branch"].as_str().unwrap_or("").to_owned(),
+            draft: v["draft"] == true || v["work_in_progress"] == true,
+        };
+        if info.base_ref.is_empty() {
+            return Err(ForgeError::Config(format!(
+                "merge request {} not found",
+                mr.number
+            )));
+        }
+        let project = self.project.replace("%2F", "/");
+        let url = format!("{}/{project}.git", self.web_url());
+        // GitLab keeps every merge request's head, forks included, here.
+        let refspecs = crate::push::change_refspecs(
+            mr.number,
+            &format!("refs/merge-requests/{}/head", mr.number),
+            &info.base_ref,
+        );
+        crate::push::fetch(repo, &url, &refspecs, "attestmr", &self.token).await?;
+        Ok(info)
+    }
+
     async fn update_comment(&self, mr: &MrRef, id: u64, body: &str) -> Result<(), ForgeError> {
         self.send(
             self.http

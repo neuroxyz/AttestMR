@@ -708,6 +708,10 @@ pub async fn comment(
                     writeln!(out, "{finding} dismissed by {author}")?;
                 }
             }
+            Ok(attestmr_spec::Command::Review) => writeln!(
+                out,
+                "/attestmr review is handled where the forge event arrives: `attestmr ci-event` in CI, or `attestmr serve`"
+            )?,
             Ok(attestmr_spec::Command::Accept { finding }) => {
                 attestmr_learn::capture::record_accept(&ctx.store, id, &finding, author).await?;
                 writeln!(out, "{finding} accepted by {author}")?;
@@ -1591,6 +1595,7 @@ pub fn check(
                 attestmr_analysis::blindspots::CallKind::Database => "query in a loop (N+1)",
                 attestmr_analysis::blindspots::CallKind::Remote => "remote call in a loop",
                 attestmr_analysis::blindspots::CallKind::LazyLoad => "lazy load in a loop (N+1)",
+                attestmr_analysis::blindspots::CallKind::EagerPerRow => "eager load per row (N+1)",
             };
             writeln!(out, "  {what:<26} {}:{}  {}", l.file, l.line, l.evidence)?;
         }

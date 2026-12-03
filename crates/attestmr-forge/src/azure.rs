@@ -232,6 +232,67 @@ impl Forge for AzureDevOps {
         self.thread(mr, body, None).await
     }
 
+    async fn fetch_change(
+        &self,
+        repo: &std::path::Path,
+        mr: &MrRef,
+    ) -> Result<crate::MrInfo, ForgeError> {
+        let v = self.json(self.http.get(self.pr(mr, ""))).await?;
+        let branch = |k: &str| {
+            v[k].as_str()
+                .unwrap_or("")
+                .trim_start_matches("refs/heads/")
+                .to_owned()
+        };
+        let info = crate::MrInfo {
+            title: v["title"].as_str().unwrap_or("").to_owned(),
+            description: v["description"].as_str().unwrap_or("").to_owned(),
+            head_sha: v
+                .pointer("/lastMergeSourceCommit/commitId")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_owned(),
+            base_ref: branch("targetRefName"),
+            draft: v["isDraft"] == true,
+        };
+        if info.base_ref.is_empty() {
+            return Err(ForgeError::Config(format!(
+                "pull request {} not found",
+                mr.number
+            )));
+        }
+        let (head, base) = crate::change_refs(mr.number);
+        crate::push::fetch(
+            repo,
+            &self.web(),
+            &[format!("+refs/heads/{}:{base}", info.base_ref)],
+            "attestmr",
+            &self.token,
+        )
+        .await?;
+        // A fork's branch lives in the fork.
+        let source = v
+            .pointer("/forkSource/repository/remoteUrl")
+            .and_then(Value::as_str)
+            .map_or_else(|| self.web(), String::from);
+        let source_ref = v["sourceRefName"].as_str().unwrap_or("");
+        if source_ref.is_empty() {
+            return Err(ForgeError::Config(format!(
+                "pull request {} has no source branch",
+                mr.number
+            )));
+        }
+        crate::push::fetch(
+            repo,
+            &source,
+            &[format!("+{source_ref}:{head}")],
+            "attestmr",
+            &self.token,
+        )
+        .await?;
+        Ok(info)
+    }
+
     async fn update_comment(&self, mr: &MrRef, id: u64, body: &str) -> Result<(), ForgeError> {
         // The id packs the thread and the comment (see `comment_id`).
         let (thread, comment) = if id >= 1 << 20 {

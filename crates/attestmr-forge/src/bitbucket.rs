@@ -175,6 +175,65 @@ impl Forge for Bitbucket {
             .await
     }
 
+    async fn fetch_change(
+        &self,
+        repo: &std::path::Path,
+        mr: &MrRef,
+    ) -> Result<crate::MrInfo, ForgeError> {
+        let v = self.json(self.http.get(self.pr(mr, ""))).await?;
+        let info = crate::MrInfo {
+            title: v["title"].as_str().unwrap_or("").to_owned(),
+            description: v["description"].as_str().unwrap_or("").to_owned(),
+            head_sha: v
+                .pointer("/source/commit/hash")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_owned(),
+            base_ref: v
+                .pointer("/destination/branch/name")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_owned(),
+            draft: v["draft"] == true,
+        };
+        let head_branch = v
+            .pointer("/source/branch/name")
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        if info.base_ref.is_empty() || head_branch.is_empty() {
+            return Err(ForgeError::Config(format!(
+                "pull request {} not found",
+                mr.number
+            )));
+        }
+        let (head, base) = crate::change_refs(mr.number);
+        let base_url = format!("{}.git", self.web());
+        crate::push::fetch(
+            repo,
+            &base_url,
+            &[format!("+refs/heads/{}:{base}", info.base_ref)],
+            "x-token-auth",
+            &self.token,
+        )
+        .await?;
+        // A fork's branch lives in the fork.
+        let source = v
+            .pointer("/source/repository/full_name")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+            .map(|s| format!("https://bitbucket.org/{s}.git"))
+            .unwrap_or(base_url);
+        crate::push::fetch(
+            repo,
+            &source,
+            &[format!("+refs/heads/{head_branch}:{head}")],
+            "x-token-auth",
+            &self.token,
+        )
+        .await?;
+        Ok(info)
+    }
+
     async fn update_comment(&self, mr: &MrRef, id: u64, body: &str) -> Result<(), ForgeError> {
         self.send(
             self.http

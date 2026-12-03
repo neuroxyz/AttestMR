@@ -12,7 +12,7 @@ fn github_opened_and_pushed_pull_requests_are_updates() {
             "pull_request",
             &json!({"action": action, "number": 9, "repository": {"full_name": "acme/shop"},
                 "pull_request": {"title": "Order totals", "body": "Totals per order.", "draft": false,
-                    "head": {"ref": "feature/totals"}, "base": {"ref": "main"}}}),
+                    "head": {"ref": "feature/totals", "sha": "abc123"}, "base": {"ref": "main"}}}),
         );
         assert_eq!(
             ev,
@@ -25,6 +25,7 @@ fn github_opened_and_pushed_pull_requests_are_updates() {
                 title: "Order totals".into(),
                 description: "Totals per order.".into(),
                 draft: false,
+                head_sha: "abc123".into(),
             }),
             "{action}"
         );

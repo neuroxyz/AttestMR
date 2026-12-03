@@ -14,6 +14,8 @@ use serde::{Deserialize, Serialize};
 #[serde(tag = "command", rename_all = "snake_case")]
 pub enum Command {
     Run,
+    /// Review the merge request as it is now (review mode).
+    Review,
     Approve {
         accept_open_items: bool,
     },
@@ -91,6 +93,7 @@ fn parse_command(rest: &str) -> Result<Command, ParseError> {
     };
     match verb {
         "run" if args.is_empty() => Ok(Command::Run),
+        "review" if args.is_empty() => Ok(Command::Review),
         "approve" => match args {
             "" => Ok(Command::Approve {
                 accept_open_items: false,

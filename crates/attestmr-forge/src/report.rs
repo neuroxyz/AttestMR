@@ -631,6 +631,9 @@ Found by a static scan of the changed lines, without a model. Each was handed to
             let what = match l["kind"].as_str() {
                 Some("remote") => "a remote call per loop iteration",
                 Some("lazy_load") => "a related record loaded per row (N+1)",
+                Some("eager_per_row") => {
+                    "a list query that loads each row's EAGER association with its own query (N+1)"
+                }
                 _ => "a database query per loop iteration (N+1)",
             };
             let _ = writeln!(
