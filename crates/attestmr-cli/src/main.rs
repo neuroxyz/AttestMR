@@ -299,6 +299,13 @@ enum Command {
         #[arg(long, default_value = "auto")]
         lang: String,
     },
+    /// A git pre-push hook that runs `attestmr check` on what is pushed:
+    /// cheating findings block the push, leads and changed business rules
+    /// are printed.
+    Hook {
+        #[command(subcommand)]
+        action: HookCommand,
+    },
     /// Allow-listing HTTPS proxy used inside the sandbox for dependency installation.
     #[command(hide = true)]
     SandboxProxy {
@@ -307,6 +314,22 @@ enum Command {
         /// Comma-separated host names; `*.example.com` allows subdomains.
         #[arg(long, value_delimiter = ',', required = true)]
         allow: Vec<String>,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+enum HookCommand {
+    /// Write `.git/hooks/pre-push`; an existing hook is left alone unless --force.
+    Install {
+        #[arg(long, default_value = ".")]
+        repo: PathBuf,
+        #[arg(long)]
+        force: bool,
+    },
+    /// Remove the hook `install` wrote; any other hook is left alone.
+    Uninstall {
+        #[arg(long, default_value = ".")]
+        repo: PathBuf,
     },
 }
 
@@ -693,6 +716,10 @@ async fn main() -> Result<()> {
                     .await?;
             commands::proof_run(&ctx, &run, &finding, &mut out).await
         }
+        Command::Hook { action } => match action {
+            HookCommand::Install { repo, force } => commands::hook_install(&repo, force, &mut out),
+            HookCommand::Uninstall { repo } => commands::hook_uninstall(&repo, &mut out),
+        },
         Command::Doctor { repo, component } => {
             let ctx =
                 context::Context::load(&cli.config, cli.data_dir.as_deref(), cli.allow_same_model)

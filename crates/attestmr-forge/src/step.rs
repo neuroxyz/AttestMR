@@ -445,17 +445,7 @@ impl OpenMrStep {
             .collect();
         // One review comment per merge request, updated on every push: found
         // by its marker, and only if AttestMR's account wrote it.
-        let bot = s.config.forge.as_ref().and_then(|f| f.bot_username.clone());
-        let existing = forge.comments(&mr).await.ok().and_then(|all| {
-            all.into_iter()
-                .filter(|c| {
-                    c.body.contains(crate::report::MARKER)
-                        && bot
-                            .as_deref()
-                            .is_none_or(|b| c.author.eq_ignore_ascii_case(b))
-                })
-                .max_by_key(|c| c.id)
-        });
+        let existing = own_report_comment(s, &mr).await;
         // The comment carries what earlier reviews posted, so a CI job that
         // starts with an empty store still knows.
         if let Some(c) = &existing {
@@ -580,6 +570,49 @@ const POSTED: &str = "<!-- attestmr:posted ";
 
 /// The findings a review comment stands for, hidden in it: base64 JSON, so
 /// no claim text can end the HTML comment early.
+/// The review comment AttestMR wrote on a merge request, if any: found by
+/// its marker and, with `bot_username` set, only if that account wrote it.
+async fn own_report_comment(s: &OpenMrServices, mr: &MrRef) -> Option<crate::ForgeComment> {
+    let bot = s.config.forge.as_ref().and_then(|f| f.bot_username.clone());
+    s.forge.comments(mr).await.ok().and_then(|all| {
+        all.into_iter()
+            .filter(|c| {
+                c.body.contains(crate::report::MARKER)
+                    && bot
+                        .as_deref()
+                        .is_none_or(|b| c.author.eq_ignore_ascii_case(b))
+            })
+            .max_by_key(|c| c.id)
+    })
+}
+
+/// Puts `body` (which starts with the report marker) in the review comment
+/// while the full review runs, keeping the record of findings earlier
+/// reviews posted so the final report still knows them.
+pub async fn post_progress(
+    s: &OpenMrServices,
+    number: u64,
+    body: &str,
+) -> Result<(), crate::ForgeError> {
+    let mr = MrRef {
+        number,
+        url: String::new(),
+        node_id: None,
+    };
+    let existing = own_report_comment(s, &mr).await;
+    let mut text = s.redactor.redact_str(body);
+    if let Some(c) = &existing {
+        text.push_str(&write_posted(&read_posted(&c.body)));
+    }
+    match &existing {
+        Some(c) if s.forge.update_comment(&mr, c.id, &text).await.is_ok() => {}
+        _ => {
+            s.forge.comment(&mr, &text).await?;
+        }
+    }
+    Ok(())
+}
+
 fn write_posted(items: &[(String, String)]) -> String {
     use base64::Engine;
     let json = serde_json::to_vec(items).unwrap_or_default();

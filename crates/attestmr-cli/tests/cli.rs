@@ -309,3 +309,60 @@ fn init_writes_monorepo_components_that_load() {
         "{hosts:?}"
     );
 }
+
+/// `hook install` writes its own hook, never replaces someone else's, and
+/// `uninstall` removes only its own. The global git config is replaced so
+/// a machine-wide `core.hooksPath` does not change the result.
+#[test]
+fn the_pre_push_hook_is_installed_and_removed_without_touching_other_hooks() {
+    let dir = tempfile::tempdir().unwrap();
+    let global = dir.path().join("gitconfig");
+    std::fs::write(&global, "").unwrap();
+    let git = |args: &[&str]| {
+        assert!(Command::new("git")
+            .current_dir(dir.path())
+            .env("GIT_CONFIG_GLOBAL", &global)
+            .args(args)
+            .status()
+            .unwrap()
+            .success());
+    };
+    let hook = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_attestmr"))
+            .current_dir(dir.path())
+            .env("GIT_CONFIG_GLOBAL", &global)
+            .arg("hook")
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    git(&["init", "-q"]);
+    let path = dir.path().join(".git/hooks/pre-push");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, "#!/bin/sh\necho mine\n").unwrap();
+    let o = hook(&["install"]);
+    assert!(!o.status.success());
+    assert!(
+        stderr(&o).contains("not written by attestmr"),
+        "{}",
+        stderr(&o)
+    );
+    assert_eq!(
+        std::fs::read_to_string(&path).unwrap(),
+        "#!/bin/sh\necho mine\n"
+    );
+    let o = hook(&["uninstall"]);
+    assert!(o.status.success());
+    assert!(path.exists());
+    std::fs::remove_file(&path).unwrap();
+    assert!(hook(&["install"]).status.success());
+    assert!(std::fs::read_to_string(&path)
+        .unwrap()
+        .contains("attestmr check --base"));
+    assert!(hook(&["uninstall"]).status.success());
+    assert!(!path.exists());
+    git(&["config", "core.hooksPath", "/somewhere/shared"]);
+    let o = hook(&["install"]);
+    assert!(!o.status.success());
+    assert!(stderr(&o).contains("core.hooksPath"));
+}

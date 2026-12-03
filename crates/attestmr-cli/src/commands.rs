@@ -259,6 +259,19 @@ fn config_for(p: &attestmr_analysis::project::ProjectProfile) -> String {
             &format!("# The build pins Java {v}.\njava = \"maven:3-eclipse-temurin-{v}\"\nkotlin = \"gradle:8-jdk{v}\"\n"),
         );
     }
+    // Extensions the composer image lacks come with the PHP sandbox image.
+    if !p.php_extensions.is_empty() {
+        if let Some(i) = text.find("[sandbox.images]\n") {
+            text.insert_str(
+                i + "[sandbox.images]\n".len(),
+                &format!(
+                    "# composer.json requires {}, which the composer image lacks.\nphp = \"ghcr.io/neuroxyz/attestmr-sandbox-php:{}\"\n",
+                    p.php_extensions.iter().map(|e| format!("ext-{e}")).collect::<Vec<_>>().join(", "),
+                    env!("CARGO_PKG_VERSION")
+                ),
+            );
+        }
+    }
     // A project that requires an older Python gets that image.
     if let Some(v) = &p.python_version {
         // The full image: real projects often have a dependency that only
@@ -1537,13 +1550,19 @@ pub fn check(
     out: &mut impl Write,
 ) -> Result<()> {
     use attestmr_analysis::cheating::{detect, DetectOptions, Severity};
+    // Phase timings, with ATTESTMR_LOG=debug, for large repositories.
+    let clock = std::time::Instant::now();
+    let lap = |what: &str| tracing::debug!(phase = what, ms = clock.elapsed().as_millis() as u64);
     let files = attestmr_analysis::diff::file_versions(repo, base, head)?;
+    lap("diff");
     let opts = DetectOptions {
         config_changes_required: false,
         severity: Default::default(),
         head_files: attestmr_analysis::scope::cheat_sources(repo, head, &files, 64 << 20),
     };
+    lap("cheat sources");
     let mut findings = detect(&files, &opts);
+    lap("cheating");
     findings.sort_by_key(|f| std::cmp::Reverse(f.severity));
     let block_at = match ctx.config.policy.cheating.block_at {
         attestmr_core::config::FindingSeverity::Low => Severity::Low,
@@ -1608,7 +1627,9 @@ pub fn check(
     }
     let changed = attestmr_analysis::diff::changed_lines(repo, base, head)?;
     let sources = attestmr_analysis::scope::blindspot_sources(repo, head, &files, 128 << 20);
+    lap("lead sources");
     let spots = attestmr_analysis::blindspots::analyse(&files, &changed, &sources);
+    lap("leads");
     if !spots.is_empty() {
         writeln!(
             out,
@@ -1616,6 +1637,7 @@ pub fn check(
             spots.query_loops.len()
                 + spots.unbounded_queries.len()
                 + spots.security.len()
+                + spots.safety.len()
                 + spots.broken_callers.len()
                 + spots.duplicates.len()
         )?;
@@ -1638,6 +1660,16 @@ pub fn check(
                 }
             };
             writeln!(out, "  {what:<26} {}:{}  {}", l.file, l.line, l.evidence)?;
+        }
+        for l in &spots.safety {
+            writeln!(
+                out,
+                "  {:<26} {}:{}  {}",
+                l.kind.describe(),
+                l.file,
+                l.line,
+                l.evidence
+            )?;
         }
         for u in &spots.unbounded_queries {
             writeln!(
@@ -1675,6 +1707,7 @@ pub fn check(
         }
     }
     let map = attestmr_analysis::codemap::build(repo, base, head, &changed);
+    lap("impact map");
     let impact = attestmr_analysis::codemap::summary_lines(&map);
     if !impact.is_empty() {
         writeln!(
@@ -1710,6 +1743,7 @@ pub fn check(
         security_findings: 0,
     };
     risk_with_gates(ctx, repo, base, head, gates, out)?;
+    lap("risk");
     let blocking = findings.iter().filter(|f| f.severity >= block_at).count();
     if blocking > 0 {
         bail!("{blocking} blocking test-cheating finding(s)");
@@ -2605,6 +2639,17 @@ pub async fn review(ctx: &Context, args: ReviewArgs, out: &mut impl Write) -> Re
         &head[..head.len().min(12)],
         args.base
     )?;
+    // The static findings first, in seconds; the full report replaces them.
+    if let (Some(n), Some(open_mr)) = (args.mr, &services.open_mr) {
+        match progress_report(&repo, &base_branch, &branch) {
+            Ok(text) => {
+                if let Err(e) = attestmr_forge::step::post_progress(open_mr, n, &text).await {
+                    tracing::warn!(error = %e, "could not post the early review comment");
+                }
+            }
+            Err(e) => tracing::warn!(error = %e, "static pass for the early comment failed"),
+        }
+    }
     let run = pipeline.drive(run.id).await?;
     if run.status == attestmr_core::RunStatus::Failed {
         let err = run
@@ -2621,4 +2666,128 @@ pub async fn review(ctx: &Context, args: ReviewArgs, out: &mut impl Write) -> Re
         bail!("blocked: {}", report.blocking.join("; "));
     }
     Ok(run.id)
+}
+
+/// First line after the shebang of the hook `hook install` writes.
+const HOOK_MARKER: &str = "# attestmr pre-push hook";
+
+/// The pre-push hook: for each pushed branch, `attestmr check` from where
+/// the remote was (or the merge base with the remote's default branch for
+/// a new branch) to what is pushed.
+const PRE_PUSH: &str = r#"#!/bin/sh
+# attestmr pre-push hook
+# Checks what is pushed with `attestmr check`: test-cheating findings stop
+# the push; leads and changed business rules are printed. Remove it with
+# `attestmr hook uninstall`.
+command -v attestmr >/dev/null 2>&1 || { echo "attestmr is not installed; pre-push check skipped" >&2; exit 0; }
+[ -f attestmr.toml ] || { echo "no attestmr.toml; pre-push check skipped" >&2; exit 0; }
+status=0
+while read -r local_ref local_sha remote_ref remote_sha; do
+  # An all-zero id is a deleted branch (local) or a new one (remote).
+  case "$local_sha" in *[!0]*) ;; *) continue ;; esac
+  case "$remote_sha" in
+    *[!0]*) base=$remote_sha ;;
+    *) base=$(git merge-base "$local_sha" refs/remotes/origin/HEAD 2>/dev/null) || continue ;;
+  esac
+  git cat-file -e "$base^{commit}" 2>/dev/null || continue
+  echo "attestmr: checking $local_ref" >&2
+  attestmr check --base "$base" --head "$local_sha" || status=1
+done
+exit $status
+"#;
+
+fn git_out(repo: &Path, args: &[&str]) -> Option<String> {
+    std::process::Command::new("git")
+        .arg("-C")
+        .arg(repo)
+        .args(args)
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_owned())
+}
+
+/// Where the repository's own hooks live, unless `core.hooksPath` points
+/// elsewhere: that folder may be shared by every repository on the machine.
+fn own_hooks_dir(repo: &Path) -> Result<std::path::PathBuf> {
+    if let Some(shared) =
+        git_out(repo, &["config", "--get", "core.hooksPath"]).filter(|p| !p.is_empty())
+    {
+        bail!(
+            "core.hooksPath is set to {shared}; hooks there may run for every repository. Add `attestmr check` to your pre-push hook there instead (see `attestmr hook install` in the docs)"
+        );
+    }
+    let dir = git_out(repo, &["rev-parse", "--git-path", "hooks"])
+        .ok_or_else(|| anyhow::anyhow!("{} is not a git repository", repo.display()))?;
+    let dir = std::path::PathBuf::from(dir);
+    Ok(if dir.is_absolute() {
+        dir
+    } else {
+        repo.join(dir)
+    })
+}
+
+pub fn hook_install(repo: &Path, force: bool, out: &mut impl Write) -> Result<()> {
+    let dir = own_hooks_dir(repo)?;
+    let path = dir.join("pre-push");
+    if let Ok(existing) = std::fs::read_to_string(&path) {
+        if !existing.contains(HOOK_MARKER) && !force {
+            bail!(
+                "{} already exists and was not written by attestmr; add `attestmr check` to it, or pass --force to replace it",
+                path.display()
+            );
+        }
+    }
+    std::fs::create_dir_all(&dir)?;
+    std::fs::write(&path, PRE_PUSH).with_context(|| format!("writing {}", path.display()))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755))?;
+    }
+    writeln!(
+        out,
+        "Wrote {}. Each push is checked with `attestmr check`.",
+        path.display()
+    )?;
+    Ok(())
+}
+
+pub fn hook_uninstall(repo: &Path, out: &mut impl Write) -> Result<()> {
+    let path = own_hooks_dir(repo)?.join("pre-push");
+    match std::fs::read_to_string(&path) {
+        Ok(text) if text.contains(HOOK_MARKER) => {
+            std::fs::remove_file(&path)?;
+            writeln!(out, "Removed {}.", path.display())?;
+        }
+        Ok(_) => writeln!(
+            out,
+            "{} was not written by attestmr; left alone.",
+            path.display()
+        )?,
+        Err(_) => writeln!(out, "No pre-push hook to remove.")?,
+    }
+    Ok(())
+}
+
+/// The early review comment: cheating findings, leads, changed rules and
+/// the impact map, all from a static pass that runs nothing.
+fn progress_report(repo: &Path, base: &str, head: &str) -> Result<String> {
+    use attestmr_analysis::cheating::{detect, DetectOptions};
+    let files = attestmr_analysis::diff::file_versions(repo, base, head)?;
+    let opts = DetectOptions {
+        config_changes_required: false,
+        severity: Default::default(),
+        head_files: attestmr_analysis::scope::cheat_sources(repo, head, &files, 64 << 20),
+    };
+    let findings = detect(&files, &opts);
+    let changed = attestmr_analysis::diff::changed_lines(repo, base, head)?;
+    let sources = attestmr_analysis::scope::blindspot_sources(repo, head, &files, 128 << 20);
+    let spots = attestmr_analysis::blindspots::analyse(&files, &changed, &sources);
+    let map = attestmr_analysis::codemap::build(repo, base, head, &changed);
+    Ok(attestmr_forge::report::progress(
+        &serde_json::to_value(&findings)?,
+        &serde_json::to_value(&spots)?,
+        &map,
+    ))
 }

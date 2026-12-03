@@ -563,3 +563,43 @@ async fn review_memory_survives_an_empty_store() {
         "the same finding is not posted twice: {second:?}"
     );
 }
+
+/// The early comment edits the existing review comment in place and keeps
+/// its record of findings earlier reviews posted.
+#[tokio::test]
+async fn the_early_comment_updates_the_review_comment_and_keeps_what_was_posted() {
+    let data = tempfile::tempdir().unwrap();
+    let redactor = Redactor::new();
+    redactor.register("sk-live-SECRET-123");
+    let forge = Arc::new(FakeForge::new());
+    forge.add_comment("someone", "Looks fine to me");
+    let earlier = "<!-- attestmr:report -->\n## Report\n<!-- attestmr:posted W1siYS5weSIsIkxlYWtzIGtleXMiXV0= -->";
+    let id = forge.add_comment("attestmr-bot", earlier);
+    let services = OpenMrServices {
+        config: Config::default(),
+        data_dir: data.path().to_path_buf(),
+        forge: forge.clone(),
+        providers: Providers::from_parts(BTreeMap::new(), BTreeMap::new()),
+        redactor,
+    };
+    attestmr_forge::step::post_progress(
+        &services,
+        42,
+        "<!-- attestmr:report -->\n## ⏳ REVIEW IN PROGRESS\nkey sk-live-SECRET-123\n",
+    )
+    .await
+    .unwrap();
+    let calls = forge.calls();
+    let Some(ForgeCall::UpdateComment {
+        mr: 42,
+        id: updated,
+        body,
+    }) = calls.last()
+    else {
+        panic!("{calls:?}");
+    };
+    assert_eq!(*updated, id);
+    assert!(body.contains("REVIEW IN PROGRESS"));
+    assert!(!body.contains("sk-live-SECRET-123"));
+    assert!(body.contains("W1siYS5weSIsIkxlYWtzIGtleXMiXV0="), "{body}");
+}

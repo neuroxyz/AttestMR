@@ -304,22 +304,25 @@ async fn ci_reviews_an_opened_pull_request() {
         .unwrap();
     assert!(out.status.success(), "{}", text(&out));
     let requests = gh.received_requests().await.unwrap();
-    let comment = requests
+    // The mock lists no comments, so the early comment and the full report
+    // both arrive as new comments, in that order.
+    let bodies: Vec<String> = requests
         .iter()
-        .find(|q| {
+        .filter(|q| {
             q.method.as_str() == "POST" && q.url.path() == "/repos/acme/shop/issues/9/comments"
         })
-        .unwrap_or_else(|| {
-            panic!(
-                "{:?}",
-                requests
-                    .iter()
-                    .map(|q| q.url.path().to_owned())
-                    .collect::<Vec<_>>()
-            )
-        });
-    let body: serde_json::Value = serde_json::from_slice(&comment.body).unwrap();
-    let body = body["body"].as_str().unwrap();
+        .map(|q| {
+            let v: serde_json::Value = serde_json::from_slice(&q.body).unwrap();
+            v["body"].as_str().unwrap().to_owned()
+        })
+        .collect();
+    assert_eq!(bodies.len(), 2, "{bodies:?}");
+    assert!(
+        bodies[0].contains("REVIEW IN PROGRESS") && bodies[0].contains("shop/orders.py:2"),
+        "{}",
+        bodies[0]
+    );
+    let body = &bodies[1];
     assert!(
         body.contains("Review mode") && body.contains("shop/orders.py:2"),
         "{body}"

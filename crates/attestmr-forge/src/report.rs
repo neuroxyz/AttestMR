@@ -619,121 +619,7 @@ pub fn render(input: &ReportInput) -> Report {
         .unwrap_or_default();
     business_rules(&mut md, input, &spots);
     impact(&mut md, input);
-    let list = |k: &str| spots[k].as_array().cloned().unwrap_or_default();
-    let (loops, broken, dupes, unbounded, sec_leads) = (
-        list("query_loops"),
-        list("broken_callers"),
-        list("duplicates"),
-        list("unbounded_queries"),
-        list("security"),
-    );
-    if !loops.is_empty()
-        || !broken.is_empty()
-        || !dupes.is_empty()
-        || !unbounded.is_empty()
-        || !sec_leads.is_empty()
-    {
-        md.push_str("### Often missed in review
-
-Found by a static scan of the changed lines, without a model. Each was handed to the reviewers to prove; only a proven one blocks.
-
-");
-        // A file full of them (a batch job) gets three and a count.
-        let mut per_file: BTreeMap<String, usize> = BTreeMap::new();
-        for l in &loops {
-            let file = l["file"].as_str().unwrap_or("").to_owned();
-            let seen = per_file.entry(file).or_default();
-            *seen += 1;
-            if *seen > 3 {
-                continue;
-            }
-            let what = match l["kind"].as_str() {
-                Some("remote") => "a remote call per loop iteration",
-                Some("lazy_load") => "a related record loaded per row (N+1)",
-                Some("eager_per_row") => {
-                    "a list query that loads each row's EAGER association with its own query (N+1)"
-                }
-                _ => "a database query per loop iteration (N+1)",
-            };
-            let _ = writeln!(
-                md,
-                "- {} {what}, in the loop at line {}: {}",
-                code(&format!(
-                    "{}:{}",
-                    l["file"].as_str().unwrap_or(""),
-                    l["line"]
-                )),
-                l["loop_line"],
-                code(l["evidence"].as_str().unwrap_or(""))
-            );
-        }
-        for (file, n) in per_file.iter().filter(|(_, n)| **n > 3) {
-            let _ = writeln!(md, "- {} more in {}", n - 3, code(file));
-        }
-        for l in &sec_leads {
-            let what = match l["kind"].as_str() {
-                Some("sql_from_value") => "SQL built from a value instead of a parameter",
-                _ => "a file path from the caller with no check that it stays in its folder",
-            };
-            let _ = writeln!(
-                md,
-                "- {} {what}: {}",
-                code(&format!(
-                    "{}:{}",
-                    l["file"].as_str().unwrap_or(""),
-                    l["line"]
-                )),
-                code(l["evidence"].as_str().unwrap_or(""))
-            );
-        }
-        for u in &unbounded {
-            let _ = writeln!(
-                md,
-                "- {} loads every row (no filter, limit or page): {}",
-                code(&format!(
-                    "{}:{}",
-                    u["file"].as_str().unwrap_or(""),
-                    u["line"]
-                )),
-                code(u["evidence"].as_str().unwrap_or(""))
-            );
-        }
-        for b in &broken {
-            let at: Vec<String> = b["called_at"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter_map(Value::as_str)
-                .map(code)
-                .collect();
-            let _ = match b["signature"].as_str() {
-                Some(sig) => writeln!(
-                    md,
-                    "- {} in {} {sig}, but is called with fewer at {}",
-                    code(b["symbol"].as_str().unwrap_or("")),
-                    code(b["removed_from"].as_str().unwrap_or("")),
-                    at.join(", ")
-                ),
-                None => writeln!(
-                    md,
-                    "- {} was removed from {} but is still called at {}",
-                    code(b["symbol"].as_str().unwrap_or("")),
-                    code(b["removed_from"].as_str().unwrap_or("")),
-                    at.join(", ")
-                ),
-            };
-        }
-        for d in &dupes {
-            let _ = writeln!(
-                md,
-                "- new {} at {} looks like the existing helper at {}",
-                code(d["name"].as_str().unwrap_or("")),
-                code(d["added_at"].as_str().unwrap_or("")),
-                code(d["existing"].as_str().unwrap_or(""))
-            );
-        }
-        md.push('\n');
-    }
+    leads(&mut md, &spots);
     let applied: Vec<&crate::policy_rules::RuleOutcome> = input
         .rules
         .iter()
@@ -1245,6 +1131,145 @@ Found by a static scan of the changed lines, without a model. Each was handed to
     }
 }
 
+/// The static leads, under "Often missed in review".
+fn leads(md: &mut String, spots: &Value) {
+    let list = |k: &str| spots[k].as_array().cloned().unwrap_or_default();
+    let (loops, broken, dupes, unbounded, sec_leads) = (
+        list("query_loops"),
+        list("broken_callers"),
+        list("duplicates"),
+        list("unbounded_queries"),
+        list("security"),
+    );
+    let safety = list("safety");
+    if !loops.is_empty()
+        || !broken.is_empty()
+        || !dupes.is_empty()
+        || !unbounded.is_empty()
+        || !sec_leads.is_empty()
+        || !safety.is_empty()
+    {
+        md.push_str("### Often missed in review
+
+Found by a static scan of the changed lines, without a model. Each was handed to the reviewers to prove; only a proven one blocks.
+
+");
+        // A file full of them (a batch job) gets three and a count.
+        let mut per_file: BTreeMap<String, usize> = BTreeMap::new();
+        for l in &loops {
+            let file = l["file"].as_str().unwrap_or("").to_owned();
+            let seen = per_file.entry(file).or_default();
+            *seen += 1;
+            if *seen > 3 {
+                continue;
+            }
+            let what = match l["kind"].as_str() {
+                Some("remote") => "a remote call per loop iteration",
+                Some("lazy_load") => "a related record loaded per row (N+1)",
+                Some("eager_per_row") => {
+                    "a list query that loads each row's EAGER association with its own query (N+1)"
+                }
+                _ => "a database query per loop iteration (N+1)",
+            };
+            let _ = writeln!(
+                md,
+                "- {} {what}, in the loop at line {}: {}",
+                code(&format!(
+                    "{}:{}",
+                    l["file"].as_str().unwrap_or(""),
+                    l["line"]
+                )),
+                l["loop_line"],
+                code(l["evidence"].as_str().unwrap_or(""))
+            );
+        }
+        for (file, n) in per_file.iter().filter(|(_, n)| **n > 3) {
+            let _ = writeln!(md, "- {} more in {}", n - 3, code(file));
+        }
+        for l in &sec_leads {
+            let what = match l["kind"].as_str() {
+                Some("sql_from_value") => "SQL built from a value instead of a parameter",
+                _ => "a file path from the caller with no check that it stays in its folder",
+            };
+            let _ = writeln!(
+                md,
+                "- {} {what}: {}",
+                code(&format!(
+                    "{}:{}",
+                    l["file"].as_str().unwrap_or(""),
+                    l["line"]
+                )),
+                code(l["evidence"].as_str().unwrap_or(""))
+            );
+        }
+        for l in &safety {
+            let what = match l["kind"].as_str() {
+                Some("null_guard_removed") => "a check for a missing value was removed",
+                Some("maybe_missing") => "a lookup that may find nothing is used without a check",
+                Some("actor_unused") => "a new function takes the acting user and never checks it",
+                _ => "a new route handler lacks the authentication its neighbours require",
+            };
+            let _ = writeln!(
+                md,
+                "- {} {what}: {}",
+                code(&format!(
+                    "{}:{}",
+                    l["file"].as_str().unwrap_or(""),
+                    l["line"]
+                )),
+                code(l["evidence"].as_str().unwrap_or(""))
+            );
+        }
+        for u in &unbounded {
+            let _ = writeln!(
+                md,
+                "- {} loads every row (no filter, limit or page): {}",
+                code(&format!(
+                    "{}:{}",
+                    u["file"].as_str().unwrap_or(""),
+                    u["line"]
+                )),
+                code(u["evidence"].as_str().unwrap_or(""))
+            );
+        }
+        for b in &broken {
+            let at: Vec<String> = b["called_at"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+                .map(code)
+                .collect();
+            let _ = match b["signature"].as_str() {
+                Some(sig) => writeln!(
+                    md,
+                    "- {} in {} {sig}, but is called with fewer at {}",
+                    code(b["symbol"].as_str().unwrap_or("")),
+                    code(b["removed_from"].as_str().unwrap_or("")),
+                    at.join(", ")
+                ),
+                None => writeln!(
+                    md,
+                    "- {} was removed from {} but is still called at {}",
+                    code(b["symbol"].as_str().unwrap_or("")),
+                    code(b["removed_from"].as_str().unwrap_or("")),
+                    at.join(", ")
+                ),
+            };
+        }
+        for d in &dupes {
+            let _ = writeln!(
+                md,
+                "- new {} at {} looks like the existing helper at {}",
+                code(d["name"].as_str().unwrap_or("")),
+                code(d["added_at"].as_str().unwrap_or("")),
+                code(d["existing"].as_str().unwrap_or(""))
+            );
+        }
+        md.push('\n');
+    }
+}
+
 /// Who depends on the changed functions, and which no test reaches.
 fn impact(md: &mut String, input: &ReportInput) {
     let Some(map) = input.steps.get(&StepKind::Risk).and_then(|r| {
@@ -1252,7 +1277,11 @@ fn impact(md: &mut String, input: &ReportInput) {
     }) else {
         return;
     };
-    let lines = attestmr_analysis::codemap::summary_lines(&map);
+    impact_map(md, &map);
+}
+
+fn impact_map(md: &mut String, map: &attestmr_analysis::codemap::CodeMap) {
+    let lines = attestmr_analysis::codemap::summary_lines(map);
     if lines.is_empty() {
         return;
     }
@@ -1281,7 +1310,11 @@ fn business_rules(md: &mut String, input: &ReportInput, spots: &Value) {
         .get(&StepKind::Mutation)
         .map(|m| m["rules"].clone())
         .filter(|r| r["changes"].is_array());
-    let changes = checked
+    rule_list(md, checked, spots);
+}
+
+fn rule_list(md: &mut String, checked_by_tests: Option<Value>, spots: &Value) {
+    let changes = checked_by_tests
         .as_ref()
         .map(|r| r["changes"].clone())
         .unwrap_or_else(|| spots["rule_changes"].clone());
@@ -1289,15 +1322,20 @@ fn business_rules(md: &mut String, input: &ReportInput, spots: &Value) {
         return;
     };
     let unpinned = changes.iter().filter(|c| c["pinned"] == false).count();
+    let checked = changes.iter().filter(|c| c["pinned"].is_boolean()).count();
     md.push_str("### Business rules this change alters\n\n");
-    if let Some(r) = &checked {
+    if let Some(r) = &checked_by_tests {
         let tests = if r["tests"] == "related" {
             "related"
         } else {
             "project's"
         };
-        let verdict = if unpinned == 0 {
-            "Every rule checked is pinned by a test.".to_owned()
+        let verdict = if let Some(e) = r["error"].as_str() {
+            format!("They could not be checked: {}.", esc(e))
+        } else if checked == 0 {
+            "None could be checked; the reason is given with each.".to_owned()
+        } else if unpinned == 0 {
+            format!("A test notices every one of the {checked} checked.")
         } else {
             format!(
                 "**{unpinned} still pass{} every test with the old rule**: if the change was not meant, nothing would catch it. Confirm each against the requirements, or add a test.",
@@ -1320,10 +1358,15 @@ fn business_rules(md: &mut String, input: &ReportInput, spots: &Value) {
         } else {
             format!("{} → {}", code(before), code(after))
         };
-        let pin = match c["pinned"].as_bool() {
-            Some(true) => " — a test notices",
-            Some(false) => " — **no test notices**",
-            None => "",
+        let pin = match (c["pinned"].as_bool(), c["status"].as_str()) {
+            (Some(true), _) => " — a test notices",
+            (Some(false), _) => " — **no test notices**",
+            (None, Some("timed_out")) => " — not checked: the tests timed out with the old rule",
+            (None, Some("did_not_build")) => " — not checked: the old rule did not build here",
+            (None, Some("cannot_put_back")) => " — not checked: it cannot be put back on its own",
+            (None, Some("out_of_time")) => " — not checked: the time budget ran out",
+            (None, Some("over_limit")) => " — not checked: over the 12 checked per run",
+            _ => "",
         };
         let _ = writeln!(
             md,
@@ -1347,6 +1390,49 @@ fn join(v: &[usize]) -> String {
         .map(|c| c.to_string())
         .collect::<Vec<_>>()
         .join(", ")
+}
+
+/// The review comment while the full review runs: what a static pass found
+/// in seconds (test cheating, leads, changed business rules, who depends on
+/// the change). The full report replaces it in place.
+pub fn progress(
+    cheating: &Value,
+    spots: &Value,
+    map: &attestmr_analysis::codemap::CodeMap,
+) -> String {
+    let mut md = String::new();
+    md.push_str(MARKER);
+    md.push_str("\n## ⏳ REVIEW IN PROGRESS\n\nThe build, tests, security scanners, mutation testing and the review are running; this comment is replaced with the full report when they finish. Found so far by a static pass, without running anything:\n\n");
+    let findings = cheating.as_array().cloned().unwrap_or_default();
+    if findings.is_empty() {
+        md.push_str("- No test cheating found.\n\n");
+    } else {
+        md.push_str("### Test cheating\n\n");
+        for f in &findings {
+            let _ = writeln!(
+                md,
+                "- **{}** {} at {}: {}",
+                f["severity"].as_str().unwrap_or("").to_uppercase(),
+                f["kind"].as_str().unwrap_or("").replace('_', " "),
+                code(&format!(
+                    "{}:{}",
+                    f["file"].as_str().unwrap_or(""),
+                    f["lines"][0]
+                )),
+                esc(f["evidence"]
+                    .as_str()
+                    .unwrap_or("")
+                    .lines()
+                    .next()
+                    .unwrap_or(""))
+            );
+        }
+        md.push('\n');
+    }
+    leads(&mut md, spots);
+    rule_list(&mut md, None, spots);
+    impact_map(&mut md, map);
+    md
 }
 
 #[cfg(test)]
