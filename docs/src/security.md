@@ -41,7 +41,8 @@ is ignored when `CI` is set.
 
 Agents, tests, scanners and proofs run in Docker or Podman with:
 - network off;
-- a read-only root filesystem with a tmpfs;
+- a read-only root filesystem, with size-limited tmpfs mounts at `/tmp` and
+  `/home`;
 - a non-root user;
 - all capabilities dropped and no new privileges;
 - limits on CPU, memory, process count and time.

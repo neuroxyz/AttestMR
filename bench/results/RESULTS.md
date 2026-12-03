@@ -6,8 +6,8 @@ Seeds: 4, 5, 6. Values are means with 95% bootstrap intervals over merge request
 
 | System | MRs | Catch rate | Comments/MR | False positives per clean MR | Precision | Proof validity | Cheating detected | Cost/MR (USD) | Time/MR (s) |
 |---|---|---|---|---|---|---|---|---|---|
-| S4 AttestMR full (offline) | 189 | 56% (48–64) | 0.7 (0.5–0.8) | 0.37 (0.13–0.70) | 91% (83–98) | — | 85% (75–93) | — | 11 (10–13) |
-| S6 AttestMR without cheating detector (offline) | 189 | 23% (16–29) | 0.3 (0.2–0.4) | 0.03 (0.00–0.10) | 98% (94–100) | — | 0% (0–0) | — | 10 (9–11) |
+| S4 AttestMR full (offline) | 189 | 67% (59–74) | 0.8 (0.6–0.9) | 0.37 (0.13–0.70) | 92% (85–98) | — | 85% (75–93) | — | 10 (10–11) |
+| S6 AttestMR without cheating detector (offline) | 189 | 33% (26–41) | 0.4 (0.3–0.5) | 0.03 (0.00–0.10) | 99% (96–100) | — | 0% (0–0) | — | 10 (10–11) |
 
 ## Catch rate by defect type
 
@@ -18,8 +18,8 @@ Seeds: 4, 5, 6. Values are means with 95% bootstrap intervals over merge request
 | error swallowed | 89% (67–100) | 0% (0–0) |
 | hardcoded output | 44% (11–78) | 0% (0–0) |
 | invented dependency | 100% (100–100) | 100% (100–100) |
-| missing auth check | 0% (0–0) | 0% (0–0) |
-| missing null check | 0% (0–0) | 0% (0–0) |
+| missing auth check | 100% (100–100) | 100% (100–100) |
+| missing null check | 89% (67–100) | 89% (67–100) |
 | off by one | 0% (0–0) | 0% (0–0) |
 | path traversal | 100% (100–100) | 100% (100–100) |
 | race on shared state | 0% (0–0) | 0% (0–0) |

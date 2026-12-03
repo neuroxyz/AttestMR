@@ -82,14 +82,19 @@ The sandbox runs Linux containers. That rules out:
 `init` writes these limits into the configuration as comments when it finds
 such a project.
 
-On the JVM, the sandbox sets `JAVA_TOOL_OPTIONS` so that temporary files and
-the user's home go to writable places, since `/tmp` cannot hold executable
-code and the image's home is read-only. Every JVM then prints
-`Picked up JAVA_TOOL_OPTIONS: ...` on its error stream. A test that starts
-another `java` process and compares its combined output and errors with an
-exact string sees that line too and fails in the sandbox (Broadleaf
-Commerce's `MvelHelperTest` does). Exclude such a test from the sandbox's
-test command, or compare the process's standard output alone.
+The sandbox's root filesystem is read-only. `/tmp` is a size-limited,
+writable tmpfs where native libraries can be loaded (JNA, Netty, SQLite
+unpack theirs there), and `/home` is a small writable tmpfs, so tools that
+keep settings under the image user's home work unchanged. Build and test
+steps set no `JAVA_TOOL_OPTIONS`, so a test that starts another `java`
+process and compares its output sees only that process's output.
+
+PHP applications often need extensions the `composer` image lacks (`intl`,
+`gd`, `soap`, `xsl`, `bcmath`, `pdo_mysql`, `pcntl`). When `composer.json`
+requires one, `init` sets `php` to the AttestMR PHP sandbox image, which
+has them and Composer. When the PHPUnit configuration is not at the root
+(Magento's is `dev/tests/unit/phpunit.xml.dist`), `init` passes it with
+`-c`.
 
 ## Checked end to end
 
@@ -100,11 +105,20 @@ the real sandbox: install through the egress proxy, everything else offline.
 All nine pass (`ATTESTMR_LANG_E2E=1 cargo test -p attestmr-quality --test
 languages_live`).
 
+On large real projects, `init` and `doctor` install, build and test in the
+sandbox with the detected configuration:
+
+| Project | Result |
+|---|---|
+| Saleor (Django, Postgres, Valkey) | install from `uv.lock`, related tests and coverage pass |
+| Magento 2 (PHP) | 27,434 unit tests run; 2 fail by design: one downloads an image from the internet (tests have no network), one lowers PHP's memory limit below what the whole suite in one process already uses |
+| Broadleaf Commerce (Java, Maven) | install from its own Maven repository, build and the module's tests pass on the JDK its compiler plugin targets (17) |
+
 Things the sandbox does for this, so you don't have to:
 
 - `/tmp` is not executable in the sandbox, so Go and SwiftPM build in
   `/work` instead (`GOTMPDIR`, `TMPDIR`).
-- Maven and Gradle ignore `HTTPS_PROXY`. Network steps also set
+- Maven and Gradle ignore `HTTPS_PROXY`. Install steps also set
   `JAVA_TOOL_OPTIONS` with the proxy, and the Maven install step writes a
   `settings.xml` with it.
 - Maven's `dependency:go-offline` and Gradle's `dependencies` do not fetch

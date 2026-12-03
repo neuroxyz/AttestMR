@@ -67,8 +67,9 @@ one function, `Sandbox::run`, which starts a container with:
 
 - the network off, unless the step needs package registries; then only the
   allow-listed hosts, through an egress proxy container;
-- a read-only root filesystem, a size-limited `/tmp`, a non-root user, no
-  capabilities and `no-new-privileges`;
+- a read-only root filesystem, a size-limited `/tmp` and a small writable
+  `/home` (both tmpfs), a non-root user, no capabilities and
+  `no-new-privileges`;
 - CPU, memory, process and time limits;
 - the checkout mounted at `/work`, and nothing else from the host.
 

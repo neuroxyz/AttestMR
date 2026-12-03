@@ -27,11 +27,12 @@ part. AttestMR answers with things that run, not another model's opinion:
   are sealed away from the coding agent.
 - **A reviewer for any pull request.** `attestmr review`, or every pull
   request automatically from CI, checks code written by people or other
-  agents and posts only what it can back up, in one comment kept up to date.
+  agents and posts only what it can back up, in one comment kept up to date:
+  the static findings within seconds, the full report when it finishes.
   It adds leads models often miss: N+1 queries and lazy loading (Hibernate,
   Entity Framework, Eloquent, Django, Rails, SQLAlchemy), whole-table loads,
-  removed functions still called, duplicated helpers, SQL built from values
-  and unchecked file paths.
+  removed functions still called, duplicated helpers, SQL built from values,
+  unchecked file paths, removed null checks and missing authorization.
 - **Silent business-logic changes are shown.** Every rule a change alters
   inside existing code (a threshold, a boundary, a check, a default, an
   error, a save or audit call) is listed, put back to its old version alone
@@ -161,7 +162,8 @@ These checks call no model.
 | Set it up for a repository: languages, frameworks, components, databases, Testcontainers, microservices | `attestmr init` |
 | Check that it can install, build and test every component in the sandbox | `attestmr doctor` |
 | Check any branch for cheating: deleted, skipped or weakened tests, special-cased inputs, tampered CI | `attestmr check --base main --head <branch>` |
-| Find what reviews often miss: N+1 queries, lazy loading (Hibernate, Entity Framework, Eloquent, Django, Rails, SQLAlchemy), whole-table loads, removed functions still called, duplicated helpers, SQL built from values, unchecked file paths | the same `attestmr check` |
+| Find what reviews often miss: N+1 queries, lazy loading (Hibernate, Entity Framework, Eloquent, Django, Rails, SQLAlchemy), whole-table loads, removed functions still called, duplicated helpers, SQL built from values, unchecked file paths, removed null checks and lookups that may find nothing, new actions with no authorization | the same `attestmr check` |
+| Check every push before it leaves your machine | `attestmr hook install` |
 | List the business rules a change alters in existing code, and see who depends on each changed function: callers, entry points (routes, controllers, jobs) and the tests that reach it | the same `attestmr check` |
 | Find changed rules no test notices: each is put back alone and the related tests run | the `mutation` step, on by default (`[policy.mutation] rules`) |
 | Score a change's risk (blast radius, sensitive files, history) and route it to the right reviewers | `attestmr risk` |
@@ -363,7 +365,9 @@ out while the detector was improved.
 
 | | S4, seeds 4–6 (held out) | S6 (no cheating detector) |
 |---|---|---|
-| Injected defects caught, all types | 56% (48–64) | 23% (16–29) |
+| Injected defects caught, all types | 67% (59–74) | 33% (26–41) |
+| Missing authorization caught (static leads) | 9 of 9 | 9 of 9 |
+| Removed null checks caught (static leads) | 89% (67–100) | 89% (67–100) |
 | Test-cheating patterns caught | 85% (75–93) | 0% |
 | Invented dependencies caught | 100% | 100% |
 | Committed secrets caught (gitleaks) | 100% | 100% |

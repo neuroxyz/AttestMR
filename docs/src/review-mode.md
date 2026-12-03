@@ -51,6 +51,12 @@ merge request:
   findings an earlier review posted that are gone;
 - a commit status (`attestmr`), failing when something is proven.
 
+The review comment appears within seconds of the review starting, with
+what a static pass found without running anything: test cheating, the
+leads, the business rules the change alters and who depends on the changed
+code. When the build, tests, scanners and reviewers finish, the full report
+replaces it in the same comment.
+
 The description, draft state, labels and reviewers stay as their author set
 them. `/attestmr dismiss <id> <reason>` works on these comments as on any
 run. Without `--mr`, the report is printed. `--check` makes the command fail
@@ -170,6 +176,8 @@ needs context:
 | **Broken existing features**: a function removed or renamed while other code still calls it, or a caller relying on old behaviour | In Python, Ruby, PHP, JavaScript and TypeScript, where such a call fails only when it runs, a scan for removed functions still called anywhere in the repository; in compiled languages the build reports it. Also the breaking-API check, call sites of every changed function in the reviewers' context, the repository's own tests, and refactor proofs that call old and new code with the same inputs. |
 | **Ignoring the codebase's structure**: logic in the wrong layer, a helper reimplemented | A map of the repository's folders and the neighbours of each changed file, given to the reviewers, and a scan for new functions named like one that already exists elsewhere. |
 | **Injection and file access from callers**: scanners match request objects, and miss the same mistake one function call away | SQL built by interpolating or concatenating a value (f-strings, `format`, `+`, template literals, `format!`, `Sprintf`, `String.format`, PHP and Ruby interpolation) with no placeholder, and file access whose path joins a function's parameter with no check that it stays in its folder (`realpath` and a prefix check, `secure_filename`, `basename`, `canonicalize`, ...). |
+| **Missing values**: a lookup that can find nothing, used as if it always finds something | A removed check for null, `None`, `nil` or `undefined`, and lookups used directly on changed lines: `d.get(k).attr`, `re.match(...).group()`, `.first().x` (Python); `arr.find(...).x`, `querySelector(...).x` (JavaScript, TypeScript); `findById(id).get()`, `findFirst().get()`, `.orElse(null).x` (Java, Kotlin); `FirstOrDefault(...).X` (C#); `->first()->`, `->find(...)->` (PHP); `find_by(...).x` (Ruby). Optional chaining and lookups with a default are not reported. |
+| **Missing authorization**: a new action anyone can call | A new function that takes the acting user (`user`, `current_user`, `actor`, `is_admin`, ...) and changes data without ever reading it, and a new route handler without the authentication decorator or annotation most other handlers in its file have (`@login_required`, `permission_classes`, `@PreAuthorize`, `[Authorize]`, `Depends(get_current_user)`, ...). |
 | **Business logic that breaks silently**: every test passes, and a threshold, boundary or check changed | [Business rules that change silently](#business-rules-that-change-silently) and [who depends on the change](#who-depends-on-the-change), below. |
 | **Slow code generally** | Performance proofs time changed functions on both versions and report slowdowns of 20% or more at p < 0.01. |
 
@@ -200,8 +208,11 @@ and are left out. A function with more than 80 changed lines was rewritten,
 not tuned, and is left to the reviewers whole.
 
 The mutation step then puts each rule back to its old version, one at a
-time, and runs the related tests. The report says which rules a test
-notices and which **still pass every test with the old rule**:
+time, and runs the tests that reach the changed function (from the
+[impact map](#who-depends-on-the-change)), or the tests related to the
+whole change when none are known or those fail on the unchanged code. The
+report says which rules a test notices and which **still pass every test
+with the old rule**:
 
 ```text
 ### Business rules this change alters
@@ -220,8 +231,19 @@ reviewers get the list with each verdict and compare it with the
 requirements or the description: a change nobody asked for that alters what
 users, money, stock, permissions or stored data get is what they try to
 prove with a test of the old behaviour. The check runs with mutation
-testing off, needs `test_commands`, and puts back at most 12 rules per run;
-turn it off with `[policy.mutation] rules = false`.
+testing off, needs `test_commands`, and puts back at most 12 rules per run
+within `[policy.mutation] timeout_secs`; turn it off with
+`[policy.mutation] rules = false`. A rule that was not checked says why:
+the tests timed out with it, the old version did not build, it cannot be
+put back on its own (a condition removed with its branch), the time ran
+out, or it was over the limit.
+
+On a real Saleor commit that changed how OpenID login updates staff
+status, the check found that removing one `user.save(update_fields=["is_staff"])`
+call passes every related test with the old rule, while the changed
+conditions around it are each pinned by a test. Each rule ran only the tests
+that reach its function, about seven and a half minutes a check on Saleor's
+suite, and the report names the rules the time budget did not reach.
 
 ## Who depends on the change
 
@@ -294,6 +316,14 @@ a few seconds on average.
 - The SQL and file-path leads read one line at a time: a query assembled
   over several lines, or a path checked in another function, is missed or
   listed.
+- Missing-value leads see a lookup used in the same expression. A result
+  stored in a variable and used later without a check is left to the
+  reviewers. Missing-authorization leads need the acting user as a
+  parameter or a handler file where most handlers check access;
+  authorization done by middleware or a base class is not seen.
+- The impact map stops following callers after eight seconds and after 20
+  caller names per level, and does not trace a name found in more than 400
+  files; the report says when it stopped early.
 - Duplicate helpers are matched by name, not by what they do, and only for
   top-level functions (static methods in Java, C# and Kotlin): methods share
   names across classes by design.

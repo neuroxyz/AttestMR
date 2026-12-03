@@ -9,6 +9,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Missing-value and missing-authorization leads: removed null checks,
+  lookups that may find nothing used directly (`.get(k).attr`,
+  `re.match(...).group()`, `arr.find(...).x`, `findById(id).get()`,
+  `FirstOrDefault().X`, `->first()->`), new functions that take the acting
+  user and change data without reading it, and new route handlers without
+  the authentication most handlers in their file require. On the held-out
+  benchmark seeds they add the missing-null-check and missing-auth cases.
+- `attestmr hook install` adds a git `pre-push` hook running `attestmr
+  check`; it never replaces another hook or writes into `core.hooksPath`.
+- In review mode on a merge request, a first review comment with the static
+  findings appears within seconds and is replaced by the full report.
+- `[sandbox] dependency_cache` keeps package caches between runs, keyed by
+  the image, install command, manifests and lock files, written once.
+- A PHP sandbox image with the extensions PHP applications commonly need;
+  `init` uses it when `composer.json` requires one the `composer` image
+  lacks, and passes a PHPUnit configuration that is not at the root.
+- The business-rule check says why a rule was not checked (the tests timed
+  out with it, it cannot be put back alone, the time budget ran out), and
+  runs only the tests that reach each changed function when the impact map
+  knows them: on Saleor each check took 13 minutes with every related
+  test.
+- The rule diff also sees checks deleted outright, JavaScript and
+  TypeScript class methods, and same-named functions (`cmp` in several
+  `impl`s), paired by their order in the file; a removed null condition
+  without an explicit exit counts as a removed null check.
+- A lookup stored in a variable and used within a few lines without a
+  check (`item = items.find(...)` then `item.price`) is a missing-value
+  lead.
+- `init` reads the JDK from `maven-compiler-plugin`'s `<source>` and
+  `<target>` too (Broadleaf Commerce targets 17).
+
 - Business rules a change alters inside existing functions are listed:
   checks removed, boundaries (`>` and `>=`) swapped, values and thresholds
   changed, conditions rewritten, defaults changed, errors changed and
@@ -39,6 +70,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The sandbox's `/tmp` allows native libraries to load and `/home` is
+  writable, so build and test steps no longer set `JAVA_TOOL_OPTIONS`, whose
+  notice every JVM printed and broke tests comparing a child JVM's output
+  (Broadleaf Commerce's `MvelHelperTest`).
+- Large changes are much faster to check: a 3,303-file Broadleaf commit
+  went from 64 to under 20 seconds, and the impact map stops following very
+  common names and deep caller chains within a time budget. File contents
+  are read in one batch, function ends are found without rescanning the
+  file per function, and ORM entity patterns are compiled once.
 - `init` allows the package repositories a build declares (Maven
   `<repository>`, Gradle `maven { url }`, Composer `repositories`, `.npmrc`
   registries, pip and uv indexes) during installs; Broadleaf Commerce

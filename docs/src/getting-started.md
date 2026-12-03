@@ -30,8 +30,10 @@ test dependencies (extras and uv dependency groups; a `uv.lock` is installed
 exactly as locked), the package registries
 installs need (including repositories the build declares: Maven and Gradle
 repositories, Composer repositories, `.npmrc` registries, pip and uv
-indexes), and the databases, caches and brokers in a Compose file (at
-the root or under `.devcontainer/`, `docker/`, `deploy/` or `dev/`). `doctor` then runs
+indexes), the PHP extensions `composer.json` requires and a PHPUnit
+configuration outside the root, and the databases, caches and brokers in a
+Compose file (at the root or under `.devcontainer/`, `docker/`, `deploy/`
+or `dev/`). `doctor` then runs
 installation, the build and the tests of every component in the sandbox,
 with those services, and names any command or test that fails. It calls no
 model and needs no API key: run it until it says `ready` before the first
@@ -105,3 +107,33 @@ Not every team starts from a document. [Use cases](use-cases.md) covers
 checking branches from any agent with no API key (`attestmr check`),
 proving other reviewers' comments, refactor, performance and migration
 proofs, microservices, a backtest on your history, and audit evidence.
+
+## Faster repeat runs
+
+Each run installs dependencies in a fresh checkout. With
+
+```toml
+[sandbox]
+dependency_cache = true
+```
+
+the package caches an install fills (pip, uv, npm, Maven, Gradle, Composer,
+Go) are kept under the data directory and copied into the next checkout
+with the same image, install command, manifests and lock files. An entry is
+written once and never changed. Code that runs during installation (a
+`setup.py`, a build script) could write into the entry its run creates, so
+turn this on where merge requests come from people the team trusts.
+
+## Before pushing
+
+`attestmr hook install` adds a git `pre-push` hook that runs
+`attestmr check` on each branch you push, from where the remote branch was
+(or, for a new branch, from where it left the remote's default branch).
+Test-cheating findings stop the push; the leads, changed business rules and
+who depends on the change are printed. The hook steps aside when
+`attestmr` or `attestmr.toml` is missing.
+
+It never replaces a `pre-push` hook it did not write, and it does not write
+into a `core.hooksPath` folder, which may be shared by every repository on
+the machine: add `attestmr check --base <remote branch> --head HEAD` to
+that hook instead. `attestmr hook uninstall` removes only its own hook.

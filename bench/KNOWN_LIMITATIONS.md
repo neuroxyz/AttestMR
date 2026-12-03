@@ -164,6 +164,16 @@ fired on any of them. The injected defects are short and single-line, so
 these figures are an upper bound for code that builds a query or a path
 over several lines or checks the path in another function.
 
+On 2026-12-04 S4 gained two more leads: a removed null check (or a value
+from a lookup that may be missing, used without a check), and a request
+handler that stops checking who is calling while most handlers in the same
+file still check. On the held-out seeds, missing authorization caught went
+from 0/9 to 9/9, missing null check from 0/9 to 8/9, the catch rate to 67%
+(59–74) at 92% precision, and false positives per clean MR stayed at 0.37.
+On the last 40 merged commits of Saleor, Broadleaf Commerce and Magento 2
+the new leads fired twice, both on a removed null check: Broadleaf's
+`SkuImpl.equals` and Magento's `AwsS3` driver.
+
 ## Misses observed
 
 ### Offline run, seeds 1–3, full size (before the 2026-12-02 changes)
