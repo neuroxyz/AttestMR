@@ -37,21 +37,26 @@ approve the spec with an `/attestmr approve` comment. When the document
 changes, `attestmr spec update <run> new.md` starts a follow-up run that
 keeps the tests of unchanged requirements.
 
-## 2. Checking changes from a coding agent you already use
+## 2. Reviewing pull requests written by people or other agents
 
-**For** teams that already let Copilot, Cursor, Claude Code or Codex open
-pull requests and want to know which ones to trust.
+**For** teams that write code themselves, or let Copilot, Cursor, Claude
+Code or Codex open pull requests, and want a reviewer whose comments come
+with proof.
 
-**You get** model-free checks on any branch: tests deleted, skipped or
-weakened, special-cased inputs, tampered CI, risk. No API key.
+**You get** the full set of checks and the proof-based review on any pull
+request, posted on it as a comment, inline findings and a commit status,
+without AttestMR touching the code. It also lists what model reviews often
+miss: queries inside loops (N+1), removed functions that are still called,
+and helpers that duplicate existing ones.
 
 ```sh
-attestmr check --base main --head agent/feature-x
-attestmr risk --base main --head agent/feature-x
+attestmr review --base main --head feature/x --title "..." --description-file pr.md
+attestmr review --base origin/main --head HEAD --mr 123 --check   # in CI, posts on PR 123
 ```
 
-Add `attestmr check` to CI to fail a merge request on a high-severity
-cheating finding.
+Without an API key, `attestmr check --base main --head feature/x` runs the
+model-free part: cheating, the same leads, API breaks and risk. See
+[Using AttestMR as a reviewer](review-mode.md).
 
 ## 3. Making review comments provable
 
@@ -65,6 +70,9 @@ a summary on the merge request.
 attestmr prove-comments <run>
 attestmr verify <run>        # after a fix: re-runs the proofs, fails while a defect remains
 ```
+
+For a pull request AttestMR did not write, `attestmr review --mr <number>`
+creates the run these commands use.
 
 ## 4. Refactors, performance work and migrations
 

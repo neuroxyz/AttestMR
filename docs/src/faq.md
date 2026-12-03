@@ -50,3 +50,17 @@ They never get the real Docker socket. See [Services](services.md).
 here a comment blocks only with a failing test behind it, and the acceptance
 tests are hidden from the coding agent. See
 [What makes AttestMR different](why-attestmr.md).
+
+**Can I use it only as a reviewer, on pull requests it did not write?** Yes:
+`attestmr review` runs the checks and the proof-based review on any branch
+and can post on the pull request. See
+[Using AttestMR as a reviewer](review-mode.md).
+
+**Model reviews are often useless, or miss N+1 queries and broken callers.
+Is this different?** Partly. A comment blocks only with a failing test, so
+opinions cannot block, and style comments are ruled out. A static scan adds
+leads that models miss: queries and remote calls inside loops, removed
+functions still called, duplicated helpers. Reviewers get the call sites and
+a repository map. It still cannot report what neither the scan nor a
+reviewer notices; the limits are in
+[Using AttestMR as a reviewer](review-mode.md#limits).

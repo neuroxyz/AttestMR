@@ -32,6 +32,10 @@ webhook server in your network.
         ── a person merges; AttestMR has no merge operation ──
 ```
 
+In review mode (`attestmr review`) the top half is replaced by an existing
+branch: the run starts at the checks, with the merge request's description
+as the spec, and ends with comments on that merge request.
+
 Every arrow is an event in an append-only log. A run is a state machine
 over that log, so it can stop (for an approval, a budget, a crash) and
 resume where it was.

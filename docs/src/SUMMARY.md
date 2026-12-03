@@ -5,6 +5,7 @@
 - [What makes AttestMR different](why-attestmr.md)
 - [Getting started](getting-started.md)
   - [Use cases and how to use them](use-cases.md)
+  - [Using AttestMR as a reviewer](review-mode.md)
   - [Trying it out: backtest and shadow mode](trying-it-out.md)
 - [How it works](how-it-works.md)
   - [Architecture](architecture.md)

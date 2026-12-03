@@ -11,6 +11,13 @@ with another model's opinion. AttestMR answers with things that run.
   the base for a regression, fails three runs out of three, and matches the
   requirement it cites. Claims without proof become non-blocking
   questions. Review noise drops because opinions cannot block.
+- **It reviews code it did not write.** `attestmr review` runs everything
+  on any pull request and posts what it proved, so it works as a reviewer
+  for code from people or other agents.
+- **It looks where model reviews do not.** A static scan flags queries and
+  remote calls inside loops (N+1), removed functions that are still called
+  and helpers that duplicate existing ones, and reviewers get the call sites
+  and a map of the repository's structure.
 - **Other reviewers' comments can be proven too.** `prove-comments` turns
   comments from CodeRabbit, Copilot or a colleague into proven or disproven
   findings.

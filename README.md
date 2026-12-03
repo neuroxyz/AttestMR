@@ -25,6 +25,10 @@ part. AttestMR answers with things that run, not another model's opinion:
 - **An exam the agent cannot see.** Acceptance tests are written by a
   different model from the approved spec, must fail before the change, and
   are sealed away from the coding agent.
+- **A reviewer for any pull request.** `attestmr review` checks code
+  written by people or other agents and posts only what it can back up,
+  plus leads models often miss: N+1 queries, removed functions still
+  called, duplicated helpers.
 - **Cheating is caught.** Deleted, skipped or weakened tests, special-cased
   inputs and tampered CI are found by syntax-tree comparison, with no model.
 - **Your stack as it is.** Any agent, any models (hosted or local), four
@@ -142,6 +146,7 @@ run in a Linux sandbox; `init` says so in the configuration. Details are in
 | You want to | Start with |
 |---|---|
 | turn a requirements document into a reviewed merge request | `attestmr ingest docs/req.md` |
+| review pull requests written by people or other agents, with proof | `attestmr review --base main --head <branch> --mr <n>` |
 | check branches from Copilot, Cursor or any agent, with no API key | `attestmr check --base main --head <branch>` |
 | make review comments provable, including other bots' | `attestmr prove-comments <run>` |
 | prove a refactor changes nothing, or catch a slowdown | `attestmr equivalence`, `attestmr perf` |
@@ -390,6 +395,12 @@ the coding agent, or review alongside it.
   SQL Server runs only after the team accepts its licence
   (`accept_license`), and has not yet passed a live test for that reason.
   Oracle is not supported yet.
+- **Model reviews** are sometimes useless and sometimes miss what matters:
+  a query per loop iteration, a broken caller, a helper that already exists,
+  how the codebase is organised. Requiring proof keeps unproven opinions
+  from blocking, and a static scan adds leads for those cases, but the scan
+  reads text, not types, and only what a reviewer can prove blocks. See
+  [the limits](docs/src/review-mode.md#limits).
 - **The cheating detector** still misses about half of the hard-coded
   outputs and special-cased inputs in the benchmark, and the scanners miss
   most SQL injection outside Python and all path traversal (see
@@ -412,6 +423,7 @@ the coding agent, or review alongside it.
 The [book](docs/src/SUMMARY.md) covers:
 - [what makes AttestMR different](docs/src/why-attestmr.md);
 - [use cases and how to use them](docs/src/use-cases.md);
+- [using AttestMR as a reviewer](docs/src/review-mode.md);
 - [architecture](docs/src/architecture.md);
 - configuration;
 - each pipeline step;

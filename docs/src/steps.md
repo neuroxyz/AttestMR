@@ -9,11 +9,16 @@
 | `test` | Runs the repository's own test, lint and type-check commands, and measures coverage of changed lines. Asks the agent for tests if coverage is low. | tests fail |
 | `cheat_check` | Compares base and head with tree-sitter for [cheating patterns](cheating.md). | a high-severity finding |
 | `security` | Runs scanners and dependency checks, reporting only new findings. A model gives a triage note, but never drops a finding. | a finding at a blocking severity |
-| `risk` | Scores the change and picks a review route. See [Risk and routing](risk.md). | — |
+| `risk` | Scores the change and picks a review route. See [Risk and routing](risk.md). Also scans the changed lines for what reviews often miss (queries and remote calls in loops, removed functions still called, duplicated helpers) and hands them to the reviewers as leads. | — |
 | `mutation` | Mutates changed lines and runs visible and hidden tests against the mutants. | — (reported) |
 | `review` | Blind review by two models, with [proof](proofs.md) verification and debate. Proven defects go back to the coder, up to a configured number of rounds. | a proven finding |
 | `open_mr` | Pushes the branch and opens a draft merge request with the report and inline comments. Sets the commit status, requests approvers, and marks the MR ready only when nothing blocks. | — |
 | `learn` | Records what was posted, so later [verdicts](learning.md) can be inferred. | — |
+
+In [review mode](review-mode.md) (`attestmr review`), the run starts at
+`test` on a branch someone else wrote: there is no `ingest`, approval,
+`hidden_tests` or `code`, no fix loop, and `open_mr` comments on the
+existing merge request instead of opening one.
 
 ## Keeping the hidden tests
 

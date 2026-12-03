@@ -37,6 +37,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `attestmr review`: the checks and the proof-based review on a change
+  someone else wrote, with the merge request's title and description as the
+  spec. Nothing is coded or pushed; with `--mr` the report, inline findings
+  and a commit status go onto that merge request.
+- Leads for what model reviews often miss, from a static scan of the
+  changed lines: database and remote calls inside loops (N+1) and lazy
+  loads in Django and Rails loops, removed functions still called, and new
+  helpers named like existing ones. They appear in the report and in
+  `attestmr check`, and reviewers are asked to prove them.
+- Reviewers get a map of the repository's structure and are told to skip
+  style and speculation, and to check performance, existing callers and fit
+  with the codebase.
 - Book pages on what makes AttestMR different, use cases with the commands
   for each, and the architecture (crates, sandbox, trust boundaries).
 - `[project] shared_localhost`: the tests, services and components of a run
