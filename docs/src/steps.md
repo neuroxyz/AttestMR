@@ -47,8 +47,17 @@ were reviewed (`parts_reviewed`).
 
 `[policy.quality] test_scope = "related"` narrows the repository's test
 commands the same way mutation testing does (below), for suites too slow to
-run in full on every push. The report says when only related tests ran.
+run in full on every push. The coverage run follows the same tests, and lint
+commands that take paths (ruff, flake8, pylint, ESLint, Biome, RuboCop)
+check the changed files only, so problems the code base already had do not
+fail every merge request. The report says when only related tests ran.
 Unrecognised runners run everything.
+
+For pytest, the related tests are the test modules that import a changed
+module: by its dotted path, its last two parts (`order.utils`, also through
+relative imports such as `from ....order.utils import`), or relatively from
+inside the same package. Fixture modules and `conftest.py` are not passed as
+tests.
 
 ## Mutation testing on large suites
 

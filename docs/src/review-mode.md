@@ -200,8 +200,10 @@ a few seconds on average.
 - Lazy loading is recognised for Hibernate/JPA, Entity Framework,
   Eloquent, Django and Rails. A loop over rows that a fetching query in
   another method produced is still listed; the reviewers decide.
-- Broken callers are found for removed or renamed functions. A changed
-  signature, default or behaviour is left to compilers, the tests, the
+- Broken callers are found for removed or renamed functions, and, in
+  Python, JavaScript and TypeScript, for functions that now need more
+  positional arguments than a call passes (calls with keywords or spreads
+  are left alone). A changed default or behaviour is left to the tests, the
   breaking-API check and the reviewers.
 - Pull requests from forks are reviewed with `pull_request_target`, which
   runs with the base repository's secrets; follow the workflow above, which

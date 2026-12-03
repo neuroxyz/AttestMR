@@ -9,6 +9,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- In an application (a service is started or a web framework is used), a
+  removed function or class is a breaking change only if code still uses
+  its name, and code-level signature changes are left to the build, tests
+  and leads; HTTP, OpenAPI and GraphQL breaks still block. A real Saleor
+  commit that dropped an unused class was blocked as breaking.
+- Python projects with a `uv.lock` install exactly the locked versions
+  (`uv export` then `pip install --no-deps`); pip's own resolution failed on
+  projects that rely on uv's overrides.
+- pip's temporary files and cache use the checkout instead of the sandbox's
+  small `/tmp`, which a large project's wheels filled.
+- With `test_scope = "related"`, the coverage run uses the narrowed test
+  command instead of the whole suite, lint commands check the changed
+  files, and pytest selects test modules that import the changed module
+  rather than every test naming its last part (Saleor: 16 test files instead
+  of the 200-file cap).
+- Linters no longer check the dependencies and caches AttestMR installs in
+  `.pg-*` folders of the checkout.
+- A hidden test or proof that fails at run time on a name nobody defined
+  (`undefined method`, `Call to undefined function`, `isn't defined`) is
+  a broken test, not a failing one: hidden-test validation drops it unless
+  the name is the contract's, and a review proof built on it is discarded.
+- New lint and type-check suppressions are one notice per file, and those
+  naming the rule they silence are low severity.
+- Install and build failures of native tests and proofs show the tool's
+  output, not an empty message.
 - Large repositories: the cheating detector and the leads read only the
   files a change needs, in one `git cat-file --batch`, instead of every file
   up to a size cap, past which files were ignored; removed-function lookup,
@@ -56,6 +81,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Leads for calls that pass fewer positional arguments than a changed
+  Python, JavaScript or TypeScript function now needs.
+- `init` reads the Python release a project requires (`requires-python`,
+  `.python-version`), installs test extras and uv dependency groups, finds
+  Compose files under `.devcontainer/`, `docker/`, `deploy/` and `dev/`, and
+  builds C# test projects when there is no solution file.
 - `[policy.quality] test_scope = "related"` runs only the tests that name
   the changed code, for large suites.
 - Leads for Magento repositories, models and collections, DAO `read`

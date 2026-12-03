@@ -40,8 +40,10 @@ build, in its own image and next to its services:
 - Before sealing, each test runs on the base branch. It must fail there,
   either by assertion or because a name from the contract does not exist
   yet. A test that passes there checks nothing new. A test that fails to
-  compile for another reason guessed at the code. Both are regenerated
-  once, then dropped.
+  compile for another reason, or that fails at run time because it calls a
+  name neither the code nor the contract has (`undefined method`,
+  `Call to undefined function`, `isn't defined`), guessed at the code. Both
+  are regenerated once, then dropped.
 - On the coder's branch, a test that fails or does not compile fails its
   criterion. A branch that does not build fails every criterion.
 - The merge request gets the tests at their own paths, so the project's

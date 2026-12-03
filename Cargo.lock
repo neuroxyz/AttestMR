@@ -247,6 +247,7 @@ dependencies = [
  "tantivy",
  "tempfile",
  "thiserror 2.0.21",
+ "toml 1.2.3+spec-1.1.0",
  "tree-sitter",
  "tree-sitter-python",
  "tree-sitter-rust",
@@ -547,6 +548,7 @@ version = "0.1.0"
 dependencies = [
  "age",
  "async-trait",
+ "attestmr-analysis",
  "attestmr-core",
  "attestmr-llm",
  "attestmr-sandbox",
