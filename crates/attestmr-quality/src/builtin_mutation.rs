@@ -47,6 +47,9 @@ pub struct Candidate {
     pub description: String,
     /// The whole file with the mutation applied.
     pub mutated: String,
+    /// Tests to run against this one instead of the run's own, when fewer
+    /// tests are known to reach the changed code.
+    pub tests: Option<String>,
 }
 
 fn is_code(line: &str) -> bool {
@@ -101,6 +104,7 @@ pub fn candidates(file: &str, content: &str, lines: &BTreeSet<u32>) -> Vec<Candi
                 line: n,
                 description: (*what).to_owned(),
                 mutated,
+                tests: None,
             });
         }
     }

@@ -299,8 +299,121 @@ pub fn narrow_command(
     narrow(command, root, changed, is_test)
 }
 
+/// `command` run on just `tests` (test files relative to the repository),
+/// or `None` when the runner is not recognised. A command starting with
+/// `cd '<folder>' && ` keeps only the tests in that folder.
+pub fn only_tests(command: &str, tests: &[String]) -> Option<String> {
+    if let Some(rest) = command.strip_prefix("cd '") {
+        let (folder, tail) = rest.split_once("' && ")?;
+        let inner: Vec<String> = tests
+            .iter()
+            .filter_map(|f| f.strip_prefix(&format!("{folder}/")).map(String::from))
+            .collect();
+        return only_tests(tail, &inner).map(|n| format!("cd {} && {n}", q(folder)));
+    }
+    if tests.is_empty() {
+        return None;
+    }
+    let cmd = command.trim();
+    let words: Vec<&str> = cmd.split_whitespace().collect();
+    let runs = |tool: &str| words.iter().any(|w| w.ends_with(tool));
+    let quoted = || tests.iter().map(|t| q(t)).collect::<Vec<_>>().join(" ");
+    if runs("mvn") || runs("mvnw") || runs("gradle") || runs("gradlew") {
+        let classes: BTreeSet<String> = tests
+            .iter()
+            .filter(|f| f.ends_with(".java") || f.ends_with(".kt"))
+            .map(|f| stem(f))
+            .collect();
+        if classes.is_empty() {
+            return None;
+        }
+        return Some(if runs("gradle") || runs("gradlew") {
+            let filters: Vec<String> = classes
+                .iter()
+                .map(|c| format!("--tests {}", q(&format!("*{c}"))))
+                .collect();
+            format!("{cmd} {}", filters.join(" "))
+        } else {
+            let list = classes.into_iter().collect::<Vec<_>>().join(",");
+            format!(
+                "{cmd} -Dtest={} -Dsurefire.failIfNoSpecifiedTests=false",
+                q(&list)
+            )
+        });
+    }
+    if words.windows(2).any(|w| w[0] == "go" && w[1] == "test") {
+        let pkgs: BTreeSet<String> = tests
+            .iter()
+            .map(|f| match f.rsplit_once('/') {
+                Some((d, _)) => q(&format!("./{d}/")),
+                None => q("./"),
+            })
+            .collect();
+        let base: String = words
+            .iter()
+            .filter(|w| !w.starts_with("./"))
+            .copied()
+            .collect::<Vec<_>>()
+            .join(" ");
+        return Some(format!(
+            "{base} {}",
+            pkgs.into_iter().collect::<Vec<_>>().join(" ")
+        ));
+    }
+    if runs("pytest") || runs("jest") {
+        return Some(format!("{cmd} {}", quoted()));
+    }
+    if let Some(i) = words.iter().position(|w| w.ends_with("vitest")) {
+        let mut out: Vec<String> = words[..=i].iter().map(|w| w.to_string()).collect();
+        out.push("run".into());
+        out.extend(
+            words[i + 1..]
+                .iter()
+                .filter(|w| **w != "run")
+                .map(|w| w.to_string()),
+        );
+        out.push(quoted());
+        return Some(out.join(" "));
+    }
+    None
+}
+
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn a_command_runs_just_the_named_test_files() {
+        let t = |c: &str, f: &[&str]| {
+            only_tests(c, &f.iter().map(|s| s.to_string()).collect::<Vec<_>>())
+        };
+        assert_eq!(
+            t("python -m pytest -q", &["shop/tests/test_a.py"]).as_deref(),
+            Some("python -m pytest -q 'shop/tests/test_a.py'")
+        );
+        assert_eq!(
+            t("mvn -B -o test", &["src/test/java/a/OrderTest.java"]).as_deref(),
+            Some("mvn -B -o test -Dtest='OrderTest' -Dsurefire.failIfNoSpecifiedTests=false")
+        );
+        assert_eq!(
+            t("npx vitest run", &["src/a.test.ts"]).as_deref(),
+            Some("npx vitest run 'src/a.test.ts'")
+        );
+        assert_eq!(
+            t("go test ./...", &["orders/total_test.go"]).as_deref(),
+            Some("go test './orders/'")
+        );
+        assert_eq!(
+            t(
+                "cd 'api' && python -m pytest",
+                &["api/tests/test_x.py", "web/x.test.ts"]
+            )
+            .as_deref(),
+            Some("cd 'api' && python -m pytest 'tests/test_x.py'")
+        );
+        assert_eq!(t("make test", &["a_test.py"]), None);
+        assert_eq!(t("python -m pytest", &[]), None);
+    }
+
     use super::*;
 
     fn tree(files: &[(&str, &str)]) -> tempfile::TempDir {

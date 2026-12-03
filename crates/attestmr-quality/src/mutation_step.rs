@@ -258,8 +258,29 @@ async fn builtin(
     };
     let started = std::time::Instant::now();
     let mut mutants = Vec::new();
+    let mut seconds: Vec<u64> = Vec::new();
     let mut timed_out = false;
+    // A candidate's own test command must pass on the unchanged code first,
+    // or a failure under the change would mean nothing; checked once each.
+    let mut own_ok: BTreeMap<String, bool> = BTreeMap::new();
     for c in &chosen {
+        let one = std::time::Instant::now();
+        let mut command = tests.clone();
+        if let Some(own) = c.tests.as_ref().filter(|t| **t != tests) {
+            if !own_ok.contains_key(own) {
+                let ok = run(
+                    own.clone(),
+                    crate::visible::test_network(services, project.shared_localhost),
+                )
+                .await
+                .map_err(failed)?
+                .success();
+                own_ok.insert(own.clone(), ok);
+            }
+            if own_ok.get(own) == Some(&true) {
+                command = own.clone();
+            }
+        }
         if started.elapsed().as_secs() > timeout_secs {
             timed_out = true;
             break;
@@ -268,12 +289,13 @@ async fn builtin(
         let original = std::fs::read_to_string(&path).map_err(failed)?;
         std::fs::write(&path, &c.mutated).map_err(failed)?;
         let out = run(
-            tests.clone(),
+            command,
             crate::visible::test_network(services, project.shared_localhost),
         )
         .await;
         std::fs::write(&path, original).map_err(failed)?;
         let out = out.map_err(failed)?;
+        seconds.push(one.elapsed().as_secs());
         let text = format!("{}\n{}", out.stdout, out.stderr);
         mutants.push(mutant(
             c,
@@ -289,6 +311,7 @@ async fn builtin(
     let mut out = summary(&report);
     // Survivors mean "the related tests missed it" when the suite was narrowed.
     out["tests"] = serde_json::json!(if narrowed { "related" } else { "all" });
+    out["seconds"] = serde_json::json!(seconds);
     out["statuses"] =
         serde_json::json!(report.mutants.iter().map(|m| m.status).collect::<Vec<_>>());
     Ok(out)
@@ -319,10 +342,10 @@ async fn rule_pins(
     if changes.is_empty() {
         return Ok(None);
     }
-    let listed = |c: &attestmr_analysis::rules::RuleChange, pinned: serde_json::Value| {
+    let listed = |c: &attestmr_analysis::rules::RuleChange, verdict: &(serde_json::Value, &str)| {
         serde_json::json!({
             "file": c.file, "line": c.line, "function": c.function, "kind": c.kind,
-            "before": c.before, "after": c.after, "pinned": pinned,
+            "before": c.before, "after": c.after, "pinned": verdict.0, "status": verdict.1,
         })
     };
     let checkable: Vec<usize> = changes
@@ -332,11 +355,34 @@ async fn rule_pins(
         .map(|(i, _)| i)
         .take(MAX_RULES)
         .collect();
+    // The tests that reach each changed function, so each rule runs only
+    // those instead of everything related to the whole change.
+    let map = attestmr_analysis::codemap::build(repo, base, branch, all);
+    let own_tests = |c: &attestmr_analysis::rules::RuleChange| -> Option<String> {
+        let impact = map
+            .impacts
+            .iter()
+            .find(|i| i.file == c.file && i.symbol == c.function && !i.ambiguous)?;
+        let files: Vec<String> = impact
+            .tests
+            .iter()
+            .filter_map(|t| t.split("::").next().map(str::to_owned))
+            .collect::<std::collections::BTreeSet<_>>()
+            .into_iter()
+            .collect();
+        let narrowed: Option<Vec<String>> = project
+            .test_commands
+            .iter()
+            .map(|cmd| crate::related_tests::only_tests(cmd, &files))
+            .collect();
+        narrowed.map(|n| n.join(" && "))
+    };
     let given: Vec<crate::builtin_mutation::Candidate> = checkable
         .iter()
         .filter_map(|&i| {
             let c = &changes[i];
             Some(crate::builtin_mutation::Candidate {
+                tests: own_tests(c),
                 file: c.file.clone(),
                 line: c.line,
                 description: format!(
@@ -349,7 +395,9 @@ async fn rule_pins(
         })
         .collect();
     let mut result = serde_json::json!({});
-    let mut pinned: BTreeMap<usize, serde_json::Value> = BTreeMap::new();
+    // pinned: true (a test notices the old rule), false (none does) or null,
+    // with the reason in status.
+    let mut pinned: BTreeMap<usize, (serde_json::Value, &str)> = BTreeMap::new();
     if !given.is_empty() {
         let tmp = tempfile::tempdir().map_err(failed)?;
         let work = tmp.path().join("work");
@@ -371,25 +419,34 @@ async fn rule_pins(
             result["error"] = e.into();
         }
         result["tests"] = r["tests"].clone();
+        result["seconds"] = r["seconds"].clone();
         for (k, status) in r["statuses"].as_array().into_iter().flatten().enumerate() {
             let v = match status.as_str() {
-                Some("killed") => serde_json::Value::Bool(true),
-                Some("survived") => serde_json::Value::Bool(false),
-                _ => serde_json::Value::Null,
+                Some("killed") => (serde_json::Value::Bool(true), "pinned"),
+                Some("survived") => (serde_json::Value::Bool(false), "not_pinned"),
+                Some("timeout") => (serde_json::Value::Null, "timed_out"),
+                _ => (serde_json::Value::Null, "did_not_build"),
             };
             if let Some(&i) = checkable.get(k) {
                 pinned.insert(i, v);
             }
+        }
+        if r["timed_out"] == true {
+            result["budget_exhausted"] = true.into();
         }
     }
     result["changes"] = changes
         .iter()
         .enumerate()
         .map(|(i, c)| {
-            listed(
-                c,
-                pinned.get(&i).cloned().unwrap_or(serde_json::Value::Null),
-            )
+            let fallback = if c.reverted.is_none() {
+                (serde_json::Value::Null, "cannot_put_back")
+            } else if checkable.contains(&i) {
+                (serde_json::Value::Null, "out_of_time")
+            } else {
+                (serde_json::Value::Null, "over_limit")
+            };
+            listed(c, pinned.get(&i).unwrap_or(&fallback))
         })
         .collect();
     Ok(Some(result))
