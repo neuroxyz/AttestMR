@@ -9,6 +9,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Large repositories: the cheating detector and the leads read only the
+  files a change needs, in one `git cat-file --batch`, instead of every file
+  up to a size cap, past which files were ignored; removed-function lookup,
+  the caller graph and history no longer grow with the repository's size
+  times the change's. A 15,000-line change to Saleor went from over ten
+  minutes to 18 seconds.
+- False alarms found on Saleor, Broadleaf and Magento history: a new field
+  read from an input (`"key" in data`, `.get("key")`) counted as a special
+  case; literals in field names were not matched against the code that
+  defines them; a helper's `return` inside a test counted as the test
+  returning; a dropped `call_count == 1` next to `assert_called_once_with`
+  counted as weakening; a test deleted with the function it tested blocked
+  (now reported as low); a query in a loop's header, seeding scripts and
+  migrations, `EntityManager.unwrap`, same-named class methods and Python
+  3.12 generic functions gave leads.
 - Removed-function leads cover Python, Ruby, PHP, JavaScript and
   TypeScript, where nothing else reports them before run time; compiled
   languages report them in the build, and interface redeclarations made
@@ -41,6 +56,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `[policy.quality] test_scope = "related"` runs only the tests that name
+  the changed code, for large suites.
+- Leads for Magento repositories, models and collections, DAO `read`
+  methods, Hibernate sessions, and JPA entities used through their
+  interfaces (`Order` for `OrderImpl`).
 - Review mode fetches the merge request through the forge's API (head and
   base, from forks too) on GitHub, GitLab, Bitbucket and Azure DevOps, so
   `pull_request_target` workflows, `/attestmr review` comments and the

@@ -270,6 +270,10 @@ the sandbox adds around each container, and where the trust boundaries are.
 - **O. Everyday use.**
   - After a push, only what changed is scanned and reviewed again.
   - Flaky tests are told apart from failing ones, per test.
+  - Large codebases: checks read only the files a change needs, and
+    `test_scope = "related"` runs only the tests that name the changed
+    code. On Magento 2 (41,907 files) a check of a typical commit takes a
+    few seconds. See [Large codebases](docs/src/review-mode.md#large-codebases).
 
 AttestMR also includes:
 - a VS Code extension (works in other VS Code-compatible editors);

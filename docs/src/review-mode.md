@@ -159,8 +159,8 @@ needs context:
 
 | What gets missed | What AttestMR adds |
 |---|---|
-| **N+1 queries and DB-heavy code**: a query, lazy load or HTTP call per loop iteration, which is fast in tests and slow in production | A static scan of the changed lines for database and remote calls inside loops and Python comprehensions (Django, SQLAlchemy, Spring Data, JPA, JDBC, Prisma, TypeORM, Sequelize, Mongoose, ActiveRecord, Eloquent, Entity Framework, GORM, sqlx and plain drivers). Each is handed to the reviewers to prove with a test that counts queries. |
-| **Lazy loading**: `owner.getPets()` in a loop, one query per owner | The ORM mapping is read from the repository. **Hibernate/JPA** (Java and Kotlin, annotations on fields or getters, or `orm.xml`): `@OneToMany` and `@ManyToMany` unless `EAGER`, `@ManyToOne` and `@OneToOne` marked `LAZY`, except associations with `@BatchSize` or `SUBSELECT`; not reported when the rows came from a query with `JOIN FETCH`, an `@EntityGraph` repository method or `Hibernate.initialize`. A Spring Data list query whose entity has `EAGER` single associations (the default for `@ManyToOne`) is listed too: Hibernate loads each row's association with a query of its own unless the query fetches it. **Entity Framework** navigation properties with lazy-loading proxies on, unless `Include` loaded them. **Eloquent** relations read as properties, unless `with` or `load` loaded them. **Django** and **Rails** relations, unless `select_related`, `prefetch_related` or `includes`. |
+| **N+1 queries and DB-heavy code**: a query, lazy load or HTTP call per loop iteration, which is fast in tests and slow in production | A static scan of the changed lines for database and remote calls inside loops and Python comprehensions (Django, SQLAlchemy, Spring Data, JPA and Hibernate sessions, JDBC, DAOs, Prisma, TypeORM, Sequelize, Mongoose, ActiveRecord, Eloquent, Magento repositories, models and collections, Entity Framework, GORM, sqlx and plain drivers). A query in the loop's header, which runs once, is not one. Seeding scripts, fixtures, scripts and migrations, which query per item on purpose, are skipped, and a file with many is shown with three and a count. Each is handed to the reviewers to prove with a test that counts queries. |
+| **Lazy loading**: `owner.getPets()` in a loop, one query per owner | The ORM mapping is read from the repository. **Hibernate/JPA** (Java and Kotlin, annotations on fields or getters, or `orm.xml`; code that uses the interface an entity implements, such as `Order` for `OrderImpl`, counts): `@OneToMany` and `@ManyToMany` unless `EAGER`, `@ManyToOne` and `@OneToOne` marked `LAZY`, except associations with `@BatchSize` or `SUBSELECT`; not reported when the rows came from a query with `JOIN FETCH`, an `@EntityGraph` repository method or `Hibernate.initialize`. A Spring Data list query whose entity has `EAGER` single associations (the default for `@ManyToOne`) is listed too: Hibernate loads each row's association with a query of its own unless the query fetches it. **Entity Framework** navigation properties with lazy-loading proxies on, unless `Include` loaded them. **Eloquent** relations read as properties, unless `with` or `load` loaded them. **Django** and **Rails** relations, unless `select_related`, `prefetch_related` or `includes`. |
 | **Whole-table loads**: a page that is fast with ten rows | Queries on changed lines with no filter, limit or page: `findAll()` without a `Pageable`, `list(Model.objects.all())`, `Model.all.each`, `Model::all()`, `findMany()` without `take`, a whole `DbSet` into a list, `SELECT * FROM t` without `WHERE`. |
 | **Broken existing features**: a function removed or renamed while other code still calls it, or a caller relying on old behaviour | In Python, Ruby, PHP, JavaScript and TypeScript, where such a call fails only when it runs, a scan for removed functions still called anywhere in the repository; in compiled languages the build reports it. Also the breaking-API check, call sites of every changed function in the reviewers' context, the repository's own tests, and refactor proofs that call old and new code with the same inputs. |
 | **Ignoring the codebase's structure**: logic in the wrong layer, a helper reimplemented | A map of the repository's folders and the neighbours of each changed file, given to the reviewers, and a scan for new functions named like one that already exists elsewhere. |
@@ -168,6 +168,28 @@ needs context:
 
 The scans are leads, listed in the report under "Often missed in review".
 They block nothing on their own; a reviewer's proof does.
+
+## Large codebases
+
+The review's cost follows the change, not the repository:
+
+- The cheating detector and the leads read only the files a change needs,
+  found with `git grep` and read in one batch: the changed files, the tests
+  that mention the changed modules or functions (the nearest 300), the
+  files holding the changed lines' literals, the users of removed names,
+  same-named helpers and the ORM mappings.
+- Risk scoring builds its caller graph in one pass over the code and reads
+  history with one `git log` over the latest 5,000 commits.
+- Reviewers get the diff and the code around it; a large merge request is
+  reviewed in parts, and after a push only the files that changed.
+- `[policy.quality] test_scope = "related"` runs only the tests that name
+  the changed code (Maven, Gradle, `go test`, pytest, Jest, Vitest) instead
+  of the whole suite of each touched component; the report says so.
+  Mutation testing does the same by default.
+
+On Saleor (Django), Broadleaf Commerce (Spring and Hibernate) and Magento 2
+(41,907 files), `attestmr check` on each of the last 40 merged commits took
+a few seconds on average.
 
 ## Limits
 
@@ -184,7 +206,12 @@ They block nothing on their own; a reviewer's proof does.
 - Pull requests from forks are reviewed with `pull_request_target`, which
   runs with the base repository's secrets; follow the workflow above, which
   never runs the change outside the sandbox.
-- Duplicate helpers are matched by name, not by what they do.
+- Duplicate helpers are matched by name, not by what they do, and only for
+  top-level functions (static methods in Java, C# and Kotlin): methods share
+  names across classes by design.
+- Removed functions that are still called are looked for in Python, Ruby,
+  PHP, JavaScript and TypeScript; compiled languages report them in the
+  build.
 - Proof-based review only blocks on what a model can write a failing test
   for. A problem no reviewer notices is not reported. Review mode makes a
   human reviewer's job shorter, not unnecessary.

@@ -43,6 +43,13 @@ and numbered once. Each part costs a review, so the cost estimate before a
 run and the budget apply as usual; the step output says how many parts
 were reviewed (`parts_reviewed`).
 
+## Tests on large suites
+
+`[policy.quality] test_scope = "related"` narrows the repository's test
+commands the same way mutation testing does (below), for suites too slow to
+run in full on every push. The report says when only related tests ran.
+Unrecognised runners run everything.
+
 ## Mutation testing on large suites
 
 Each mutant needs a test run. On a large suite only the tests related to
