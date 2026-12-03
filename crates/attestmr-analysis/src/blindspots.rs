@@ -617,6 +617,54 @@ fn generic(name: &str) -> bool {
         )
 }
 
+/// Names the change removes from files checked only at run time, and names
+/// it adds anywhere: what other files are searched for.
+pub fn removed_and_added_names(files: &[FileVersions]) -> (Vec<String>, Vec<String>) {
+    let mut removed = BTreeSet::new();
+    let mut added = BTreeSet::new();
+    for f in files {
+        if !is_source(&f.path) || is_test_path(&f.path) {
+            continue;
+        }
+        let before = f
+            .base
+            .as_deref()
+            .map(|b| defined(&f.path, b))
+            .unwrap_or_default();
+        let after = f
+            .head
+            .as_deref()
+            .map(|h| defined(&f.path, h))
+            .unwrap_or_default();
+        if checked_at_runtime(&f.path) {
+            removed.extend(
+                before
+                    .keys()
+                    .filter(|n| !after.contains_key(*n) && !generic(n))
+                    .cloned(),
+            );
+        }
+        added.extend(
+            after
+                .keys()
+                .filter(|n| !before.contains_key(*n) && !generic(n) && words(n) >= 2)
+                .cloned(),
+        );
+    }
+    (removed.into_iter().collect(), added.into_iter().collect())
+}
+
+/// Names defined in the head version of the changed files.
+pub fn defined_names(files: &[FileVersions]) -> Vec<String> {
+    let mut out = BTreeSet::new();
+    for f in files {
+        if let Some(h) = &f.head {
+            out.extend(defined(&f.path, h).into_keys().filter(|n| !generic(n)));
+        }
+    }
+    out.into_iter().take(500).collect()
+}
+
 /// Languages where a call to a removed function fails only when it runs.
 /// Compiled languages report it in the build, and their inherited methods
 /// (a redeclaration removed from an interface) would only add noise.

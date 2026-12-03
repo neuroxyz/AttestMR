@@ -80,8 +80,12 @@ impl StepHandler for RiskStep {
         // loops, removed functions still called, duplicated helpers.
         let blind_spots = attestmr_analysis::diff::file_versions(&repo, &ctx.run.base_ref, &branch)
             .map(|versions| {
-                let sources = attestmr_analysis::diff::source_files_at(&repo, &branch, 16 << 20)
-                    .unwrap_or_default();
+                let sources = attestmr_analysis::scope::blindspot_sources(
+                    &repo,
+                    &branch,
+                    &versions,
+                    128 << 20,
+                );
                 attestmr_analysis::blindspots::analyse(&versions, &changed, &sources)
             })
             .unwrap_or_default();

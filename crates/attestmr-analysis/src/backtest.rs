@@ -14,7 +14,7 @@ use regex::Regex;
 use serde::Serialize;
 
 use crate::cheating::{detect, CheatFinding, DetectOptions, Severity};
-use crate::diff::{code_files_at, file_versions, git};
+use crate::diff::{file_versions, git};
 
 #[derive(Debug, Clone, Serialize)]
 pub struct LaterFix {
@@ -203,7 +203,7 @@ pub fn run(
         let opts = DetectOptions {
             config_changes_required: false,
             severity: Default::default(),
-            head_files: code_files_at(repo, &c.sha, 8 << 20).unwrap_or_default(),
+            head_files: crate::scope::cheat_sources(repo, &c.sha, &files, 64 << 20),
         };
         let findings = detect(&files, &opts);
         let flagged = findings.iter().any(|f| f.severity >= block_at);

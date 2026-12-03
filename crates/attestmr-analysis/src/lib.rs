@@ -15,6 +15,7 @@ pub mod privacy;
 pub mod project;
 pub mod risk;
 pub mod rng;
+pub mod scope;
 pub mod syntax;
 
 pub use interface::{public_interface, InterfaceSummary, Symbol, SymbolKind};

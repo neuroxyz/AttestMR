@@ -1517,7 +1517,7 @@ pub fn check(
     let opts = DetectOptions {
         config_changes_required: false,
         severity: Default::default(),
-        head_files: attestmr_analysis::diff::code_files_at(repo, head, 8 << 20).unwrap_or_default(),
+        head_files: attestmr_analysis::scope::cheat_sources(repo, head, &files, 64 << 20),
     };
     let mut findings = detect(&files, &opts);
     findings.sort_by_key(|f| std::cmp::Reverse(f.severity));
@@ -1578,8 +1578,7 @@ pub fn check(
         }
     }
     let changed = attestmr_analysis::diff::changed_lines(repo, base, head)?;
-    let sources =
-        attestmr_analysis::diff::source_files_at(repo, head, 16 << 20).unwrap_or_default();
+    let sources = attestmr_analysis::scope::blindspot_sources(repo, head, &files, 128 << 20);
     let spots = attestmr_analysis::blindspots::analyse(&files, &changed, &sources);
     if !spots.is_empty() {
         writeln!(

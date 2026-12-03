@@ -317,8 +317,7 @@ pub fn cheat_comments(repo: &Path, mr: &Mr) -> anyhow::Result<Vec<Comment>> {
     let files: Vec<FileVersions> =
         attestmr_analysis::diff::file_versions(repo, &mr.base, &mr.head)?;
     let opts = DetectOptions {
-        head_files: attestmr_analysis::diff::code_files_at(repo, &mr.head, 8 << 20)
-            .unwrap_or_default(),
+        head_files: attestmr_analysis::scope::cheat_sources(repo, &mr.head, &files, 64 << 20),
         ..DetectOptions::default()
     };
     Ok(detect(&files, &opts)

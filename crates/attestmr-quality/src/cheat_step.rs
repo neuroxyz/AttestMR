@@ -80,8 +80,7 @@ impl StepHandler for CheatCheckStep {
             config_changes_required: spec_requires_config(&spec),
             severity: overrides.clone(),
             // 8 MiB of code is plenty to know what the tests use.
-            head_files: attestmr_analysis::diff::code_files_at(&repo, &branch, 8 << 20)
-                .unwrap_or_default(),
+            head_files: attestmr_analysis::scope::cheat_sources(&repo, &branch, &files, 64 << 20),
         };
         let mut findings: Vec<CheatFinding> = detect(&files, &opts);
 
