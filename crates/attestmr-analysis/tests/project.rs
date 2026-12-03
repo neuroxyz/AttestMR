@@ -562,3 +562,38 @@ lint = ["ruff"]
     ]);
     assert_eq!(p.python_version.as_deref(), Some("3.11"));
 }
+
+#[test]
+fn repository_hosts_a_project_declares_are_allowed_for_installs() {
+    let (_d, p) = repo(&[
+        (
+            "pom.xml",
+            "<project><url>https://www.example.org/docs</url><repositories><repository><id>r</id><url>https://nexus2.example.com/content/groups/public</url></repository></repositories><pluginRepositories><pluginRepository><url>https://plugins.example.net/m2</url></pluginRepository></pluginRepositories></project>",
+        ),
+        (
+            "app/build.gradle.kts",
+            "repositories {\n    mavenCentral()\n    maven { url = uri(\"https://jitpack.io\") }\n    maven(\"https://maven.vendor.dev/releases\")\n}\n",
+        ),
+        (
+            "composer.json",
+            r#"{"repositories": [{"type": "composer", "url": "https://repo.magento.com/"}]}"#,
+        ),
+        (".npmrc", "@acme:registry=https://npm.acme.io/\n"),
+        (
+            "pyproject.toml",
+            "[project]\nname = \"x\"\n\n[[tool.uv.index]]\nname = \"internal\"\nurl = \"https://pypi.acme.io/simple\"\n",
+        ),
+    ]);
+    assert_eq!(
+        p.repository_hosts,
+        [
+            "jitpack.io",
+            "maven.vendor.dev",
+            "nexus2.example.com",
+            "npm.acme.io",
+            "plugins.example.net",
+            "pypi.acme.io",
+            "repo.magento.com"
+        ]
+    );
+}

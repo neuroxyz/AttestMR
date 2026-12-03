@@ -59,6 +59,8 @@ pub struct ProjectProfile {
     pub env: BTreeMap<String, String>,
     /// The Python release the project pins, when not the sandbox's default.
     pub python_version: Option<String>,
+    /// Package repositories the build declares beyond the default registries.
+    pub repository_hosts: Vec<String>,
     /// The configuration reaches services on `localhost` and no two of them
     /// share a port, so they can share one network namespace.
     pub shared_localhost: bool,
@@ -942,7 +944,7 @@ fn commands_for(language: Language, repo: &Repo, fws: &[Framework], c: &mut Comm
                 // resolve it and run nothing: discovery loads classes without
                 // initialising them, so no project code runs on the network.
                 c.install.push(format!(
-                    "{MAVEN_PROXY_SETTINGS} {mvn} -B -q -s /work/.pg-cache/m2-settings.xml dependency:go-offline test -Dtest='*#attestmrResolveOnly' -Dsurefire.failIfNoSpecifiedTests=false"
+                    "{MAVEN_PROXY_SETTINGS} {mvn} -B -q -s /work/.pg-cache/m2-settings.xml dependency:go-offline -DexcludeGroupIds=org.eclipse.m2e test -Dtest='*#attestmrResolveOnly' -Dsurefire.failIfNoSpecifiedTests=false"
                 ));
                 c.test.push(format!("{mvn} -B -o test"));
                 if has_framework(fws, "Spring Boot") {
@@ -1318,6 +1320,119 @@ fn api_specs(repo: &Repo) -> Vec<String> {
         .collect()
 }
 
+/// Hosts of the package repositories a project declares beyond its
+/// language's default registry: Maven `<repository>` and
+/// `<pluginRepository>`, Gradle `maven { url }`, Composer `repositories`,
+/// `.npmrc` registries, and pip or uv index URLs. Installs that need them
+/// fail behind the egress proxy unless they are allowed.
+pub fn declared_repository_hosts(root: &Path) -> Vec<String> {
+    static URL: LazyLock<Option<Regex>> =
+        LazyLock::new(|| Regex::new(r#"https?://([A-Za-z0-9.-]+\.[A-Za-z]{2,})(?::\d+)?"#).ok());
+    static MAVEN_REPO: LazyLock<Option<Regex>> = LazyLock::new(|| {
+        Regex::new(r"(?s)<(?:repository|pluginRepository|snapshotRepository)>.*?</(?:repository|pluginRepository|snapshotRepository)>").ok()
+    });
+    static GRADLE_REPO: LazyLock<Option<Regex>> = LazyLock::new(|| {
+        Regex::new(r#"(?s)maven\s*(?:\(\s*["']|\{[^}]*?url\s*(?:=\s*)?(?:uri\s*\()?\s*["'])(https?://[^"']+)"#).ok()
+    });
+    let (Some(url), Some(maven), Some(gradle)) =
+        (URL.as_ref(), MAVEN_REPO.as_ref(), GRADLE_REPO.as_ref())
+    else {
+        return Vec::new();
+    };
+    let mut hosts = BTreeSet::new();
+    let mut add = |text: &str| {
+        for c in url.captures_iter(text) {
+            hosts.insert(c[1].to_ascii_lowercase());
+        }
+    };
+    let walker = ignore::WalkBuilder::new(root)
+        .hidden(false)
+        .max_depth(Some(4))
+        .build();
+    for entry in walker.flatten() {
+        let name = entry.file_name().to_string_lossy().to_string();
+        let wanted = matches!(
+            name.as_str(),
+            "pom.xml"
+                | "build.gradle"
+                | "build.gradle.kts"
+                | "settings.gradle"
+                | "settings.gradle.kts"
+                | "composer.json"
+                | ".npmrc"
+                | "pip.conf"
+                | "pyproject.toml"
+                | "uv.toml"
+                | "requirements.txt"
+                | "requirements-dev.txt"
+        );
+        if !wanted || entry.path().components().any(|c| c.as_os_str() == ".git") {
+            continue;
+        }
+        let Ok(text) = std::fs::read_to_string(entry.path()) else {
+            continue;
+        };
+        match name.as_str() {
+            "pom.xml" => {
+                for m in maven.find_iter(&text) {
+                    add(m.as_str());
+                }
+            }
+            n if n.contains("gradle") => {
+                for c in gradle.captures_iter(&text) {
+                    add(&c[1]);
+                }
+            }
+            "composer.json" => {
+                if let Ok(v) = serde_json::from_str::<serde_json::Value>(&text) {
+                    let repos = &v["repositories"];
+                    let list: Vec<&serde_json::Value> = match repos {
+                        serde_json::Value::Array(a) => a.iter().collect(),
+                        serde_json::Value::Object(o) => o.values().collect(),
+                        _ => Vec::new(),
+                    };
+                    for r in list {
+                        if let Some(u) = r["url"].as_str() {
+                            add(u);
+                        }
+                    }
+                }
+            }
+            ".npmrc" => {
+                for l in text.lines().filter(|l| l.contains("registry")) {
+                    add(l);
+                }
+            }
+            "pyproject.toml" | "uv.toml" => {
+                if let Ok(v) = toml::from_str::<toml::Table>(&text).map(toml::Value::Table) {
+                    let indexes = v
+                        .get("tool")
+                        .and_then(|t| t.get("uv"))
+                        .or(Some(&v))
+                        .and_then(|u| u.get("index"))
+                        .and_then(|i| i.as_array())
+                        .cloned()
+                        .unwrap_or_default();
+                    for i in indexes {
+                        if let Some(u) = i.get("url").and_then(|u| u.as_str()) {
+                            add(u);
+                        }
+                    }
+                }
+            }
+            _ => {
+                for l in text
+                    .lines()
+                    .filter(|l| l.contains("index-url") || l.contains("index_url"))
+                {
+                    add(l);
+                }
+            }
+        }
+    }
+    hosts.into_iter().filter(|h| h != "localhost").collect()
+}
+
 /// Whether the project is an application rather than a library: it starts
 /// a service (`serve_command`, its own or a component's), or the checkout at
 /// `root` uses a web application framework.
@@ -1437,6 +1552,11 @@ fn detect_one(root: &Path, with_components: bool) -> ProjectProfile {
         container_images: testcontainer_images(&repo),
         env: test_env(&repo),
         python_version: python_version(&repo),
+        repository_hosts: if with_components {
+            declared_repository_hosts(repo.root)
+        } else {
+            Vec::new()
+        },
         shared_localhost: false,
     };
     if with_components {

@@ -233,7 +233,14 @@ fn config_for(p: &attestmr_analysis::project::ProjectProfile) -> String {
     for c in &p.components {
         all_langs.extend(c.profile.languages.iter().copied());
     }
-    let hosts = attestmr_core::languages::registries_for(&all_langs);
+    let mut hosts = attestmr_core::languages::registries_for(&all_langs);
+    // Repositories the build itself declares (a vendor's Maven repository,
+    // a private npm scope) are needed to install too.
+    for h in &p.repository_hosts {
+        if !hosts.contains(h) {
+            hosts.push(h.clone());
+        }
+    }
     if !hosts.is_empty() {
         let marker = "# registries = [";
         if let Some(i) = text.find(marker) {
