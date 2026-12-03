@@ -28,8 +28,10 @@ reports them too.
 
 ```toml
 [policy.migrations]
-database = "postgres"        # or "mysql" (also MariaDB) or "sqlite"
-# image = "postgres:16-alpine"  # defaults: postgres:16-alpine, mysql:8.4, python:3.12-slim
+database = "postgres"        # or "mysql" (also MariaDB), "sqlserver" or "sqlite"
+# image = "postgres:16-alpine"  # defaults: postgres:16-alpine, mysql:8.4, python:3.12-slim,
+#                               # mcr.microsoft.com/mssql/server:2022-latest
+# accept_license = true         # SQL Server only: see below
 ```
 
 `attestmr init` sets `database` when the repository has migrations and
@@ -57,4 +59,24 @@ Set `database` to what production runs: SQL for one database fails on
 another for the wrong reason. Databases behave differently, and the proof
 shows what yours does. Adding a `NOT NULL` column without a default fails
 on Postgres and SQLite once rows exist, but MySQL fills existing rows with
-an empty value and succeeds. SQL Server and Oracle are not supported yet.
+an empty value and succeeds.
+
+### SQL Server
+
+Microsoft's SQL Server image runs only after its licence is accepted, and
+that decision belongs to the team, so AttestMR does not make it:
+
+```toml
+[policy.migrations]
+database = "sqlserver"
+accept_license = true   # accepts the SQL Server Developer Edition terms
+```
+
+Without `accept_license`, SQL Server migrations get the static rules and the
+report says why they were not run. With it, the proof runs as for the other
+databases, through `sqlcmd`, with foreign keys disabled while the rows go in.
+Migrations that need `GO` between batches must contain it, as they would for
+`sqlcmd` anywhere. `init` recognises SQL Server projects and writes
+`accept_license = false` for the team to change.
+
+Oracle is not supported yet.

@@ -22,14 +22,27 @@ pub enum Network {
     /// The same with several containers: the application and the databases,
     /// caches and brokers it needs.
     Services(Vec<ServiceSpec>),
+    /// The same, but every container shares one network namespace, as on a
+    /// developer machine: each reaches the others on `localhost` as well as
+    /// by name. The services must listen on different ports.
+    SharedLocalhost(Vec<ServiceSpec>),
 }
 
 impl Network {
+    /// No network without services; otherwise a private one with them.
+    pub fn with_services(services: Vec<ServiceSpec>, shared_localhost: bool) -> Self {
+        match (services.is_empty(), shared_localhost) {
+            (true, _) => Network::Off,
+            (false, true) => Network::SharedLocalhost(services),
+            (false, false) => Network::Services(services),
+        }
+    }
+
     /// The containers started next to the main one.
     pub fn services(&self) -> Vec<&ServiceSpec> {
         match self {
             Network::Service(s) => vec![s],
-            Network::Services(v) => v.iter().collect(),
+            Network::Services(v) | Network::SharedLocalhost(v) => v.iter().collect(),
             _ => Vec::new(),
         }
     }

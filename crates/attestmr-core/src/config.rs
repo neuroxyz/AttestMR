@@ -136,6 +136,13 @@ pub struct ProjectConfig {
     /// get a filtered Docker API; empty means tests cannot start containers.
     #[serde(default)]
     pub container_images: Vec<String>,
+    /// Run the tests, the services and the other components in one network
+    /// namespace, as on a developer machine: `localhost:5432` reaches the
+    /// database and `localhost:8761` the discovery server. Use it when the
+    /// project's configuration points at `localhost`; every service must
+    /// listen on its own port.
+    #[serde(default)]
+    pub shared_localhost: bool,
     /// Parts of a monorepo, each with its own folder, toolchain and
     /// commands. A run checks the components its change touches; the
     /// top-level commands apply when there are none.
@@ -183,6 +190,12 @@ pub struct ComponentConfig {
     pub coverage_format: Option<CoverageFormat>,
     #[serde(default)]
     pub env: BTreeMap<String, String>,
+    /// Whether this component starts next to the entry component for
+    /// black-box hidden tests (default: yes when it has a `serve_command`).
+    /// `false` leaves out a service the tests do not need, such as one that
+    /// only starts with a real API key.
+    #[serde(default)]
+    pub companion: Option<bool>,
 }
 
 impl ComponentConfig {
@@ -237,6 +250,7 @@ impl ProjectConfig {
             components: Vec::new(),
             entry_component: None,
             companions: Vec::new(),
+            shared_localhost: self.shared_localhost,
         }
     }
 
@@ -287,7 +301,9 @@ impl ProjectConfig {
         view.companions = self
             .components
             .iter()
-            .filter(|c| c.name != entry.name && c.serve_command.is_some())
+            .filter(|c| {
+                c.name != entry.name && c.serve_command.is_some() && c.companion != Some(false)
+            })
             .map(|c| (c.name.clone(), self.component_view(c)))
             .collect();
         view
@@ -360,6 +376,7 @@ impl Default for ProjectConfig {
             components: Vec::new(),
             entry_component: None,
             companions: Vec::new(),
+            shared_localhost: false,
         }
     }
 }
@@ -814,15 +831,21 @@ pub struct PolicyRule {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct MigrationPolicy {
-    /// `postgres`, `mysql` (also for MariaDB) or `sqlite` to prove migrations
+    /// `postgres`, `mysql` (also for MariaDB), `sqlserver` or `sqlite` to prove migrations
     /// on that database. Unset: static rules only, since SQL written for one
     /// database fails on another for the wrong reason.
     #[serde(default)]
     pub database: Option<String>,
     /// Image of the database server (for SQLite, any image with Python).
-    /// Default: postgres:16-alpine, mysql:8.4 or python:3.12-slim.
+    /// Default: postgres:16-alpine, mysql:8.4, python:3.12-slim or
+    /// mcr.microsoft.com/mssql/server:2022-latest.
     #[serde(default)]
     pub image: Option<String>,
+    /// Accept the licence of a database whose image requires it (the SQL
+    /// Server Developer Edition terms). Without it, SQL Server migrations
+    /// get the static rules only.
+    #[serde(default)]
+    pub accept_license: bool,
 }
 
 /// For organisations that cannot send code outside their network.
@@ -1990,6 +2013,46 @@ mod tests {
             "kind = \"claude_code\"\nopencode_config = { provider = {} }\n"
         ))
         .is_err());
+    }
+
+    #[test]
+    fn companions_run_next_to_the_entry_unless_left_out() {
+        let p: Config = Config::from_toml(
+            r#"
+[project]
+entry_component = "gateway"
+shared_localhost = true
+
+[[project.components]]
+name = "gateway"
+path = "gateway"
+serve_command = "java -jar gw.jar"
+serve_port = 8080
+
+[[project.components]]
+name = "pricing"
+path = "pricing"
+serve_command = "java -jar p.jar"
+serve_port = 8081
+
+[[project.components]]
+name = "genai"
+path = "genai"
+serve_command = "java -jar g.jar"
+serve_port = 8084
+companion = false
+
+[[project.components]]
+name = "lib"
+path = "lib"
+"#,
+        )
+        .unwrap();
+        let view = p.project.service_view();
+        assert_eq!(view.serve_port, 8080);
+        assert!(view.shared_localhost && view.companions[0].1.shared_localhost);
+        let names: Vec<&str> = view.companions.iter().map(|(n, _)| n.as_str()).collect();
+        assert_eq!(names, ["pricing"]);
     }
 
     #[test]

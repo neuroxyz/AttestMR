@@ -219,10 +219,13 @@ async fn builtin(
         })
         .collect::<Vec<_>>()
         .join(" && ");
-    if !run(tests.clone(), crate::visible::test_network(services))
-        .await
-        .map_err(failed)?
-        .success()
+    if !run(
+        tests.clone(),
+        crate::visible::test_network(services, project.shared_localhost),
+    )
+    .await
+    .map_err(failed)?
+    .success()
     {
         return Ok(
             serde_json::json!({"tool": MutationTool::Builtin, "error": "the tests fail without any mutation"}),
@@ -257,7 +260,11 @@ async fn builtin(
         let path = work.join(&c.file);
         let original = std::fs::read_to_string(&path).map_err(failed)?;
         std::fs::write(&path, &c.mutated).map_err(failed)?;
-        let out = run(tests.clone(), crate::visible::test_network(services)).await;
+        let out = run(
+            tests.clone(),
+            crate::visible::test_network(services, project.shared_localhost),
+        )
+        .await;
         std::fs::write(&path, original).map_err(failed)?;
         let out = out.map_err(failed)?;
         let text = format!("{}\n{}", out.stdout, out.stderr);
@@ -408,7 +415,7 @@ impl StepHandler for MutationStep {
                         "/work/.pg-deps:/work:/work/src".to_owned(),
                     )]
                     .into(),
-                    network: crate::visible::test_network(&services),
+                    network: crate::visible::test_network(&services, project.shared_localhost),
                     limits: Limits {
                         timeout: Duration::from_secs(policy.timeout_secs),
                         ..Limits::from_config(&s.config.sandbox)

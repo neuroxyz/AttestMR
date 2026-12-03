@@ -260,6 +260,7 @@ pub struct NativeProofs {
     pub image: String,
     pub env: BTreeMap<String, String>,
     pub services: Vec<ServiceSpec>,
+    pub shared_localhost: bool,
     /// Images the proof tests may start themselves (Testcontainers).
     pub container_images: Vec<String>,
     pub install: Vec<String>,
@@ -315,6 +316,7 @@ impl NativeProofs {
             image: config.images.get(&image_lang).cloned().unwrap_or_default(),
             env,
             services: attestmr_sandbox::services::resolve(project, None).unwrap_or_default(),
+            shared_localhost: project.shared_localhost,
             container_images: project.container_images.clone(),
             install: project.install_commands.clone(),
             build: project.build_commands.clone(),
@@ -541,11 +543,7 @@ impl NativeProofs {
                 RunOutcome::SyntaxError(tail(&format!("{}\n{}", out.stdout, out.stderr)))
             }
             Ok(_) => {
-                let network = if self.services.is_empty() {
-                    Network::Off
-                } else {
-                    Network::Services(self.services.clone())
-                };
+                let network = Network::with_services(self.services.clone(), self.shared_localhost);
                 match sandbox
                     .run(&self.spec(&dir, cmds.run.clone(), network, config))
                     .await
@@ -592,11 +590,7 @@ impl NativeProofs {
             let _ = std::fs::write(&p, content);
             written.push(p);
         }
-        let network = if self.services.is_empty() {
-            Network::Off
-        } else {
-            Network::Services(self.services.clone())
-        };
+        let network = Network::with_services(self.services.clone(), self.shared_localhost);
         let out = sandbox
             .run(&self.spec(&dir, command.to_owned(), network, config))
             .await;
@@ -879,6 +873,7 @@ mod tests {
             coverage_report: None,
             coverage_format: None,
             env: BTreeMap::new(),
+            companion: None,
         };
         let project = ProjectConfig {
             languages: vec![Language::Python],

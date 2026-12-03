@@ -227,6 +227,7 @@ async fn a_proof_runs_in_its_own_monorepo_component() {
             coverage_report: None,
             coverage_format: None,
             env: Default::default(),
+            companion: None,
         }],
         ..ProjectConfig::default()
     };

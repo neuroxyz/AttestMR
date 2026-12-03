@@ -685,13 +685,20 @@ pub fn render(input: &ReportInput) -> Report {
         .as_array()
         .cloned()
         .unwrap_or_default();
-    if !mig_findings.is_empty() || !mig_proofs.is_empty() {
+    let mig_skipped = test["migrations"]["skipped"].as_str();
+    let db = test["migrations"]["database"]
+        .as_str()
+        .unwrap_or("the database");
+    if !mig_findings.is_empty() || !mig_proofs.is_empty() || mig_skipped.is_some() {
         md.push_str("### Database migrations\n\n");
+        if let Some(why) = mig_skipped {
+            let _ = writeln!(md, "- Not run on a database: {}", esc(why));
+        }
         for p in &mig_proofs {
             let file = code(p["file"].as_str().unwrap_or(""));
             let line = match p["outcome"].as_str() {
-                Some("round_trips") => format!("- {file}: ran up and down on Postgres with rows in every table; schema and data came back"),
-                Some("up_only") => format!("- {file}: ran on Postgres with rows in every table; no down script to test"),
+                Some("round_trips") => format!("- {file}: ran up and down on {db} with rows in every table; schema and data came back"),
+                Some("up_only") => format!("- {file}: ran on {db} with rows in every table; no down script to test"),
                 Some("up_fails") => format!("- **{file}: fails on a database with rows:** {}", code(p["error"].as_str().unwrap_or(""))),
                 Some("down_fails") => format!("- **{file}: its down script fails:** {}", code(p["error"].as_str().unwrap_or(""))),
                 Some("data_lost") => format!(

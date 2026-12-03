@@ -1,5 +1,5 @@
 //! Proof for SQL migrations: run the new migration on a real database
-//! (Postgres, MySQL/MariaDB or SQLite) in the sandbox, with synthetic rows in every table, then its down script,
+//! (Postgres, MySQL/MariaDB, SQL Server or SQLite) in the sandbox, with synthetic rows in every table, then its down script,
 //! and see what survives. "Up then down loses the data in users.email" is a
 //! fact, not an opinion.
 //!
@@ -242,6 +242,80 @@ CALL attestmr_snap();
 DROP PROCEDURE attestmr_snap;
 "#;
 
+/// Not a secret: the server lives only for one run, on a private network
+/// shared with the runner alone.
+const MSSQL_PASSWORD: &str = "Attestmr-Migration-1";
+
+/// SQL Server: the same seed in T-SQL. Foreign keys are off while rows go
+/// in, and a table whose rows do not fit (a too-short column) stays empty.
+const MSSQL_SEED: &str = r#"
+SET NOCOUNT ON;
+EXEC sp_MSforeachtable 'ALTER TABLE ? NOCHECK CONSTRAINT ALL';
+DECLARE @t sysname, @cols nvarchar(max), @vals nvarchar(max), @unknown int, @q nvarchar(max);
+DECLARE tables CURSOR LOCAL FAST_FORWARD FOR
+  SELECT TABLE_NAME FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = 'dbo' AND TABLE_TYPE = 'BASE TABLE';
+OPEN tables;
+FETCH NEXT FROM tables INTO @t;
+WHILE @@FETCH_STATUS = 0
+BEGIN
+  SELECT @cols = STRING_AGG(CAST(QUOTENAME(c.name) AS nvarchar(max)), ',') WITHIN GROUP (ORDER BY c.column_id),
+         @vals = STRING_AGG(CAST(CASE
+           WHEN ty.name IN ('int','bigint','smallint','tinyint') THEN 'n'
+           WHEN ty.name IN ('decimal','numeric','float','real','money','smallmoney') THEN 'n * 1.5'
+           WHEN ty.name IN ('varchar','nvarchar','char','nchar','text','ntext') THEN 'CONCAT(''v'', n)'
+           WHEN ty.name IN ('datetime','datetime2','smalldatetime','datetimeoffset') THEN 'DATEADD(hour, n, CAST(''2024-01-01'' AS datetime2))'
+           WHEN ty.name = 'date' THEN 'DATEADD(day, n, CAST(''2024-01-01'' AS date))'
+           WHEN ty.name = 'bit' THEN 'n % 2'
+           WHEN ty.name = 'uniqueidentifier' THEN 'NEWID()'
+           ELSE 'NULL' END AS nvarchar(max)), ',') WITHIN GROUP (ORDER BY c.column_id),
+         @unknown = SUM(CASE WHEN ty.name IN ('int','bigint','smallint','tinyint','decimal','numeric','float','real',
+           'money','smallmoney','varchar','nvarchar','char','nchar','text','ntext','datetime','datetime2',
+           'smalldatetime','datetimeoffset','date','bit','uniqueidentifier') THEN 0 ELSE 1 END)
+    FROM sys.columns c JOIN sys.types ty ON ty.user_type_id = c.user_type_id
+    WHERE c.object_id = OBJECT_ID(QUOTENAME(@t)) AND c.default_object_id = 0
+      AND c.is_identity = 0 AND c.is_computed = 0 AND ty.name NOT IN ('timestamp', 'rowversion');
+  IF @cols IS NOT NULL AND @unknown = 0
+  BEGIN
+    SET @q = N'INSERT INTO ' + QUOTENAME(@t) + N' (' + @cols + N') SELECT ' + @vals
+      + N' FROM (SELECT TOP 25 ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) AS n FROM sys.all_objects) g';
+    BEGIN TRY
+      EXEC (@q);
+    END TRY
+    BEGIN CATCH
+    END CATCH
+  END
+  FETCH NEXT FROM tables INTO @t;
+END
+CLOSE tables;
+DEALLOCATE tables;
+EXEC sp_MSforeachtable 'ALTER TABLE ? CHECK CONSTRAINT ALL';
+"#;
+
+/// Schema and per-table data fingerprints: each row as JSON, sorted, hashed.
+const MSSQL_SNAPSHOT: &str = r#"
+SET NOCOUNT ON;
+DECLARE @lines TABLE (line nvarchar(4000));
+INSERT @lines SELECT CONCAT('schema ', TABLE_NAME, '.', COLUMN_NAME, ' ', DATA_TYPE, ' ', IS_NULLABLE)
+  FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = 'dbo';
+DECLARE @t sysname, @q nvarchar(max);
+DECLARE tables CURSOR LOCAL FAST_FORWARD FOR
+  SELECT TABLE_NAME FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = 'dbo' AND TABLE_TYPE = 'BASE TABLE';
+OPEN tables;
+FETCH NEXT FROM tables INTO @t;
+WHILE @@FETCH_STATUS = 0
+BEGIN
+  SET @q = N'SELECT CONCAT(''data '', @tn, '' '', COUNT(*), '' '', ISNULL(CONVERT(varchar(64), HASHBYTES(''SHA2_256'', '
+    + N'STRING_AGG(CAST(j AS nvarchar(max)), ''|'') WITHIN GROUP (ORDER BY j)), 2), '''')) FROM '
+    + N'(SELECT (SELECT x.* FOR JSON PATH, WITHOUT_ARRAY_WRAPPER, INCLUDE_NULL_VALUES) AS j FROM '
+    + QUOTENAME(@t) + N' x) y';
+  INSERT @lines EXEC sp_executesql @q, N'@tn sysname', @tn = @t;
+  FETCH NEXT FROM tables INTO @t;
+END
+CLOSE tables;
+DEALLOCATE tables;
+SELECT line FROM @lines ORDER BY line;
+"#;
+
 /// SQLite needs no server: Python's sqlite3 module does all of it.
 const SQLITE_TOOL: &str = r#"import sqlite3, sys, hashlib
 db = sqlite3.connect("/work/.pg-mig/app.db", isolation_level=None)
@@ -290,6 +364,9 @@ pub enum Engine {
     Postgres,
     Mysql,
     Sqlite,
+    /// Its image runs only once the team accepts Microsoft's licence
+    /// (`accept_license` in the policy).
+    SqlServer,
 }
 
 impl Engine {
@@ -298,6 +375,7 @@ impl Engine {
             "postgres" | "postgresql" => Some(Self::Postgres),
             "mysql" | "mariadb" => Some(Self::Mysql),
             "sqlite" | "sqlite3" => Some(Self::Sqlite),
+            "sqlserver" | "sql-server" | "mssql" => Some(Self::SqlServer),
             _ => None,
         }
     }
@@ -307,7 +385,23 @@ impl Engine {
             Self::Postgres => "postgres:16-alpine",
             Self::Mysql => "mysql:8.4",
             Self::Sqlite => "python:3.12-slim",
+            Self::SqlServer => "mcr.microsoft.com/mssql/server:2022-latest",
         }
+    }
+
+    /// The name reports use.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Postgres => "Postgres",
+            Self::Mysql => "MySQL",
+            Self::Sqlite => "SQLite",
+            Self::SqlServer => "SQL Server",
+        }
+    }
+
+    /// Whether running the image means accepting a vendor licence.
+    pub fn needs_license(self) -> bool {
+        self == Self::SqlServer
     }
 
     /// Waits for the server and defines the client command.
@@ -318,6 +412,7 @@ impl Engine {
             // first query that succeeds means the account and database exist.
             Self::Mysql => "for i in $(seq 240); do mysql -h db -u root -N -B -e 'SELECT 1' app >/dev/null 2>&1 && break; sleep 0.5; done\nMYSQL='mysql -h db -u root -N -B --default-character-set=utf8mb4 app'\n",
             Self::Sqlite => "rm -f app.db\n",
+            Self::SqlServer => "SQLCMD_BIN=$(ls /opt/mssql-tools18/bin/sqlcmd /opt/mssql-tools/bin/sqlcmd 2>/dev/null | head -n 1)\nfor i in $(seq 240); do $SQLCMD_BIN -S db -U sa -P \"$MSSQL_SA_PASSWORD\" -C -b -Q \"IF DB_ID('app') IS NULL CREATE DATABASE app\" >/dev/null 2>&1 && break; sleep 0.5; done\nSQLCMD=\"$SQLCMD_BIN -S db -U sa -P $MSSQL_SA_PASSWORD -C -b -d app -h -1 -W\"\n",
         }
     }
 
@@ -326,12 +421,13 @@ impl Engine {
             Self::Postgres => format!("$PSQL -f {file}"),
             Self::Mysql => format!("$MYSQL < {file}"),
             Self::Sqlite => format!("python3 sqlite_tool.py run {file}"),
+            Self::SqlServer => format!("$SQLCMD -i {file}"),
         }
     }
 
     fn seed(self) -> String {
         match self {
-            Self::Postgres | Self::Mysql => self.run("seed.sql"),
+            Self::Postgres | Self::Mysql | Self::SqlServer => self.run("seed.sql"),
             Self::Sqlite => "python3 sqlite_tool.py seed".into(),
         }
     }
@@ -341,6 +437,7 @@ impl Engine {
             Self::Postgres => format!("$PSQL -f snap_{out}.sql > /dev/null"),
             Self::Mysql => format!("$MYSQL < snap.sql > {out}.txt"),
             Self::Sqlite => format!("python3 sqlite_tool.py snap {out}.txt"),
+            Self::SqlServer => format!("$SQLCMD -i snap.sql -o {out}.txt"),
         }
     }
 
@@ -359,6 +456,10 @@ impl Engine {
                 ("snap.sql", MYSQL_SNAPSHOT.to_owned()),
             ],
             Self::Sqlite => vec![("sqlite_tool.py", SQLITE_TOOL.to_owned())],
+            Self::SqlServer => vec![
+                ("seed.sql", MSSQL_SEED.to_owned()),
+                ("snap.sql", MSSQL_SNAPSHOT.to_owned()),
+            ],
         }
     }
 
@@ -379,6 +480,26 @@ impl Engine {
                 "mysql",
             ),
             Self::Sqlite => return None,
+            // The image's own entrypoint and account, with the writable
+            // filesystem it needs for /var/opt/mssql.
+            Self::SqlServer => {
+                return Some(attestmr_sandbox::ServiceSpec {
+                    image: image.to_owned(),
+                    command: vec![],
+                    env: [
+                        ("ACCEPT_EULA", "Y"),
+                        ("MSSQL_PID", "Developer"),
+                        ("MSSQL_SA_PASSWORD", MSSQL_PASSWORD),
+                    ]
+                    .into_iter()
+                    .map(|(k, v)| (k.to_owned(), v.to_owned()))
+                    .collect(),
+                    alias: "db".into(),
+                    user: None,
+                    kind: attestmr_sandbox::ServiceKind::Dependency,
+                    ready: None,
+                });
+            }
         };
         Some(attestmr_sandbox::ServiceSpec {
             image: image.to_owned(),
@@ -454,7 +575,11 @@ pub async fn prove(
         image: image.to_owned(),
         command: vec!["sh".into(), "-c".into(), script(engine, earlier, m)],
         workdir: tmp.path().to_path_buf(),
-        env: Default::default(),
+        env: if engine == Engine::SqlServer {
+            [("MSSQL_SA_PASSWORD".to_owned(), MSSQL_PASSWORD.to_owned())].into()
+        } else {
+            Default::default()
+        },
         network: engine
             .service(image)
             .map(Network::Service)
@@ -470,7 +595,8 @@ pub async fn prove(
         let text = read(n);
         let line = text
             .lines()
-            .find(|l| l.contains("ERROR"))
+            // sqlcmd reports `Msg 515, Level 16, ...`.
+            .find(|l| l.contains("ERROR") || l.starts_with("Msg "))
             .or_else(|| text.lines().find(|l| !l.trim().is_empty()))
             .unwrap_or("");
         line.chars().take(300).collect::<String>()
@@ -550,6 +676,13 @@ pub async fn check_change(
     let findings = attestmr_analysis::migrations::check(&files);
     let mut proofs = Vec::new();
     if let Some(engine) = policy.database.as_deref().and_then(Engine::parse) {
+        if engine.needs_license() && !policy.accept_license {
+            return Ok(serde_json::json!({
+                "findings": findings,
+                "proofs": [],
+                "skipped": "the SQL Server image runs only after its licence is accepted: set accept_license = true under [policy.migrations]",
+            }));
+        }
         let image = policy
             .image
             .clone()
@@ -582,12 +715,35 @@ pub async fn check_change(
             }
         }
     }
-    Ok(serde_json::json!({ "findings": findings, "proofs": proofs }))
+    Ok(serde_json::json!({
+        "findings": findings,
+        "proofs": proofs,
+        "database": policy.database.as_deref().and_then(Engine::parse).map(Engine::label),
+    }))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sql_server_runs_through_sqlcmd_and_needs_its_licence() {
+        let e = Engine::parse("SQLServer").unwrap();
+        assert_eq!(e, Engine::SqlServer);
+        assert!(e.needs_license() && !Engine::Postgres.needs_license());
+        let m = Migration {
+            name: "V2__x.sql".into(),
+            up: "ALTER TABLE users ADD nickname nvarchar(50);".into(),
+            down: Some("ALTER TABLE users DROP COLUMN nickname;".into()),
+        };
+        let s = script(e, &[], &m);
+        assert!(
+            s.contains("sqlcmd") && s.contains("$SQLCMD -i up.sql") && s.contains("-o before.txt")
+        );
+        let svc = e.service(e.default_image()).unwrap();
+        assert_eq!(svc.kind, attestmr_sandbox::ServiceKind::Dependency);
+        assert_eq!(svc.env["ACCEPT_EULA"], "Y");
+    }
 
     #[test]
     fn finds_up_down_pairs_and_dbmate_files() {

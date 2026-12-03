@@ -5,7 +5,7 @@
 //!
 //! Detection reads files only; it never runs anything from the repository.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::sync::LazyLock;
 
@@ -57,6 +57,9 @@ pub struct ProjectProfile {
     pub container_images: Vec<String>,
     /// Environment the test commands need in the sandbox.
     pub env: BTreeMap<String, String>,
+    /// The configuration reaches services on `localhost` and no two of them
+    /// share a port, so they can share one network namespace.
+    pub shared_localhost: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -1067,6 +1070,25 @@ fn database(repo: &Repo) -> Option<&'static str> {
             ],
         ),
         (
+            "sqlserver",
+            &[
+                "image: mcr.microsoft.com/mssql",
+                "image: \"mcr.microsoft.com/mssql",
+                "DB_CONNECTION=sqlsrv",
+                "jdbc:sqlserver",
+                "mssql-jdbc",
+                "'ENGINE': 'mssql'",
+                "provider = \"sqlserver\"",
+                "adapter: sqlserver",
+                "UseSqlServer",
+                "EntityFrameworkCore.SqlServer",
+                "go-mssqldb",
+                "\"mssql\":",
+                "\"tedious\":",
+                "activerecord-sqlserver-adapter",
+            ],
+        ),
+        (
             "sqlite",
             &[
                 "DB_CONNECTION=sqlite",
@@ -1189,7 +1211,7 @@ fn detect_one(root: &Path, with_components: bool) -> ProjectProfile {
     } else {
         Vec::new()
     };
-    ProjectProfile {
+    let mut profile = ProjectProfile {
         languages,
         build_tools: c.tools,
         frameworks: fws,
@@ -1214,7 +1236,115 @@ fn detect_one(root: &Path, with_components: bool) -> ProjectProfile {
         },
         container_images: testcontainer_images(&repo),
         env: test_env(&repo),
+        shared_localhost: false,
+    };
+    if with_components {
+        profile.shared_localhost = shares_localhost(&repo, &profile);
     }
+    profile
+}
+
+/// Port a stock service image listens on.
+fn image_port(image: &str) -> Option<u16> {
+    let base = image.rsplit('/').next().unwrap_or(image);
+    let base = base.split([':', '@']).next().unwrap_or(base);
+    Some(match base {
+        "postgres" | "postgis" => 5432,
+        "mysql" | "mariadb" | "percona" => 3306,
+        "redis" | "valkey" | "redis-stack-server" => 6379,
+        "mongo" => 27017,
+        "rabbitmq" => 5672,
+        "elasticsearch" | "opensearch" => 9200,
+        "memcached" => 11211,
+        "nats" => 4222,
+        "mssql-server-linux" | "server" => 1433,
+        "cassandra" => 9042,
+        "neo4j" => 7687,
+        "clickhouse-server" => 8123,
+        "kafka" | "cp-kafka" => 9092,
+        "zookeeper" | "cp-zookeeper" => 2181,
+        "minio" => 9000,
+        _ => return None,
+    })
+}
+
+/// Whether application settings point at services on `localhost` (a
+/// database URL, a config or discovery server) and every service and
+/// component has a port of its own.
+fn shares_localhost(repo: &Repo, p: &ProjectProfile) -> bool {
+    static LOCAL: LazyLock<Option<Regex>> = LazyLock::new(|| {
+        Regex::new(
+            r"(?:([a-z][a-z0-9+]*)://|@|=\s*|:\s*)(?:localhost|127\.0\.0\.1)(?::(\d{2,5}))?\b",
+        )
+        .ok()
+    });
+    let Some(re) = LOCAL.as_ref() else {
+        return false;
+    };
+    let serving: Vec<u16> = p
+        .components
+        .iter()
+        .filter_map(|c| c.profile.serve_port)
+        .chain(p.serve_port)
+        .collect();
+    let deps: Vec<u16> = p
+        .services
+        .iter()
+        .filter_map(|s| image_port(&s.image))
+        .collect();
+    if serving.len() + deps.len() < 2 {
+        return false;
+    }
+    // Containers the tests start join the same namespace, so their ports
+    // count too.
+    let started = p
+        .container_images
+        .iter()
+        .chain(
+            p.components
+                .iter()
+                .flat_map(|c| &c.profile.container_images),
+        )
+        .filter_map(|i| image_port(i));
+    let mut ports = std::collections::BTreeSet::new();
+    if !serving
+        .iter()
+        .chain(&deps)
+        .copied()
+        .chain(started)
+        .all(|port| ports.insert(port))
+    {
+        return false;
+    }
+    let scheme_port = |scheme: &str| -> Option<u16> {
+        Some(match scheme {
+            "postgresql" | "postgres" => 5432,
+            "mysql" | "mariadb" => 3306,
+            "sqlserver" => 1433,
+            "mongodb" => 27017,
+            "redis" => 6379,
+            "amqp" => 5672,
+            _ => return None,
+        })
+    };
+    repo.files.iter().any(|f| {
+        let name = f.rsplit('/').next().unwrap_or(f);
+        let settings = (name.starts_with("application")
+            && [".properties", ".yml", ".yaml"]
+                .iter()
+                .any(|e| name.ends_with(e)))
+            || (name.starts_with("appsettings") && name.ends_with(".json"))
+            || name == ".env.example"
+            || name == "settings.py";
+        settings
+            && !f.contains("/test/")
+            && re.captures_iter(&repo.read(f)).any(|c| {
+                c.get(2)
+                    .and_then(|m| m.as_str().parse::<u16>().ok())
+                    .or_else(|| c.get(1).and_then(|m| scheme_port(m.as_str())))
+                    .is_some_and(|port| ports.contains(&port))
+            })
+    })
 }
 
 /// The Spring Boot applications among the modules of a root Maven build
@@ -1238,7 +1368,7 @@ fn maven_app_modules(
         return Vec::new();
     };
     let root_pom = repo.read("pom.xml");
-    let mut out = Vec::new();
+    let mut found: Vec<(String, Option<u16>)> = Vec::new();
     for m in module_re.captures_iter(&root_pom) {
         let path = m[1].trim_matches('/').to_owned();
         if path.contains("..")
@@ -1248,14 +1378,19 @@ fn maven_app_modules(
         {
             continue;
         }
-        let is_app = repo.files.iter().any(|f| {
-            f.starts_with(&format!("{path}/src/main/"))
-                && (f.ends_with(".java") || f.ends_with(".kt"))
-                && repo.read(f).contains("@SpringBootApplication")
-        });
-        if !is_app {
+        let sources: Vec<String> = repo
+            .files
+            .iter()
+            .filter(|f| {
+                f.starts_with(&format!("{path}/src/main/"))
+                    && (f.ends_with(".java") || f.ends_with(".kt"))
+            })
+            .map(|f| repo.read(f))
+            .collect();
+        if !sources.iter().any(|t| t.contains("@SpringBootApplication")) {
             continue;
         }
+        let annotated = |a: &str| sources.iter().any(|t| t.contains(a));
         let port = [
             "application.yml",
             "application.yaml",
@@ -1269,7 +1404,35 @@ fn maven_app_modules(
                 .and_then(|c| c.get(1).or_else(|| c.get(2)))
                 .and_then(|p| p.as_str().parse::<u16>().ok())
         })
-        .unwrap_or(8080);
+        // Without a port of their own (it often lives in a config
+        // repository), the Spring Cloud defaults the other services expect,
+        // else one no other module uses: the serve command passes it.
+        .or_else(|| annotated("@EnableEurekaServer").then_some(8761))
+        .or_else(|| annotated("@EnableConfigServer").then_some(8888));
+        found.push((path, port));
+    }
+    let mut used: BTreeSet<u16> = found.iter().filter_map(|(_, p)| *p).collect();
+    // A gateway takes 8080 first, as it would in front of the others.
+    let mut next = 8080u16;
+    let gateway = |p: &str| p.contains("gateway") || p.contains("edge");
+    let mut ports = BTreeMap::new();
+    for (path, port) in found
+        .iter()
+        .filter(|(p, _)| gateway(p))
+        .chain(found.iter().filter(|(p, _)| !gateway(p)))
+    {
+        let port = port.unwrap_or_else(|| {
+            while used.contains(&next) {
+                next += 1;
+            }
+            used.insert(next);
+            next
+        });
+        ports.insert(path.clone(), port);
+    }
+    let mut out = Vec::new();
+    for (path, _) in found {
+        let port = ports.get(&path).copied().unwrap_or(8080);
         let up = "../".repeat(path.split('/').count());
         let up = up.trim_end_matches('/');
         let name = path.rsplit('/').next().unwrap_or(&path).to_owned();

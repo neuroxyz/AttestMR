@@ -134,12 +134,8 @@ pub fn project_services(
 
 /// Network for commands that run tests: none, or a private one with the
 /// project's services.
-pub fn test_network(services: &[attestmr_sandbox::ServiceSpec]) -> Network {
-    if services.is_empty() {
-        Network::Off
-    } else {
-        Network::Services(services.to_vec())
-    }
+pub fn test_network(services: &[attestmr_sandbox::ServiceSpec], shared_localhost: bool) -> Network {
+    Network::with_services(services.to_vec(), shared_localhost)
 }
 
 /// Default coverage command, report path and format for the project's first language.
@@ -277,7 +273,7 @@ pub async fn run_visible(
     for (kind, cmd) in plan {
         let network = match kind {
             CommandKind::Install => Network::Registries(config.registries.clone()),
-            CommandKind::Test => test_network(services),
+            CommandKind::Test => test_network(services, project.shared_localhost),
             _ => Network::Off,
         };
         let out = sandbox.run(&spec(cmd, network)).await?;
@@ -295,7 +291,9 @@ pub async fn run_visible(
             };
             let mut runs = vec![Some(names(&out))];
             for _ in 0..FLAKY_RERUNS {
-                let again = sandbox.run(&spec(cmd, test_network(services))).await?;
+                let again = sandbox
+                    .run(&spec(cmd, test_network(services, project.shared_localhost)))
+                    .await?;
                 if again.success() {
                     runs.push(None);
                     break;
@@ -338,7 +336,12 @@ pub async fn run_visible(
     }
 
     if let Some((cmd, report, format)) = coverage_plan(project) {
-        let out = sandbox.run(&spec(&cmd, test_network(services))).await?;
+        let out = sandbox
+            .run(&spec(
+                &cmd,
+                test_network(services, project.shared_localhost),
+            ))
+            .await?;
         run.commands.push(CommandResult {
             kind: CommandKind::Coverage,
             command: cmd,

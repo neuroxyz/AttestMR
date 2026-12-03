@@ -669,3 +669,101 @@ async fn hidden_tests_reach_a_gateway_with_the_services_behind_it() {
         bad.results
     );
 }
+
+/// A real Spring Cloud system started whole: the hidden test calls the API
+/// gateway, which finds the customers and vets services through the Eureka
+/// discovery server, all on shared localhost as `attestmr init` configures
+/// them. Needs ATTESTMR_SPRING_CLOUD_REPO (a git checkout of
+/// spring-petclinic-microservices) and ATTESTMR_SPRING_CLOUD_CONFIG (the
+/// attestmr.toml init wrote for it).
+#[tokio::test]
+async fn a_whole_spring_cloud_system_serves_through_its_gateway() {
+    let (Ok(repo), Ok(config_path)) = (
+        std::env::var("ATTESTMR_SPRING_CLOUD_REPO"),
+        std::env::var("ATTESTMR_SPRING_CLOUD_CONFIG"),
+    ) else {
+        eprintln!("skipping: set ATTESTMR_SPRING_CLOUD_REPO and ATTESTMR_SPRING_CLOUD_CONFIG");
+        return;
+    };
+    let config =
+        attestmr_core::config::Config::from_toml(&std::fs::read_to_string(&config_path).unwrap())
+            .unwrap();
+    let project = config.project.service_view();
+    assert!(project.shared_localhost);
+    assert!(
+        project.companions.len() >= 5,
+        "{:?}",
+        project.companions.len()
+    );
+    let mut spec = common::spec();
+    spec.contract = serde_json::from_value(serde_json::json!({"items": [
+        {"kind": "http_endpoint", "method": "GET", "path": "/api/customer/owners", "responses": [{"status": 200, "description": "owners"}],
+         "description": "Owners, through the gateway", "requirements": ["REQ-001"]}
+    ]}))
+    .unwrap();
+    spec.requirements[0].acceptance_criteria.truncate(1);
+    // Services register with Eureka after they start listening, so the
+    // first calls through the gateway can find no instance yet.
+    let code = r#"import json, os, time, urllib.request
+
+def get(path):
+    deadline = time.time() + 240
+    while True:
+        try:
+            with urllib.request.urlopen(os.environ["ATTESTMR_BASE_URL"] + path, timeout=10) as r:
+                return json.load(r)
+        except Exception:
+            if time.time() > deadline:
+                raise
+            time.sleep(3)
+
+def test_req_001_c1_owners_and_vets():
+    owners = get("/api/customer/owners")
+    vets = get("/api/vet/vets")
+    print("owners", owners, "vets", vets)
+    assert isinstance(owners, list) and isinstance(vets, list)
+"#;
+    let suite = HiddenSuite {
+        run_id: "r".into(),
+        spec_hash: spec.hash(),
+        language: TestLanguage::Python,
+        native_language: None,
+        author_model: "m".into(),
+        tests: vec![HiddenTest {
+            key: "test_req_001_c1_owners_and_vets".into(),
+            requirement: "REQ-001".into(),
+            criterion: 1,
+            code: code.into(),
+            path: None,
+        }],
+        unverified: vec![],
+        dropped: vec![],
+    };
+    let sandbox_config = SandboxConfig {
+        timeout_secs: 1800,
+        ..config.sandbox.clone()
+    };
+    let proxy = std::env::var("ATTESTMR_PROXY_IMAGE").unwrap_or_else(|_| "attestmr:dev".into());
+    let sandbox = ContainerSandbox::from_config(&sandbox_config, Redactor::new())
+        .await
+        .unwrap()
+        .with_proxy(ProxySetup::from_image(proxy));
+    let branch = std::env::var("ATTESTMR_SPRING_CLOUD_BRANCH").unwrap_or_else(|_| "main".into());
+    let run = run_against_branch(
+        &suite,
+        &spec,
+        Path::new(&repo),
+        &branch,
+        &project,
+        &sandbox,
+        &sandbox_config,
+    )
+    .await
+    .unwrap();
+    assert!(
+        run.all_passed(),
+        "{:?} {:?}",
+        run.infrastructure_error,
+        run.results
+    );
+}

@@ -447,3 +447,72 @@ fn spring_boot_modules_of_a_maven_build_are_components() {
         "the aggregator itself serves nothing"
     );
 }
+
+#[test]
+fn spring_cloud_services_get_distinct_ports_and_shared_localhost() {
+    let app = |pkg: &str, extra: &str| {
+        format!("package {pkg};\n{extra}\n@SpringBootApplication\nclass App {{}}\n")
+    };
+    let config_import =
+        "spring:\n  config:\n    import: optional:configserver:${CONFIG_SERVER_URL:http://localhost:8888/}\n";
+    let (_d, p) = repo(&[
+        ("pom.xml", "<project><modules><module>customers</module><module>config-server</module><module>discovery</module><module>api-gateway</module></modules></project>"),
+        ("mvnw", "#!/bin/sh"),
+        ("customers/pom.xml", "<project>spring-boot</project>"),
+        ("customers/src/main/java/c/App.java", &app("c", "")),
+        ("customers/src/main/resources/application.yml", config_import),
+        ("config-server/pom.xml", "<project>spring-boot</project>"),
+        ("config-server/src/main/java/cs/App.java", &app("cs", "@EnableConfigServer")),
+        ("discovery/pom.xml", "<project>spring-boot</project>"),
+        ("discovery/src/main/java/d/App.java", &app("d", "@EnableEurekaServer")),
+        ("api-gateway/pom.xml", "<project>spring-boot</project>"),
+        ("api-gateway/src/main/java/g/App.java", &app("g", "")),
+        ("api-gateway/src/main/resources/application.yml", config_import),
+    ]);
+    let ports: Vec<(&str, Option<u16>)> = p
+        .components
+        .iter()
+        .map(|c| (c.name.as_str(), c.profile.serve_port))
+        .collect();
+    assert_eq!(
+        ports,
+        [
+            ("customers", Some(8081)),
+            ("config-server", Some(8888)),
+            ("discovery", Some(8761)),
+            ("api-gateway", Some(8080)),
+        ]
+    );
+    assert!(p.shared_localhost);
+}
+
+#[test]
+fn shared_localhost_stays_off_when_ports_clash() {
+    // The Compose MySQL and the one the tests start both want 3306.
+    let (_d, p) = repo(&[
+        ("pom.xml", "<project><artifactId>spring-boot-starter-web</artifactId></project>"),
+        ("src/main/java/App.java", &"class App {}\n".repeat(20)),
+        ("src/main/resources/application-mysql.properties", "spring.datasource.url=${MYSQL_URL:jdbc:mysql://localhost/petclinic}\n"),
+        ("docker-compose.yml", "services:\n  mysql:\n    image: mysql:9.1\n  postgres:\n    image: postgres:17\n"),
+        ("src/test/java/MySqlTests.java", "import org.testcontainers.mysql.MySQLContainer;\nnew MySQLContainer(DockerImageName.parse(\"mysql:9.1\"));\n"),
+    ]);
+    assert_eq!(p.services.len(), 2);
+    assert!(!p.shared_localhost);
+    // Without the clash, the same settings share localhost.
+    let (_d, p) = repo(&[
+        (
+            "pom.xml",
+            "<project><artifactId>spring-boot-starter-web</artifactId></project>",
+        ),
+        ("src/main/java/App.java", &"class App {}\n".repeat(20)),
+        (
+            "src/main/resources/application-mysql.properties",
+            "spring.datasource.url=${MYSQL_URL:jdbc:mysql://localhost/petclinic}\n",
+        ),
+        (
+            "docker-compose.yml",
+            "services:\n  mysql:\n    image: mysql:9.1\n  postgres:\n    image: postgres:17\n",
+        ),
+    ]);
+    assert!(p.shared_localhost);
+}

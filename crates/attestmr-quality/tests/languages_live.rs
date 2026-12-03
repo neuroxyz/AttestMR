@@ -371,6 +371,80 @@ async fn migrations_are_run_on_sqlite() {
     migrations_on(attestmr_quality::migration_proof::Engine::Sqlite).await;
 }
 
+/// Running Microsoft's image accepts its licence, so this needs
+/// ATTESTMR_ACCEPT_MSSQL_LICENSE=1 as well.
+#[tokio::test]
+async fn sql_server_migrations_round_trip_or_lose_data() {
+    use attestmr_quality::migration_proof::{prove, Engine, Migration, MigrationVerdict};
+    if std::env::var("ATTESTMR_LANG_E2E").as_deref() != Ok("1")
+        || std::env::var("ATTESTMR_ACCEPT_MSSQL_LICENSE").as_deref() != Ok("1")
+    {
+        eprintln!("skipping: set ATTESTMR_LANG_E2E=1 and ATTESTMR_ACCEPT_MSSQL_LICENSE=1");
+        return;
+    }
+    let config = SandboxConfig {
+        runtime: ContainerRuntime::Auto,
+        timeout_secs: 600,
+        memory_mb: 3072,
+        ..SandboxConfig::default()
+    };
+    let sandbox = ContainerSandbox::from_config(&config, Redactor::new())
+        .await
+        .unwrap();
+    let engine = Engine::SqlServer;
+    let earlier = vec![Migration {
+        name: "V1__users.sql".into(),
+        up: "CREATE TABLE users (id int PRIMARY KEY, name nvarchar(100) NOT NULL, email nvarchar(200));".into(),
+        down: Some("DROP TABLE users;".into()),
+    }];
+    let m = |up: &str, down: &str| Migration {
+        name: "V2__x.sql".into(),
+        up: up.into(),
+        down: Some(down.into()),
+    };
+    let run = |mig: Migration| {
+        let (sandbox, config, earlier) = (&sandbox, &config, &earlier);
+        async move {
+            prove(
+                sandbox,
+                config,
+                engine,
+                engine.default_image(),
+                earlier,
+                &mig,
+            )
+            .await
+            .unwrap()
+        }
+    };
+    let ok = run(m(
+        "ALTER TABLE users ADD nickname nvarchar(50);",
+        "ALTER TABLE users DROP COLUMN nickname;",
+    ))
+    .await;
+    assert_eq!(ok, MigrationVerdict::RoundTrips);
+    let lossy = run(m(
+        "ALTER TABLE users DROP COLUMN email;",
+        "ALTER TABLE users ADD email nvarchar(200);",
+    ))
+    .await;
+    assert_eq!(
+        lossy,
+        MigrationVerdict::DataLost {
+            tables: vec!["users".into()]
+        }
+    );
+    let fails = run(m(
+        "ALTER TABLE users ADD region nvarchar(10) NOT NULL;",
+        "ALTER TABLE users DROP COLUMN region;",
+    ))
+    .await;
+    assert!(
+        matches!(fails, MigrationVerdict::UpFails { ref error } if error.to_lowercase().contains("null")),
+        "{fails:?}"
+    );
+}
+
 async fn migrations_on(engine: attestmr_quality::migration_proof::Engine) {
     use attestmr_quality::migration_proof::{prove, Engine, Migration, MigrationVerdict};
     if std::env::var("ATTESTMR_LANG_E2E").as_deref() != Ok("1") {
@@ -1580,6 +1654,7 @@ async fn java_in_a_monorepo_component_is_compared_from_its_folder() {
             coverage_report: None,
             coverage_format: None,
             env: Default::default(),
+            companion: None,
         }],
         ..ProjectConfig::default()
     };

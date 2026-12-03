@@ -336,9 +336,10 @@ the coding agent, or review alongside it.
   generic or async functions, and instance methods (outside Go) are listed
   as not compared, never as equivalent. C and C++ are not compared, and
   Flutter code needs the Flutter SDK.
-- **Migration proofs** cover Postgres, MySQL/MariaDB and SQLite. SQL Server
-  and Oracle need their vendors' license terms accepted and are not
-  supported yet.
+- **Migration proofs** cover Postgres, MySQL/MariaDB, SQLite and SQL Server.
+  SQL Server runs only after the team accepts its licence
+  (`accept_license`), and has not yet passed a live test for that reason.
+  Oracle is not supported yet.
 - **The cheating detector** still misses about half of the hard-coded
   outputs and special-cased inputs in the benchmark, and the scanners miss
   most SQL injection outside Python and all path traversal (see
@@ -353,7 +354,7 @@ the coding agent, or review alongside it.
   - a pilot on real repositories in several languages, in shadow mode;
   - an independent security review of the sandbox and egress proxy;
   - the full model benchmark;
-  - SQL Server and Oracle migration proofs;
+  - Oracle migration proofs;
   - refactor and performance proofs for C and C++.
 
 ## Documentation

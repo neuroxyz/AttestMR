@@ -59,8 +59,10 @@ Library modules are left out. For each component:
 - It installs from the root.
 - It builds with `package -DskipTests -pl <module> -am`, offline.
 - It tests with `test -pl <module> -am`.
-- It starts from its own jar, on the `server.port` in its configuration
-  (8080 otherwise).
+- It starts from its own jar, on the `server.port` in its configuration.
+  A module whose port lives elsewhere (a config repository) gets the Spring
+  Cloud default its role implies, 8761 for a Eureka server and 8888 for a
+  config server, or else the next free port from 8080, the gateway first.
 
 The aggregator itself gets no `serve_command`.
 
@@ -79,6 +81,21 @@ entry_component = "api-gateway"
 ```
 
 Service discovery and configuration servers (Eureka, Spring Cloud Config)
-are components too. Point the services at them by name in each
-component's `env`, or turn discovery off for the tests.
+are components too. A system whose services find them on `localhost`, as
+Spring Cloud does by default, runs with
+[shared localhost](services.md#shared-localhost), which `init` turns on for
+it. Otherwise point the services at them by name in each component's
+`env`.
+
+A component the tests do not need, or one that only starts with real
+credentials, can stay out:
+
+```toml
+[[project.components]]
+name = "genai-service"
+companion = false
+```
+
+A companion that fails to build or start fails the run with its own
+output, since the system under test is then incomplete.
 

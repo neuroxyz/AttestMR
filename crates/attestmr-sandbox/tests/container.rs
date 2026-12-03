@@ -292,6 +292,49 @@ async fn stock_database_and_cache_images_start_next_to_the_tests() {
     assert!(out.stdout.contains("cache +PONG"), "{out:?}");
 }
 
+/// With shared localhost, the tests and every service reach each other on
+/// `localhost` and by name, as on a developer machine, and still have no
+/// route out.
+#[tokio::test]
+async fn shared_localhost_reaches_services_on_localhost_and_by_name() {
+    use attestmr_sandbox::{ServiceKind, ServiceSpec};
+    let Some(sb) = sandbox().await else { return };
+    let dir = tempfile::tempdir().unwrap();
+    let mut s = spec(
+        &dir,
+        "python - <<'PY'\nimport socket, urllib.request\nc = socket.create_connection(('localhost', 6379), 5); c.sendall(b'PING\\r\\n'); print('localhost', c.recv(16).decode().strip())\nc = socket.create_connection(('cache', 6379), 5); c.sendall(b'PING\\r\\n'); print('cache', c.recv(16).decode().strip())\nprint('app', urllib.request.urlopen('http://localhost:8099/', timeout=5).read().decode().strip())\ntry:\n    socket.create_connection(('1.1.1.1', 443), 3); print('OUT')\nexcept OSError:\n    print('NO-ROUTE')\nPY",
+    );
+    s.image = "python:3.13-slim".into();
+    s.limits.memory_mb = 256;
+    s.limits.timeout = Duration::from_secs(120);
+    s.network = Network::SharedLocalhost(vec![
+        ServiceSpec {
+            image: "redis:7-alpine".into(),
+            command: vec![],
+            env: BTreeMap::new(),
+            alias: "cache".into(),
+            user: None,
+            kind: ServiceKind::Dependency,
+            ready: Some("redis-cli ping".into()),
+        },
+        // An app service that itself reaches the cache on localhost.
+        ServiceSpec {
+            image: "python:3.13-slim".into(),
+            command: vec!["python".into(), "-c".into(), "import socket, http.server\nc = socket.create_connection(('localhost', 6379), 5); c.sendall(b'PING\\r\\n'); seen = c.recv(16).decode().strip()\nclass H(http.server.BaseHTTPRequestHandler):\n    def do_GET(self):\n        self.send_response(200); self.end_headers(); self.wfile.write(('cache said ' + seen).encode())\nhttp.server.HTTPServer(('0.0.0.0', 8099), H).serve_forever()".into()],
+            env: BTreeMap::new(),
+            alias: "api".into(),
+            user: None,
+            kind: ServiceKind::App,
+            ready: Some("python -c \"import socket; socket.create_connection(('127.0.0.1', 8099), 1)\"".into()),
+        },
+    ]);
+    let out = sb.run(&s).await.unwrap();
+    assert!(out.stdout.contains("localhost +PONG"), "{out:?}");
+    assert!(out.stdout.contains("cache +PONG"), "{out:?}");
+    assert!(out.stdout.contains("app cache said +PONG"), "{out:?}");
+    assert!(out.stdout.contains("NO-ROUTE"), "{out:?}");
+}
+
 /// Tests that start containers themselves get a filtered Docker API: an
 /// allowed image starts and is reached on localhost; other images, host
 /// mounts and containers the test did not create are refused; everything

@@ -160,6 +160,8 @@ pub struct RunPlan {
     pub dependencies: Vec<attestmr_sandbox::ServiceSpec>,
     /// `[project] env`, exported before the service and the tests start.
     pub env: std::collections::BTreeMap<String, String>,
+    /// Every container in one network namespace (`[project] shared_localhost`).
+    pub shared_localhost: bool,
 }
 
 pub fn has_http(contract: &InterfaceContract) -> bool {
@@ -399,13 +401,31 @@ pub async fn run_tests(
         });
     }
     if !install.is_empty() {
+        // The test framework is AttestMR's own tool, so its registry is
+        // reachable even when the project's language uses another one (a
+        // Java project's configuration lists only Maven's). Air-gapped
+        // setups keep their own mirror.
+        let mut hosts = config.registries.clone();
+        if !has_framework {
+            let own = match language {
+                TestLanguage::Python | TestLanguage::Native => {
+                    attestmr_core::config::Language::Python
+                }
+                TestLanguage::TypeScript => attestmr_core::config::Language::Typescript,
+            };
+            for h in attestmr_core::languages::profile(own).registries {
+                if !hosts.iter().any(|x| x == h) && attestmr_core::privacy::check_host(h).is_ok() {
+                    hosts.push((*h).to_owned());
+                }
+            }
+        }
         let install_out = sandbox
             .run(&spec(
                 config,
                 language,
                 root,
                 format!("set -e\n{}", install.join("\n")),
-                Network::Registries(config.registries.clone()),
+                Network::Registries(hosts),
             ))
             .await?;
         if !install_out.success() {
@@ -479,11 +499,7 @@ pub async fn run_tests(
         .cloned()
         .chain(plan.dependencies.iter().cloned())
         .collect();
-    let network = if containers.is_empty() {
-        Network::Off
-    } else {
-        Network::Services(containers)
-    };
+    let network = Network::with_services(containers, plan.shared_localhost);
     let out = sandbox
         .run(&spec(config, language, root, script, network))
         .await?;

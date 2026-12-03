@@ -77,6 +77,7 @@ pub async fn run_against_branch(
         dependencies: attestmr_sandbox::services::resolve(project, None)
             .map_err(HiddenError::Config)?,
         env: project.env.clone(),
+        shared_localhost: project.shared_localhost,
         install_commands: project.install_commands.clone(),
         serve_command: has_http(&spec.contract)
             .then(|| project.serve_command.clone())
@@ -332,10 +333,9 @@ async fn black_box_plan(
     for (cmd, network) in cmds {
         let out = sandbox.run(&step(cmd, network)).await?;
         if !out.success() {
-            let tail: Vec<&str> = out.stderr.lines().rev().take(15).collect();
             return Err(HiddenError::Config(format!(
                 "preparing the service failed at `{cmd}`: {}",
-                tail.into_iter().rev().collect::<Vec<_>>().join("\n")
+                failure_tail(&out)
             )));
         }
     }
@@ -368,15 +368,7 @@ async fn black_box_plan(
             if !out.success() {
                 return Err(HiddenError::Config(format!(
                     "preparing {name} failed at `{cmd}`: {}",
-                    out.stderr
-                        .lines()
-                        .rev()
-                        .take(15)
-                        .collect::<Vec<_>>()
-                        .into_iter()
-                        .rev()
-                        .collect::<Vec<_>>()
-                        .join("\n")
+                    failure_tail(&out)
                 )));
             }
         }
@@ -413,6 +405,7 @@ async fn black_box_plan(
             .chain(companions)
             .collect(),
         env: project.env.clone(),
+        shared_localhost: project.shared_localhost,
         service: Some(ServiceSpec {
             image,
             command: vec!["sh".into(), "-c".into(), command],
@@ -423,6 +416,18 @@ async fn black_box_plan(
             ready: None,
         }),
     }))
+}
+
+/// The last lines of both streams: quiet build tools (`mvn -q`) print
+/// their errors on stdout.
+fn failure_tail(out: &attestmr_sandbox::Output) -> String {
+    let lines: Vec<&str> = out
+        .stdout
+        .lines()
+        .chain(out.stderr.lines())
+        .filter(|l| !l.trim().is_empty() && !l.starts_with("Picked up JAVA_TOOL_OPTIONS"))
+        .collect();
+    lines[lines.len().saturating_sub(15)..].join("\n")
 }
 
 #[cfg(test)]

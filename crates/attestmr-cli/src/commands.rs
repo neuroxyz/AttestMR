@@ -181,6 +181,11 @@ fn config_for(p: &attestmr_analysis::project::ProjectProfile) -> String {
             toml_list(&images)
         ));
     }
+    if p.shared_localhost {
+        project.push_str(
+            "# The settings reach services on localhost; the tests, services and\n# components share one network namespace so that works unchanged.\nshared_localhost = true\n",
+        );
+    }
     // Black-box tests go through the gateway when there is one; the other
     // services run behind it.
     if let Some(gw) = p.components.iter().find(|c| {
@@ -218,6 +223,9 @@ fn config_for(p: &attestmr_analysis::project::ProjectProfile) -> String {
     // New migrations are run up and down on the application's own database.
     if let (Some(db), false) = (p.database, p.migrations.is_empty()) {
         text.push_str(&format!("\n# Migrations in {} are run on a real {db} in the sandbox.\n[policy.migrations]\ndatabase = \"{db}\"\n", p.migrations.join(", ")));
+        if db == "sqlserver" {
+            text.push_str("# Running Microsoft's SQL Server image means accepting its licence\n# (Developer Edition terms); until then migrations get the static rules only.\naccept_license = false\n");
+        }
     }
     // Network during dependency installation: the registries of the
     // languages found, and no others.

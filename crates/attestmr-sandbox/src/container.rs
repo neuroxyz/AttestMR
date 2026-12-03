@@ -250,6 +250,53 @@ impl ContainerSandbox {
         self.cli_ok(&["network", "create", "--internal", &network])
             .await?;
         cleanup.networks.push(network.clone());
+        let shared = matches!(spec.network, Network::SharedLocalhost(_));
+        // One idle container holds the network namespace and every alias;
+        // the services and the main container join it, so `localhost` is
+        // the same place for all of them.
+        let joined = if shared {
+            let anchor = format!("pg-pod-{id}");
+            let mut args: Vec<String> = [
+                "run",
+                "-d",
+                "--rm",
+                "--init",
+                "--name",
+                &anchor,
+                "--network",
+                &network,
+                "--read-only",
+                "--cap-drop",
+                "ALL",
+                "--security-opt",
+                "no-new-privileges",
+                "--user",
+                "65534:65534",
+                "--memory",
+                "32m",
+                "--pids-limit",
+                "8",
+            ]
+            .map(String::from)
+            .to_vec();
+            for svc in services {
+                args.extend(["--network-alias".into(), svc.alias.clone()]);
+            }
+            args.extend([
+                "--entrypoint".into(),
+                String::new(),
+                spec.image.clone(),
+                "tail".into(),
+                "-f".into(),
+                "/dev/null".into(),
+            ]);
+            let refs: Vec<&str> = args.iter().map(String::as_str).collect();
+            cleanup.containers.push(anchor.clone());
+            self.cli_ok(&refs).await?;
+            format!("container:{anchor}")
+        } else {
+            network.clone()
+        };
         // Dependencies first, and ready, before the application starts: a
         // service that checks its database at startup exits otherwise.
         for phase in [ServiceKind::Dependency, ServiceKind::App] {
@@ -267,9 +314,9 @@ impl ContainerSandbox {
                     writeln!(env_file, "{k}={v}")?;
                 }
                 env_file.flush()?;
-                let args = match svc.kind {
+                let mut args = match svc.kind {
                     ServiceKind::Dependency => {
-                        runtime::dependency_args(spec, svc, &name, env_file.path(), &network)
+                        runtime::dependency_args(spec, svc, &name, env_file.path(), &joined)
                     }
                     ServiceKind::App => {
                         let service = SandboxSpec {
@@ -289,7 +336,7 @@ impl ContainerSandbox {
                             &name,
                             &user,
                             env_file.path(),
-                            &network,
+                            &joined,
                         );
                         // Detached, and known on the network by its alias.
                         args.insert(1, "-d".into());
@@ -300,6 +347,12 @@ impl ContainerSandbox {
                         args
                     }
                 };
+                // The anchor carries the aliases; a joined container cannot.
+                if shared {
+                    if let Some(i) = args.iter().position(|a| a == "--network-alias") {
+                        args.drain(i..i + 2);
+                    }
+                }
                 let refs: Vec<&str> = args.iter().map(String::as_str).collect();
                 cleanup.containers.push(name);
                 self.cli_ok(&refs).await?;
@@ -340,8 +393,13 @@ impl ContainerSandbox {
                             })
                             .unwrap_or_default();
                         return Err(SandboxError::InvalidSpec(format!(
-                            "service `{}` did not become ready within 180 s: {}",
+                            "service `{}` did not become ready within 180 s{}: {}",
                             svc.alias,
+                            if shared {
+                                " (with shared localhost, check that no two services use the same port)"
+                            } else {
+                                ""
+                            },
                             tail.lines().rev().take(8).collect::<Vec<_>>().join(" | ")
                         )));
                     }
@@ -349,7 +407,7 @@ impl ContainerSandbox {
                 }
             }
         }
-        Ok(network)
+        Ok(joined)
     }
 }
 
@@ -371,7 +429,9 @@ struct Cleanup {
 
 impl Drop for Cleanup {
     fn drop(&mut self) {
-        for c in &self.containers {
+        // Newest first: the shared-localhost anchor goes after the
+        // containers that joined it.
+        for c in self.containers.iter().rev() {
             // -v: database images declare volumes; without it every service
             // container leaves its data volume behind.
             let _ = std::process::Command::new(&self.binary)
@@ -423,7 +483,7 @@ impl Sandbox for ContainerSandbox {
                 env.insert("JAVA_TOOL_OPTIONS".into(), opts);
                 format!("pg-net-{id}")
             }
-            Network::Service(_) | Network::Services(_) => {
+            Network::Service(_) | Network::Services(_) | Network::SharedLocalhost(_) => {
                 self.start_services(&id, spec, &spec.network.services(), &mut cleanup)
                     .await?
             }

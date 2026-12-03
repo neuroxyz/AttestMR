@@ -267,6 +267,14 @@
             "null"
           ]
         },
+        "companion": {
+          "default": null,
+          "description": "Whether this component starts next to the entry component for\nblack-box hidden tests (default: yes when it has a `serve_command`).\n`false` leaves out a service the tests do not need, such as one that\nonly starts with a real API key.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
         "coverage_command": {
           "default": null,
           "type": [
@@ -758,9 +766,14 @@
       "additionalProperties": false,
       "description": "Database migrations: static rules always; with `database` set, new SQL\nmigrations are also run up and down on a real database in the sandbox.",
       "properties": {
+        "accept_license": {
+          "default": false,
+          "description": "Accept the licence of a database whose image requires it (the SQL\nServer Developer Edition terms). Without it, SQL Server migrations\nget the static rules only.",
+          "type": "boolean"
+        },
         "database": {
           "default": null,
-          "description": "`postgres`, `mysql` (also for MariaDB) or `sqlite` to prove migrations\non that database. Unset: static rules only, since SQL written for one\ndatabase fails on another for the wrong reason.",
+          "description": "`postgres`, `mysql` (also for MariaDB), `sqlserver` or `sqlite` to prove migrations\non that database. Unset: static rules only, since SQL written for one\ndatabase fails on another for the wrong reason.",
           "type": [
             "string",
             "null"
@@ -768,7 +781,7 @@
         },
         "image": {
           "default": null,
-          "description": "Image of the database server (for SQLite, any image with Python).\nDefault: postgres:16-alpine, mysql:8.4 or python:3.12-slim.",
+          "description": "Image of the database server (for SQLite, any image with Python).\nDefault: postgres:16-alpine, mysql:8.4, python:3.12-slim or\nmcr.microsoft.com/mssql/server:2022-latest.",
           "type": [
             "string",
             "null"
@@ -996,6 +1009,7 @@
         "migrations": {
           "$ref": "#/$defs/MigrationPolicy",
           "default": {
+            "accept_license": false,
             "database": null,
             "image": null
           }
@@ -1311,6 +1325,11 @@
             "$ref": "#/$defs/ServiceConfig"
           },
           "type": "array"
+        },
+        "shared_localhost": {
+          "default": false,
+          "description": "Run the tests, the services and the other components in one network\nnamespace, as on a developer machine: `localhost:5432` reaches the\ndatabase and `localhost:8761` the discovery server. Use it when the\nproject's configuration points at `localhost`; every service must\nlisten on its own port.",
+          "type": "boolean"
         },
         "team_language": {
           "$ref": "#/$defs/TeamLanguage",
@@ -2063,6 +2082,7 @@
           "prefer_precise_reviewer": true
         },
         "migrations": {
+          "accept_license": false,
           "database": null,
           "image": null
         },
@@ -2158,6 +2178,7 @@
         "serve_command": null,
         "serve_port": 8000,
         "services": [],
+        "shared_localhost": false,
         "team_language": "en",
         "test_commands": []
       }

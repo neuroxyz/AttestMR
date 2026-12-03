@@ -83,6 +83,10 @@ filtered Docker API that AttestMR serves for that one test command:
   Everything they started is removed when the command ends.
 - Image builds, Docker Compose, volumes on host paths and every other
   Docker call are refused, with a message naming the call.
+- What the API reports about the engine leaves out the host: `docker info`
+  shows the test's own CPU and memory limits and no host name, kernel,
+  paths, registries or container counts, and only listed images appear in
+  `docker images`.
 
 Only commands that build or run tests get this API: never installs (which
 have registry access) and never the coding agent.
@@ -90,5 +94,26 @@ have registry access) and never the coding agent.
 Spring Boot's own Docker Compose support (`spring-boot-docker-compose`)
 needs the `docker compose` command and is not supported. `init` turns it off
 with `SPRING_DOCKER_COMPOSE_ENABLED = "false"`, and the Compose services run
-as services instead. Tests that expect them on `localhost` need the service
-name in their URL, e.g. `POSTGRES_URL = "jdbc:postgresql://postgres/app"`.
+as services instead. Tests that expect them on `localhost` work with
+[shared localhost](#shared-localhost); otherwise give the service name in
+their URL, e.g. `POSTGRES_URL = "jdbc:postgresql://postgres/app"`.
+
+## Shared localhost
+
+Settings written for a developer machine reach the database on
+`localhost:5432`, the config server on `localhost:8888` and so on. With
+
+```toml
+[project]
+shared_localhost = true
+```
+
+the tests, the services and the other components of the system share one
+network namespace, so those settings work unchanged. Each is still reachable
+by its name too, and the namespace still has no route out. Every service
+must listen on its own port: two databases on 5432, or a database on the
+port a Testcontainers image also uses, cannot share it.
+
+`init` turns this on when the application's settings point at `localhost`
+on a port that one of the services or components uses, and no two of them,
+including the images the tests start, share a port.

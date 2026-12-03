@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The filtered Docker API for tests no longer reports the host: engine
+  information shows the test's limits, and image listings and inspection
+  only the allowed images.
+- Migration reports named Postgres whatever the database was.
 - Test-cheating checks outside Python, TypeScript and Rust catch an exact
   assertion replaced by an existence check (`isEqualTo` to `isNotNull`,
   `assertEquals` to `assertNotNull`, and their xUnit, PHPUnit, RSpec and
@@ -32,6 +36,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   API keys.
 
 ### Added
+
+- `[project] shared_localhost`: the tests, services and components of a run
+  share one network namespace, so settings that reach a database or config
+  server on `localhost` work unchanged. `init` turns it on when the
+  settings point at `localhost` and no two services share a port.
+- `companion = false` keeps a component out of the system started for
+  black-box tests.
+- `init` gives Maven modules without a port of their own the Spring Cloud
+  defaults (8761 for Eureka, 8888 for a config server) or a free one.
+- Migration proofs on SQL Server, once `accept_license = true` accepts the
+  image's licence. `init` recognises SQL Server projects.
 
 - `init` finds the Spring Boot application modules of a root Maven build
   and makes each a component built, tested and started from the root.

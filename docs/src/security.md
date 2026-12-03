@@ -55,7 +55,13 @@ a project that lists `container_images` get a filtered Docker API instead.
 It allows only those images, confines what they start and hides every other
 container (see [Services](services.md#tests-that-start-containers-testcontainers)).
 Pulling an allowed image goes through the host's runtime, so the images
-listed are the ones trusted to run.
+listed are the ones trusted to run. The API does not describe the host:
+engine information reports the test's limits instead of the machine's, and
+image listings show only allowed images.
+
+With `shared_localhost`, the tests, services and components of one run
+share a network namespace. That namespace is private to the run and has no
+route out, as the per-run network has without it.
 
 ## No auto-merge
 

@@ -136,8 +136,9 @@ Database migrations: static rules always; with `database` set, new SQL migration
 
 | Key | Type | Default | Description |
 |---|---|---|---|
-| `database` | string |  | `postgres`, `mysql` (also for MariaDB) or `sqlite` to prove migrations on that database. Unset: static rules only, since SQL written for one database fails on another for the wrong reason. |
-| `image` | string |  | Image of the database server (for SQLite, any image with Python). Default: postgres:16-alpine, mysql:8.4 or python:3.12-slim. |
+| `accept_license` | boolean | `false` | Accept the licence of a database whose image requires it (the SQL Server Developer Edition terms). Without it, SQL Server migrations get the static rules only. |
+| `database` | string |  | `postgres`, `mysql` (also for MariaDB), `sqlserver` or `sqlite` to prove migrations on that database. Unset: static rules only, since SQL written for one database fails on another for the wrong reason. |
+| `image` | string |  | Image of the database server (for SQLite, any image with Python). Default: postgres:16-alpine, mysql:8.4, python:3.12-slim or mcr.microsoft.com/mssql/server:2022-latest. |
 
 ## `[policy.mutation]`
 
@@ -221,6 +222,7 @@ For organisations that cannot send code outside their network.
 | `serve_command` | string |  | Starts the service for contracts with HTTP endpoints; must listen on `serve_port`. |
 | `serve_port` | integer | `8000` |  |
 | `services` | list of table | `[]` | Databases, caches and brokers the tests, the service and proofs need. Each runs from its own image on a private network, reachable by `name`. Read from the base branch, so a merge request cannot change what runs during its own check. |
+| `shared_localhost` | boolean | `false` | Run the tests, the services and the other components in one network namespace, as on a developer machine: `localhost:5432` reaches the database and `localhost:8761` the discovery server. Use it when the project's configuration points at `localhost`; every service must listen on its own port. |
 | `team_language` | one of `"en"`, `"bn"` | `"en"` | Language used for human-facing text such as specs and summaries. |
 | `test_commands` | list of string | `[]` | Shell commands run inside the sandbox, from the repository root. |
 
