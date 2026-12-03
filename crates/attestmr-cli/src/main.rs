@@ -209,6 +209,33 @@ enum Command {
         #[arg(long, default_value = ".")]
         repo: PathBuf,
     },
+    /// Review a change someone else wrote (a person, Copilot, any agent):
+    /// tests, cheating, security, mutation, the static leads reviews often
+    /// miss, and the blind review where only a proven finding blocks. No
+    /// code is written or pushed. With --mr, the report and findings are
+    /// posted on that merge request.
+    Review {
+        #[arg(long, default_value = "main")]
+        base: String,
+        #[arg(long, default_value = "HEAD")]
+        head: String,
+        #[arg(long, default_value = ".")]
+        repo: PathBuf,
+        /// What the change is for; the review checks it against this.
+        #[arg(long, default_value = "")]
+        title: String,
+        #[arg(long, default_value = "", conflicts_with = "description_file")]
+        description: String,
+        /// The merge request description, from a file (`-` for stdin).
+        #[arg(long)]
+        description_file: Option<PathBuf>,
+        /// Merge request number to post the review on (needs [forge]).
+        #[arg(long)]
+        mr: Option<u64>,
+        /// Exit with an error when something blocks.
+        #[arg(long)]
+        check: bool,
+    },
     /// Risk score of a change, with the contribution of every factor.
     Risk {
         #[arg(long, default_value = "main")]
@@ -793,6 +820,45 @@ async fn main() -> Result<()> {
                 context::Context::load(&cli.config, cli.data_dir.as_deref(), cli.allow_same_model)
                     .await?;
             commands::check(&ctx, &repo, &base, &head, &mut out)
+        }
+        Command::Review {
+            base,
+            head,
+            repo,
+            title,
+            description,
+            description_file,
+            mr,
+            check,
+        } => {
+            let ctx =
+                context::Context::load(&cli.config, cli.data_dir.as_deref(), cli.allow_same_model)
+                    .await?;
+            let description = match description_file {
+                Some(p) if p.as_os_str() == "-" => {
+                    let mut s = String::new();
+                    std::io::Read::read_to_string(&mut std::io::stdin(), &mut s)?;
+                    s
+                }
+                Some(p) => std::fs::read_to_string(&p)
+                    .map_err(|e| anyhow::anyhow!("description file {}: {e}", p.display()))?,
+                None => description,
+            };
+            commands::review(
+                &ctx,
+                commands::ReviewArgs {
+                    repo,
+                    base,
+                    head,
+                    title,
+                    description,
+                    mr,
+                    check,
+                },
+                &mut out,
+            )
+            .await
+            .map(|_| ())
         }
         Command::Risk { base, head, repo } => {
             let ctx =

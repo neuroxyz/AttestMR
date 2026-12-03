@@ -130,6 +130,7 @@ impl StepHandler for OpenMrStep {
             .and_then(|c| c["branch"].as_str())
             .map(String::from)
             .ok_or_else(|| failed("the code step recorded no work branch"))?;
+        let code_out = steps.get(&StepKind::Code).cloned().unwrap_or_default();
         let (spec, _) = SpecDir::new(&s.data_dir, &ctx.run.id.to_string())
             .read_frozen()
             .map_err(failed)?;
@@ -190,6 +191,19 @@ impl StepHandler for OpenMrStep {
                 "> **Shadow mode.** AttestMR is being tried out on this repository: nothing here blocks the merge request, and findings are not posted as comments. {}\n\n{body}",
                 if report.ready() { "It would have passed." } else { "It would have blocked it." }
             );
+        }
+
+        if code_out["review_only"].as_bool() == Some(true) {
+            return self
+                .post_review(
+                    ctx,
+                    &report,
+                    &body,
+                    &branch,
+                    code_out["mr"].as_u64(),
+                    shadow,
+                )
+                .await;
         }
 
         let forge = s.forge.as_ref();
@@ -363,6 +377,112 @@ impl StepHandler for OpenMrStep {
             "inline_posted": inline_posted,
             "summary": summary,
             "summary_note": summary_note,
+        })))
+    }
+}
+
+impl OpenMrStep {
+    /// Review mode: the merge request belongs to someone else. The report
+    /// becomes a comment, findings become inline comments and the commit
+    /// gets a status; nothing is pushed, and the description, draft state,
+    /// labels and reviewers are left as their author set them.
+    async fn post_review(
+        &self,
+        ctx: &StepContext,
+        report: &crate::report::Report,
+        body: &str,
+        branch: &str,
+        mr: Option<u64>,
+        shadow: bool,
+    ) -> Result<StepOutcome, StepError> {
+        let s = &self.0;
+        let Some(number) = mr else {
+            return Ok(StepOutcome::Completed(serde_json::json!({
+                "posted": false,
+                "ready": report.ready(),
+                "blocking": report.blocking,
+            })));
+        };
+        let forge = s.forge.as_ref();
+        let mr = MrRef {
+            number,
+            url: String::new(),
+            node_id: None,
+        };
+        let project = s
+            .config
+            .forge
+            .as_ref()
+            .map(|f| f.project.as_str())
+            .unwrap_or("");
+        // `/attestmr dismiss` on this merge request then finds the run.
+        ctx.store
+            .link_mr(forge.name(), project, number, ctx.run.id)
+            .await?;
+        let events = ctx.store.events(ctx.run.id).await?;
+        let posted: BTreeSet<String> = events
+            .iter()
+            .filter(|e| e.kind == INLINE_EVENT)
+            .filter_map(|e| e.payload["id"].as_str().map(String::from))
+            .collect();
+        forge.comment(&mr, body).await.map_err(failed)?;
+        let mut inline_posted = 0;
+        for item in report
+            .inline
+            .iter()
+            .filter(|i| !shadow && !posted.contains(&i.id))
+        {
+            let text = s.redactor.redact_str(&item.body);
+            let id = match forge
+                .inline_comment(&mr, &item.path, item.line, &text)
+                .await
+            {
+                Ok(id) => id,
+                Err(_) => forge
+                    .comment(
+                        &mr,
+                        &format!(
+                            "{}\n\n{text}",
+                            crate::report::code(&format!("{}:{}", item.path, item.line))
+                        ),
+                    )
+                    .await
+                    .map_err(failed)?,
+            };
+            ctx.store
+                .append_event(
+                    ctx.run.id,
+                    Some(StepKind::OpenMr),
+                    INLINE_EVENT,
+                    &serde_json::json!({ "id": item.id, "comment_id": id }),
+                )
+                .await?;
+            inline_posted += 1;
+        }
+        let repo = PathBuf::from(&ctx.run.repo);
+        let sha = head_sha(&repo, branch).await?;
+        let (state, description) = match (report.ready(), shadow) {
+            (true, _) => (StatusState::Success, "no proven defects".to_owned()),
+            (false, true) => (
+                StatusState::Success,
+                format!("shadow: would block: {}", report.blocking.join("; ")),
+            ),
+            (false, false) => (
+                StatusState::Failure,
+                format!("blocked: {}", report.blocking.join("; ")),
+            ),
+        };
+        forge
+            .set_status(&sha, state, STATUS_CONTEXT, &description, None)
+            .await
+            .map_err(failed)?;
+        Ok(StepOutcome::Completed(serde_json::json!({
+            "forge": forge.name(),
+            "mr": mr,
+            "posted": true,
+            "ready": report.ready(),
+            "blocking": report.blocking,
+            "inline_posted": inline_posted,
         })))
     }
 }

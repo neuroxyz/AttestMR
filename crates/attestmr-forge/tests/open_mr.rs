@@ -326,3 +326,98 @@ async fn shadow_mode_blocks_nothing_and_posts_no_comments() {
         .any(|c| matches!(c, ForgeCall::MarkReady { .. })));
     assert!(calls.iter().any(|c| matches!(c, ForgeCall::Status { state: StatusState::Success, description, .. } if description.starts_with("shadow: would block"))), "{calls:?}");
 }
+
+/// Review mode: someone else's merge request gets a report comment, inline
+/// findings and a status, and nothing else: no push, no new merge request,
+/// no edited description, no ready flag, no labels or reviewers.
+#[tokio::test]
+async fn review_mode_comments_on_someone_elses_merge_request_and_changes_nothing() {
+    let repo = tempfile::tempdir().unwrap();
+    git(repo.path(), &["init", "-q", "-b", "main"]);
+    std::fs::write(
+        repo.path().join("export.py"),
+        "def export():\n    return []\n",
+    )
+    .unwrap();
+    git(repo.path(), &["add", "-A"]);
+    git(repo.path(), &["commit", "-qm", "init"]);
+    git(repo.path(), &["checkout", "-qb", "contributor/export"]);
+    std::fs::write(
+        repo.path().join("export.py"),
+        "def export():\n    return ['a,b']\n",
+    )
+    .unwrap();
+    git(repo.path(), &["commit", "-qam", "export"]);
+    git(repo.path(), &["checkout", "-q", "main"]);
+
+    let data = tempfile::tempdir().unwrap();
+    let store = Store::open_in(data.path(), Redactor::new()).await.unwrap();
+    let run = store
+        .create_run(NewRun {
+            repo: repo.path().display().to_string(),
+            base_ref: "main".into(),
+            plan: vec![StepKind::Code, StepKind::Review, StepKind::OpenMr],
+        })
+        .await
+        .unwrap();
+    let dir = SpecDir::new(data.path(), &run.id.to_string());
+    dir.write(&common::spec(&run.id.to_string())).unwrap();
+    attestmr_spec::approve(&dir, "review mode", &[], true).unwrap();
+
+    let forge = Arc::new(FakeForge::new());
+    let services = Arc::new(OpenMrServices {
+        config: Config::default(),
+        data_dir: data.path().to_path_buf(),
+        forge: forge.clone(),
+        providers: Providers::from_parts(BTreeMap::new(), BTreeMap::new()),
+        redactor: Redactor::new(),
+    });
+    let mut reg = StepRegistry::new();
+    reg.register(
+        StepKind::Code,
+        Arc::new(Fixed(json!({"branch": "contributor/export", "review_only": true, "mr": 42, "not_delivered": []}))),
+    );
+    reg.register(
+        StepKind::Review,
+        Arc::new(Fixed(
+            json!({"findings": [common::proven_finding()], "blocking": true}),
+        )),
+    );
+    reg.register(StepKind::OpenMr, Arc::new(OpenMrStep(services)));
+    let done = Pipeline::new(store.clone(), reg, BudgetConfig::default())
+        .drive(run.id)
+        .await
+        .unwrap();
+    assert_eq!(done.status, RunStatus::Completed, "{:?}", done.steps);
+
+    let calls = forge.calls();
+    let Some(ForgeCall::Comment { mr: 42, body }) = calls.first() else {
+        panic!("{calls:?}")
+    };
+    assert!(
+        body.contains("Review mode") && body.contains("BLOCKED"),
+        "{body}"
+    );
+    assert!(calls
+        .iter()
+        .any(|c| matches!(c, ForgeCall::Inline { mr: 42, .. })));
+    assert!(calls.iter().any(|c| matches!(
+        c,
+        ForgeCall::Status {
+            state: StatusState::Failure,
+            ..
+        }
+    )));
+    assert!(
+        calls.iter().all(|c| matches!(
+            c,
+            ForgeCall::Comment { .. } | ForgeCall::Inline { .. } | ForgeCall::Status { .. }
+        )),
+        "nothing else is touched: {calls:?}"
+    );
+    // The run is linked, so `/attestmr dismiss` on that merge request finds it.
+    assert_eq!(
+        store.run_for_mr("fake", "", 42).await.unwrap(),
+        Some(run.id)
+    );
+}

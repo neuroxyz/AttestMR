@@ -416,7 +416,13 @@ pub fn render(input: &ReportInput) -> Report {
     let mut inline = Vec::new();
     md.push_str(MARKER);
     md.push('\n');
-    if blocking.is_empty() {
+    let review_only = code_out["review_only"].as_bool() == Some(true);
+    if review_only {
+        md.push_str("> **Review mode.** AttestMR checked a change it did not write, against the merge request's title and description. Hidden acceptance tests were not run, and no code was changed.\n\n");
+    }
+    if blocking.is_empty() && review_only {
+        md.push_str("## ✅ NO PROVEN DEFECTS\n\nNothing blocks. The leads and questions below are for the human reviewer; AttestMR never merges.\n\n");
+    } else if blocking.is_empty() {
         md.push_str("## ✅ READY FOR HUMAN REVIEW\n\nNo blocking items. AttestMR never merges; a human decides.\n\n");
     } else {
         md.push_str("## ⛔ BLOCKED\n\n");
@@ -589,6 +595,68 @@ pub fn render(input: &ReportInput) -> Report {
                 esc(f["category"].as_str().unwrap_or("")),
                 f["field"].as_str().unwrap_or("").replace('`', "'"),
                 f["sink"].as_str().unwrap_or("").replace('_', " ")
+            );
+        }
+        md.push('\n');
+    }
+    let spots = input
+        .steps
+        .get(&StepKind::Risk)
+        .map(|r| r["blind_spots"].clone())
+        .unwrap_or_default();
+    let list = |k: &str| spots[k].as_array().cloned().unwrap_or_default();
+    let (loops, broken, dupes) = (
+        list("query_loops"),
+        list("broken_callers"),
+        list("duplicates"),
+    );
+    if !loops.is_empty() || !broken.is_empty() || !dupes.is_empty() {
+        md.push_str("### Often missed in review
+
+Found by a static scan of the changed lines, without a model. Each was handed to the reviewers to prove; only a proven one blocks.
+
+");
+        for l in &loops {
+            let what = match l["kind"].as_str() {
+                Some("remote") => "a remote call per loop iteration",
+                Some("lazy_load") => "a related record loaded per row (N+1)",
+                _ => "a database query per loop iteration (N+1)",
+            };
+            let _ = writeln!(
+                md,
+                "- {} {what}, in the loop at line {}: {}",
+                code(&format!(
+                    "{}:{}",
+                    l["file"].as_str().unwrap_or(""),
+                    l["line"]
+                )),
+                l["loop_line"],
+                code(l["evidence"].as_str().unwrap_or(""))
+            );
+        }
+        for b in &broken {
+            let at: Vec<String> = b["called_at"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+                .map(code)
+                .collect();
+            let _ = writeln!(
+                md,
+                "- {} was removed from {} but is still called at {}",
+                code(b["symbol"].as_str().unwrap_or("")),
+                code(b["removed_from"].as_str().unwrap_or("")),
+                at.join(", ")
+            );
+        }
+        for d in &dupes {
+            let _ = writeln!(
+                md,
+                "- new {} at {} looks like the existing helper at {}",
+                code(d["name"].as_str().unwrap_or("")),
+                code(d["added_at"].as_str().unwrap_or("")),
+                code(d["existing"].as_str().unwrap_or(""))
             );
         }
         md.push('\n');

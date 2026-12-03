@@ -2,6 +2,7 @@
 
 pub mod api_diff;
 pub mod backtest;
+pub mod blindspots;
 pub mod cheating;
 pub mod diff;
 pub mod inject;

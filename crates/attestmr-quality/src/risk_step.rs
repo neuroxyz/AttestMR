@@ -76,6 +76,15 @@ impl StepHandler for RiskStep {
         }
         approvers.sort();
         approvers.dedup();
+        // What model reviews often miss, found without one: queries in
+        // loops, removed functions still called, duplicated helpers.
+        let blind_spots = attestmr_analysis::diff::file_versions(&repo, &ctx.run.base_ref, &branch)
+            .map(|versions| {
+                let sources = attestmr_analysis::diff::source_files_at(&repo, &branch, 16 << 20)
+                    .unwrap_or_default();
+                attestmr_analysis::blindspots::analyse(&versions, &changed, &sources)
+            })
+            .unwrap_or_default();
         let payload = serde_json::json!({
             "score": report.score,
             "factors": report.factors,
@@ -87,6 +96,7 @@ impl StepHandler for RiskStep {
             "owners": report.owners,
             "changed_symbols": report.changed_symbols,
             "sensitive_files": report.sensitive_files,
+            "blind_spots": blind_spots,
         });
         ctx.store
             .append_event(ctx.run.id, Some(StepKind::Risk), "risk.score", &payload)

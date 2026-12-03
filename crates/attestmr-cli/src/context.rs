@@ -222,6 +222,16 @@ impl Context {
 
     /// The pipeline with every step this build can execute.
     pub fn pipeline(&self, services: &Services) -> Pipeline {
+        self.pipeline_with(services, None)
+    }
+
+    /// The pipeline, with `code` standing in for the coding agent: review
+    /// mode checks a branch someone else wrote.
+    pub fn pipeline_with(
+        &self,
+        services: &Services,
+        code: Option<Arc<dyn attestmr_core::pipeline::StepHandler>>,
+    ) -> Pipeline {
         let mut registry = StepRegistry::new();
         registry.register(
             StepKind::Ingest,
@@ -237,7 +247,10 @@ impl Context {
             StepKind::HiddenTests,
             Arc::new(HiddenTestsStep(services.hidden.clone())),
         );
-        registry.register(StepKind::Code, Arc::new(CodeStep(services.code.clone())));
+        registry.register(
+            StepKind::Code,
+            code.unwrap_or_else(|| Arc::new(CodeStep(services.code.clone()))),
+        );
         registry.register(StepKind::Test, Arc::new(TestStep(services.code.clone())));
         registry.register(
             StepKind::CheatCheck,

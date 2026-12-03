@@ -233,6 +233,40 @@ pub fn code_files_at(
     Ok(out)
 }
 
+/// Every source file at `rev`, in any language the blind-spot scan reads,
+/// up to `max_bytes` in total.
+pub fn source_files_at(
+    repo: &Path,
+    rev: &str,
+    max_bytes: usize,
+) -> Result<Vec<(String, String)>, DiffError> {
+    let listed = git(repo, &["ls-tree", "-r", "--name-only", rev])?;
+    let mut out = Vec::new();
+    let mut total = 0;
+    for path in listed.lines().filter(|p| crate::blindspots::is_source(p)) {
+        let Some(content) = file_at(repo, rev, path) else {
+            continue;
+        };
+        if content.len() > 256 * 1024 {
+            continue;
+        }
+        total += content.len();
+        if total > max_bytes {
+            break;
+        }
+        out.push((path.to_owned(), content));
+    }
+    Ok(out)
+}
+
+/// Every path at `rev`.
+pub fn paths_at(repo: &Path, rev: &str) -> Result<Vec<String>, DiffError> {
+    Ok(git(repo, &["ls-tree", "-r", "--name-only", rev])?
+        .lines()
+        .map(String::from)
+        .collect())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

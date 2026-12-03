@@ -263,7 +263,7 @@ impl StepHandler for ReviewStep {
                 diff,
                 context,
                 visible_tests,
-                prior_findings: serde_json::json!({ "cheating": cheat["findings"], "security": security["findings"], "packages": security["packages"], "personal_data_flows": privacy }).to_string(),
+                prior_findings: serde_json::json!({ "cheating": cheat["findings"], "security": security["findings"], "packages": security["packages"], "personal_data_flows": privacy, "blind_spots": risk["blind_spots"] }).to_string(),
                 history_notes: serde_json::to_string(&notes).unwrap_or_default(),
                 conventions: attestmr_learn::conventions::ConventionStore::new(&s.code.data_dir, &repo)
                     .active()
@@ -272,6 +272,11 @@ impl StepHandler for ReviewStep {
                     .ok()
                     .flatten()
                     .and_then(|n| n.guidance()),
+                repository_map: {
+                    let paths = attestmr_analysis::diff::paths_at(&repo, &branch).unwrap_or_default();
+                    let (map, _) = neutralize(&attestmr_analysis::blindspots::repository_map(&paths, &files, 6000));
+                    map
+                },
             };
             let language = conventions::detect(&head_dir, &config.project.languages)
                 .map(|c| c.language)

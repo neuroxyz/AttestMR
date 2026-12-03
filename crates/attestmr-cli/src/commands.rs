@@ -1573,6 +1573,42 @@ pub fn check(
             writeln!(out, "  {kind:<26} {}:{}  {}", m.file, m.line, m.evidence)?;
         }
     }
+    let changed = attestmr_analysis::diff::changed_lines(repo, base, head)?;
+    let sources =
+        attestmr_analysis::diff::source_files_at(repo, head, 16 << 20).unwrap_or_default();
+    let spots = attestmr_analysis::blindspots::analyse(&files, &changed, &sources);
+    if !spots.is_empty() {
+        writeln!(
+            out,
+            "{} lead(s) reviews often miss (not blocking; worth a look)",
+            spots.query_loops.len() + spots.broken_callers.len() + spots.duplicates.len()
+        )?;
+        for l in &spots.query_loops {
+            let what = match l.kind {
+                attestmr_analysis::blindspots::CallKind::Database => "query in a loop (N+1)",
+                attestmr_analysis::blindspots::CallKind::Remote => "remote call in a loop",
+                attestmr_analysis::blindspots::CallKind::LazyLoad => "lazy load in a loop (N+1)",
+            };
+            writeln!(out, "  {what:<26} {}:{}  {}", l.file, l.line, l.evidence)?;
+        }
+        for b in &spots.broken_callers {
+            writeln!(
+                out,
+                "  {:<26} {} removed from {}, still called at {}",
+                "removed but still called",
+                b.symbol,
+                b.removed_from,
+                b.called_at.join(", ")
+            )?;
+        }
+        for d in &spots.duplicates {
+            writeln!(
+                out,
+                "  {:<26} {} at {} (existing: {})",
+                "duplicates a helper", d.name, d.added_at, d.existing
+            )?;
+        }
+    }
     writeln!(out)?;
     let gates = attestmr_analysis::risk::GateCounts {
         cheating_findings: findings.len(),
@@ -2251,4 +2287,243 @@ pub async fn doctor(
     }
     writeln!(out, "\nready: every command passed in the sandbox")?;
     Ok(())
+}
+
+/// Stands in for the coding agent in review mode: the change already exists.
+struct ExistingChange {
+    head: String,
+    mr: Option<u64>,
+}
+
+#[async_trait::async_trait]
+impl attestmr_core::pipeline::StepHandler for ExistingChange {
+    async fn run(
+        &self,
+        _ctx: &attestmr_core::pipeline::StepContext,
+    ) -> Result<attestmr_core::pipeline::StepOutcome, attestmr_core::pipeline::StepError> {
+        Ok(attestmr_core::pipeline::StepOutcome::Completed(
+            serde_json::json!({
+                "branch": self.head,
+                "review_only": true,
+                "mr": self.mr,
+                "not_delivered": [],
+            }),
+        ))
+    }
+}
+
+/// The spec a review checks the change against: the merge request's title
+/// and description, which say what the change is meant to do. Nobody
+/// approved it, and the report says so.
+fn description_spec(title: &str, description: &str) -> attestmr_spec::Spec {
+    use attestmr_analysis::cheating::rules_manipulation::neutralize;
+    use attestmr_spec::*;
+    let (title, _) = neutralize(title.trim());
+    let (description, _) = neutralize(description.trim());
+    let statement = match (title.is_empty(), description.is_empty()) {
+        (true, true) => {
+            "The change keeps existing behaviour working and introduces no defects.".to_owned()
+        }
+        (false, true) => title.clone(),
+        (_, false) => description,
+    };
+    Spec {
+        schema_version: spec::SCHEMA_VERSION,
+        run_id: String::new(),
+        bilingual: false,
+        sources: vec![],
+        requirements: vec![Requirement {
+            id: "REQ-001".into(),
+            title_en: if title.is_empty() {
+                "The change as described".into()
+            } else {
+                title
+            },
+            title_bn: None,
+            statement,
+            acceptance_criteria: vec![],
+            priority: Priority::Must,
+            source_refs: vec![],
+            source_language: SourceLanguage::En,
+            open_questions: vec![],
+        }],
+        contract: InterfaceContract::default(),
+        non_goals: vec![],
+        contradictions: vec![],
+        flags: vec![],
+        quarantined: vec![],
+        notes: vec![
+            "Review mode: taken from the merge request's title and description, not approved by anyone.".into(),
+        ],
+    }
+}
+
+pub struct ReviewArgs {
+    pub repo: std::path::PathBuf,
+    pub base: String,
+    pub head: String,
+    pub title: String,
+    pub description: String,
+    pub mr: Option<u64>,
+    pub check: bool,
+}
+
+/// Review mode: the checks and the proof-based review on a change written
+/// by someone else (a person, Copilot, any agent). Nothing is coded, pushed
+/// or merged; findings go to the report and, with `--mr`, onto that merge
+/// request as comments.
+pub async fn review(ctx: &Context, args: ReviewArgs, out: &mut impl Write) -> Result<RunId> {
+    use attestmr_core::StepKind as K;
+    let repo = args
+        .repo
+        .canonicalize()
+        .with_context(|| format!("repository {}", args.repo.display()))?;
+    // Pinned to a commit: a push during the review must not change what is reviewed.
+    let head = std::process::Command::new("git")
+        .current_dir(&repo)
+        .args([
+            "rev-parse",
+            "--verify",
+            &format!("{}^{{commit}}", args.head),
+        ])
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_owned())
+        .with_context(|| format!("{} is not a commit in {}", args.head, repo.display()))?;
+    let mut rctx = ctx.for_run(&repo, &args.base, out)?;
+    // Nobody here may change the code: no tests added by an agent, no fix loops.
+    rctx.config.policy.quality.add_tests_attempts = 0;
+    rctx.config.policy.review.max_fix_loops = 0;
+    if args.mr.is_some() && rctx.config.forge.is_none() {
+        bail!("--mr needs a [forge] section to post to");
+    }
+    // The steps check out branches by name. A temporary one points at the
+    // pinned commit; its name stays the same across pushes to the same
+    // merge request, so a later review only looks again at what changed.
+    let label: String = match args.mr {
+        Some(n) => format!("mr-{n}"),
+        None => args
+            .head
+            .chars()
+            .map(|c| {
+                if c.is_ascii_alphanumeric() || c == '-' {
+                    c
+                } else {
+                    '-'
+                }
+            })
+            .collect(),
+    };
+    let branch = format!("attestmr-review/{label}");
+    let made = std::process::Command::new("git")
+        .current_dir(&repo)
+        .args(["branch", "-f", &branch, &head])
+        .output()?;
+    if !made.status.success() {
+        bail!(
+            "cannot create {branch}: {}",
+            String::from_utf8_lossy(&made.stderr).trim()
+        );
+    }
+    struct Cleanup<'a>(&'a Path, String);
+    impl Drop for Cleanup<'_> {
+        fn drop(&mut self) {
+            let _ = std::process::Command::new("git")
+                .current_dir(self.0)
+                .args(["branch", "-D", &self.1])
+                .output();
+        }
+    }
+    let _cleanup = Cleanup(&repo, branch.clone());
+    // CI checkouts often have the base only as `origin/main`; the steps need
+    // a local branch for it too.
+    let local_base = std::process::Command::new("git")
+        .current_dir(&repo)
+        .args([
+            "show-ref",
+            "--verify",
+            "--quiet",
+            &format!("refs/heads/{}", args.base),
+        ])
+        .status()
+        .is_ok_and(|s| s.success());
+    let base_branch = if local_base {
+        args.base.clone()
+    } else {
+        let name = format!("{branch}-base");
+        let made = std::process::Command::new("git")
+            .current_dir(&repo)
+            .args(["branch", "-f", &name, &format!("{}^{{commit}}", args.base)])
+            .output()?;
+        if !made.status.success() {
+            bail!(
+                "{} is not a branch or commit in {}",
+                args.base,
+                repo.display()
+            );
+        }
+        name
+    };
+    let _base_cleanup = (!local_base).then(|| Cleanup(&repo, base_branch.clone()));
+    let services = rctx.services().await?;
+    let pipeline = rctx.pipeline_with(
+        &services,
+        Some(std::sync::Arc::new(ExistingChange {
+            head: branch.clone(),
+            mr: args.mr,
+        })),
+    );
+    let run = rctx
+        .store
+        .create_run(attestmr_core::NewRun {
+            repo: repo.display().to_string(),
+            base_ref: base_branch.clone(),
+            plan: vec![
+                K::Code,
+                K::Test,
+                K::CheatCheck,
+                K::Security,
+                K::Risk,
+                K::Mutation,
+                K::Review,
+                K::OpenMr,
+                K::Learn,
+            ],
+        })
+        .await?;
+    let mut spec = description_spec(&args.title, &args.description);
+    spec.run_id = run.id.to_string();
+    let dir = attestmr_spec::SpecDir::new(&rctx.data_dir, &run.id.to_string());
+    dir.write(&spec)?;
+    let hash = spec.hash();
+    dir.record_approval(&attestmr_spec::Approval {
+        spec_hash: hash.clone(),
+        approved_by: "review mode".into(),
+        open_items_accepted: true,
+    })?;
+    rctx.store.freeze_spec(run.id, &hash).await?;
+    writeln!(
+        out,
+        "run {} reviews {} against {}",
+        run.id,
+        &head[..head.len().min(12)],
+        args.base
+    )?;
+    let run = pipeline.drive(run.id).await?;
+    if run.status == attestmr_core::RunStatus::Failed {
+        let err = run
+            .steps
+            .iter()
+            .find_map(|s| s.error.clone())
+            .unwrap_or_default();
+        bail!("review {} failed: {err}", run.id);
+    }
+    let report =
+        attestmr_forge::step::local_report(&rctx.store, &rctx.data_dir, &run, &rctx.config).await?;
+    write!(out, "{}", rctx.redactor.redact_str(&report.markdown))?;
+    if args.check && !report.ready() {
+        bail!("blocked: {}", report.blocking.join("; "));
+    }
+    Ok(run.id)
 }

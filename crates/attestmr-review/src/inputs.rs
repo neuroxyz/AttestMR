@@ -32,6 +32,10 @@ pub struct ReviewInput {
     /// Python or TypeScript. Written by AttestMR, not taken from the change.
     #[serde(default)]
     pub proof_guidance: Option<String>,
+    /// The repository's folders and the neighbours of each changed file, so
+    /// the review can judge whether the change fits the existing structure.
+    #[serde(default)]
+    pub repository_map: String,
 }
 
 /// Model family: the model id's first word ("claude", "gpt", "qwen3", ...).
@@ -167,7 +171,20 @@ Every finding needs executable proof unless its category is maintainability or a
 - ScannerRef: a security finding id from the earlier findings, ideally with an exploit test.\n\
 expected_behaviour must cite a requirement id (REQ-...) or a general correctness rule. History notes (past incidents \
 and fixes touching this code) are reasons to look closely; a finding that cites one still needs proof. Proofs that fail for any reason other \
-than the defect (import errors, syntax errors, missing fixtures, timeouts, flakiness) are discarded.";
+than the defect (import errors, syntax errors, missing fixtures, timeouts, flakiness) are discarded.\n\
+Do not report style, naming, formatting, missing comments or speculative concerns: if you cannot name a concrete input or \
+situation and the wrong result it causes, leave it out. A short list of real defects is the goal; an empty list is a valid answer.\n\
+Check these on purpose, because reviews often miss them:\n\
+- Performance: a database query, ORM lazy load or remote call per item of a loop (N+1), a query inside a function the \
+loop calls, unbounded queries or loads without pagination, the same work repeated per request. Prove it with a FailingTest \
+that counts queries or calls (Django assertNumQueries, a counting mock of the repository or client, Hibernate statistics) \
+and fails because the count grows with the number of items.\n\
+- Broken existing behaviour: callers of a changed or removed function, changed defaults, return types or error \
+handling that existing code relies on. The related code lists call sites; prove it with a test of the existing caller.\n\
+- Fit with the codebase: the repository map shows its structure. Report (as maintainability) logic placed in the wrong \
+layer or a new helper that duplicates an existing one, naming the existing file.\n\
+The earlier findings contain leads from a static scan (blind_spots): queries in loops, removed functions still called, \
+duplicated helpers. Confirm each with proof or ignore it; a lead alone is not a finding.";
 
 /// The reviewer prompt. Everything but the rules is data.
 pub fn render(input: &ReviewInput) -> (String, String) {
@@ -182,7 +199,7 @@ pub fn render(input: &ReviewInput) -> (String, String) {
     }))
     .unwrap_or_default();
     let user = format!(
-        "Approved specification:\n{}\n\nThe change (git diff):\n{}\n\nRelated code:\n{}\n\nVisible tests:\n{}\n\nEarlier gate findings:\n{}\n\nHistory notes:\n{}\n\nRepository conventions (approved by the team; do not report what they allow):\n{}\n\nReturn your findings as JSON.",
+        "Approved specification:\n{}\n\nThe change (git diff):\n{}\n\nRelated code:\n{}\n\nVisible tests:\n{}\n\nEarlier gate findings:\n{}\n\nHistory notes:\n{}\n\nRepository conventions (approved by the team; do not report what they allow):\n{}\n\nRepository map:\n{}\n\nReturn your findings as JSON.",
         untrusted_block("approved specification", &spec),
         untrusted_block("diff", &input.diff),
         untrusted_block("related code", &input.context),
@@ -190,6 +207,7 @@ pub fn render(input: &ReviewInput) -> (String, String) {
         untrusted_block("earlier findings", &input.prior_findings),
         untrusted_block("history notes", &input.history_notes),
         untrusted_block("repository conventions", &input.conventions.join("\n")),
+        untrusted_block("repository map", &input.repository_map),
     );
     (system, user)
 }
@@ -197,6 +215,37 @@ pub fn render(input: &ReviewInput) -> (String, String) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reviewers_are_told_what_reviews_miss_and_given_the_repository_map() {
+        let input = ReviewInput {
+            spec: serde_json::from_value(serde_json::json!({
+                "schema_version": attestmr_spec::spec::SCHEMA_VERSION, "run_id": "r", "bilingual": false,
+                "sources": [], "requirements": [], "contract": {"items": []}, "non_goals": [],
+                "contradictions": [], "flags": [], "quarantined": [], "notes": []
+            }))
+            .unwrap(),
+            diff: String::new(),
+            context: String::new(),
+            visible_tests: String::new(),
+            prior_findings: "{}".into(),
+            history_notes: "[]".into(),
+            conventions: vec![],
+            proof_guidance: None,
+            repository_map: "src/orders/ 3 files: service.py, repository.py".into(),
+        };
+        let (system, user) = render(&input);
+        for rule in [
+            "N+1",
+            "counts queries",
+            "callers of a changed or removed function",
+            "duplicates an existing one",
+            "Do not report style",
+        ] {
+            assert!(system.contains(rule), "{rule}");
+        }
+        assert!(user.contains("src/orders/ 3 files"));
+    }
 
     #[test]
     fn families() {

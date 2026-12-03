@@ -299,6 +299,7 @@ pub async fn prepare(repo: &Path, mr: &Mr, budget: usize) -> anyhow::Result<Prep
         history_notes: "[]".into(),
         conventions: vec![],
         proof_guidance: None,
+        repository_map: String::new(),
     };
     let changed = changed_map.files.keys().cloned().collect();
     Ok(Prepared {

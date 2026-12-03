@@ -60,6 +60,7 @@ fn input() -> ReviewInput {
         history_notes: "[]".into(),
         conventions: vec![],
         proof_guidance: None,
+        repository_map: String::new(),
     }
 }
 
