@@ -85,6 +85,75 @@ pub fn image_allowed(allowed: &[String], image: &str) -> bool {
     })
 }
 
+/// The fields of `/version` clients check for compatibility; the rest
+/// (kernel, build commit, component versions) describes the host.
+pub fn public_version(v: &Value) -> Value {
+    let mut out = json!({});
+    for k in ["Version", "ApiVersion", "MinAPIVersion", "Os", "Arch"] {
+        if let Some(x) = v.get(k) {
+            out[k] = x.clone();
+        }
+    }
+    out
+}
+
+/// What clients read from `/info`, with the host's identity, name,
+/// kernel, paths, registries, plugins and container counts left out, and
+/// the resources reported as the test's own limits.
+pub fn public_info(v: &Value, limits: &Limits) -> Value {
+    let mut out = json!({
+        "ID": "attestmr",
+        "Name": "attestmr-sandbox",
+        "OperatingSystem": "AttestMR sandbox",
+        "NCPU": limits.cpus.ceil().max(1.0) as u64,
+        "MemTotal": limits.memory_mb * 1024 * 1024,
+        "Labels": [],
+    });
+    for k in [
+        "ServerVersion",
+        "OSType",
+        "Architecture",
+        "Driver",
+        "CgroupVersion",
+    ] {
+        if let Some(x) = v.get(k) {
+            out[k] = x.clone();
+        }
+    }
+    out
+}
+
+/// Only images on the allow-list are listed.
+pub fn allowed_images(v: Value, allowed: &[String]) -> Value {
+    let Value::Array(items) = v else {
+        return json!([]);
+    };
+    Value::Array(
+        items
+            .into_iter()
+            .filter(|i| {
+                i["RepoTags"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(Value::as_str)
+                    .any(|t| image_allowed(allowed, t))
+            })
+            .map(|mut i| {
+                if let Some(tags) = i["RepoTags"].as_array_mut() {
+                    tags.retain(|t| t.as_str().is_some_and(|t| image_allowed(allowed, t)));
+                }
+                // Digests of other tags would name them anyway.
+                if let Some(o) = i.as_object_mut() {
+                    o.remove("RepoDigests");
+                    o.remove("Labels");
+                }
+                i
+            })
+            .collect(),
+    )
+}
+
 fn json_response(status: StatusCode, v: Value) -> Response<Body> {
     let mut r = Response::new(
         Full::new(Bytes::from(v.to_string()))
@@ -322,10 +391,37 @@ async fn handle(state: &State, mut req: Request<Incoming>) -> Response<Body> {
     let segs: Vec<&str> = path.trim_matches('/').split('/').collect();
     use hyper::Method as M;
     match (&method, segs.as_slice()) {
-        (&M::GET | &M::HEAD, ["_ping"]) | (&M::GET, ["version"]) | (&M::GET, ["info"]) => {
-            forward(state, req).await
+        (&M::GET | &M::HEAD, ["_ping"]) => forward(state, req).await,
+        (&M::GET, ["version"]) => match send(state, M::GET, "/version", Bytes::new()).await {
+            Ok((status, v)) => json_response(status, public_version(&v)),
+            Err(e) => refuse(format!("docker: {e}")),
+        },
+        (&M::GET, ["info"]) => match send(state, M::GET, "/info", Bytes::new()).await {
+            Ok((status, v)) => json_response(status, public_info(&v, &state.limits)),
+            Err(e) => refuse(format!("docker: {e}")),
+        },
+        (&M::GET, ["images", "json"]) => {
+            match send(
+                state,
+                M::GET,
+                &format!("/images/json?{query}"),
+                Bytes::new(),
+            )
+            .await
+            {
+                Ok((status, v)) => json_response(status, allowed_images(v, &state.allowed)),
+                Err(e) => refuse(format!("docker: {e}")),
+            }
         }
-        (&M::GET, ["images", "json"]) | (&M::GET, ["images", .., "json"]) => {
+        (&M::GET, ["images", name @ .., "json"]) => {
+            // Other images on the host are none of the test's business.
+            let name = name.join("/");
+            if !image_allowed(&state.allowed, &name) {
+                return json_response(
+                    StatusCode::NOT_FOUND,
+                    json!({ "message": format!("No such image: {name}") }),
+                );
+            }
             forward(state, req).await
         }
         (&M::POST, ["images", "create"]) => {
@@ -658,6 +754,47 @@ mod tests {
             timeout: Duration::from_secs(60),
             tmpfs_mb: 64,
         }
+    }
+
+    #[test]
+    fn host_details_are_not_reported() {
+        let info = public_info(
+            &json!({"ID": "host-id", "Name": "build-box", "KernelVersion": "6.8",
+                "DockerRootDir": "/var/lib/docker", "NCPU": 64, "MemTotal": 1u64 << 40,
+                "Containers": 40, "ServerVersion": "27.0", "OSType": "linux",
+                "RegistryConfig": {"Mirrors": ["https://mirror.internal"]}}),
+            &limits(),
+        );
+        let text = info.to_string();
+        for leak in [
+            "host-id",
+            "build-box",
+            "6.8",
+            "/var/lib/docker",
+            "mirror.internal",
+            "Containers",
+        ] {
+            assert!(!text.contains(leak), "{leak} in {text}");
+        }
+        assert_eq!(info["NCPU"], 2);
+        assert_eq!(info["MemTotal"], 1024u64 * 1024 * 1024);
+        assert_eq!(info["ServerVersion"], "27.0");
+        let version = public_version(&json!({"Version": "27.0", "ApiVersion": "1.47",
+            "KernelVersion": "6.8", "GitCommit": "abc", "Components": []}));
+        assert_eq!(version, json!({"Version": "27.0", "ApiVersion": "1.47"}));
+    }
+
+    #[test]
+    fn only_allowed_images_are_listed() {
+        let listed = allowed_images(
+            json!([
+                {"Id": "a", "RepoTags": ["postgres:16", "corp/secret-app:1"], "RepoDigests": ["x"]},
+                {"Id": "b", "RepoTags": ["corp/secret-app:2"]},
+                {"Id": "c", "RepoTags": null}
+            ]),
+            &["postgres".to_owned()],
+        );
+        assert_eq!(listed, json!([{"Id": "a", "RepoTags": ["postgres:16"]}]));
     }
 
     #[test]
