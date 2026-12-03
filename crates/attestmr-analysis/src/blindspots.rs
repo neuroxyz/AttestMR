@@ -127,8 +127,15 @@ static DB_CALLS: LazyLock<Vec<Regex>> = LazyLock::new(|| {
         // Driver-level calls on the usual handle names
         r"\b(cursor|cur|conn|connection|db|pool|tx|txn|client|database)\.(execute|executemany|query|query_row|queryRow|fetch|fetchrow|fetchval|fetch_one|fetch_all|fetch_optional|Query|QueryRow|QueryContext|QueryRowContext|Exec|ExecContext|Get|Select|First|Find|Take|Raw|prepare|Prepare)\(",
         // Spring Data, MyBatis, TypeORM, DAOs
-        r"\b\w*(Repository|Repo|repository|repo|Dao|DAO|Mapper|mapper)\w*\.(find|get|save|delete|count|exists|load|select|query|insert|update|fetch)\w*\(",
-        r"\b(entityManager|em|jdbcTemplate|namedParameterJdbcTemplate|sessionFactory|getSession\(\))\.\w+\(",
+        r"\b\w*(Repository|Repo|repository|repo|Dao|DAO|Mapper|mapper)\w*\.(find|get|read|save|delete|count|exists|load|select|query|insert|update|fetch)\w*\(",
+        // The same in PHP: `$this->productRepository->getById($id)`
+        r"\w*(Repository|repository|Dao|Mapper|ResourceModel|resourceModel)\w*->(find|get|read|save|delete|count|exists|load|select|query|insert|update|fetch)\w*\(",
+        // Magento models and collections: `$product->load($id)`,
+        // `$this->collectionFactory->create()` per item
+        r"->load\(\s*\$",
+        r"\w*[Cc]ollectionFactory->create\(",
+        r"\b(jdbcTemplate|namedParameterJdbcTemplate)\.\w+\(",
+        r"\b(entityManager|em|session|getSession\(\)|getCurrentSession\(\))\.(find|createQuery|createNativeQuery|createNamedQuery|merge|refresh|persist|remove|get|load|byId)\(",
         // Spring Data derived queries, whatever the field is called (`owners.findById`)
         r"\.(findById|findAllById|getById|getReferenceById|existsById|(find|findAll|findFirst|findTop\d*|exists|count|delete|get|read|query|stream)By[A-Z]\w*)\(",
         // Prisma
@@ -250,7 +257,9 @@ fn without_block_comments(src: &str) -> String {
 }
 
 /// Line ranges (1-based, inclusive) of loop bodies, with the loop's first line.
-pub(crate) fn loop_bodies(path: &str, src: &str) -> Vec<(u32, u32, u32)> {
+/// Each loop's first line, the line and byte column where its body starts
+/// (after a `for (...)` header, which runs once), and its last line.
+pub(crate) fn loop_bodies(path: &str, src: &str) -> Vec<(u32, u32, u32, usize)> {
     let stripped;
     let src = if indented(path) {
         src
@@ -287,7 +296,7 @@ pub(crate) fn loop_bodies(path: &str, src: &str) -> Vec<(u32, u32, u32)> {
                 end = j;
             }
             if end > i {
-                out.push((i as u32 + 1, i as u32 + 2, end as u32 + 1));
+                out.push((i as u32 + 1, i as u32 + 2, end as u32 + 1, 0));
             }
         }
         return out;
@@ -309,6 +318,7 @@ pub(crate) fn loop_bodies(path: &str, src: &str) -> Vec<(u32, u32, u32)> {
             // (`while (x) step();`); Go's `for i := 0; i < n; i++ {` cannot.
             let parenthesised = skipping_header;
             let mut started = false;
+            let mut body_at = (i, 0usize);
             let mut end_line = None;
             'scan: for (j, l) in code.iter().enumerate().skip(i) {
                 // A method match ends on its own bracket, which opens the body.
@@ -317,11 +327,12 @@ pub(crate) fn loop_bodies(path: &str, src: &str) -> Vec<(u32, u32, u32)> {
                     (true, false) => m.end(),
                     (false, _) => 0,
                 };
-                for c in l[from..].chars() {
+                for (k, c) in l[from..].char_indices() {
                     match c {
                         '(' | '[' | '{' => {
                             if !skipping_header && !started {
                                 started = true;
+                                body_at = (j, from + k);
                                 depth = 0;
                             }
                             depth += 1;
@@ -351,7 +362,12 @@ pub(crate) fn loop_bodies(path: &str, src: &str) -> Vec<(u32, u32, u32)> {
                 }
             }
             if let Some(end) = end_line {
-                out.push((i as u32 + 1, i as u32 + 1, end as u32 + 1));
+                out.push((
+                    i as u32 + 1,
+                    body_at.0 as u32 + 1,
+                    end as u32 + 1,
+                    body_at.1,
+                ));
             }
         }
     }
@@ -364,10 +380,36 @@ fn first_match(regexes: &[Regex], line: &str) -> bool {
 
 /// Queries and remote calls inside loops, where the loop or the call is on
 /// a changed line.
+/// Folders of code that runs once or offline (data seeding, fixtures,
+/// scripts, migrations), where a query per item is how it is written.
+pub(crate) fn batch_or_dev_path(path: &str) -> bool {
+    path.split('/').rev().skip(1).any(|d| {
+        matches!(
+            d.to_ascii_lowercase().as_str(),
+            "development"
+                | "devtools"
+                | "seed"
+                | "seeds"
+                | "seeders"
+                | "fixtures"
+                | "factories"
+                | "scripts"
+                | "script"
+                | "bin"
+                | "tools"
+                | "migrations"
+                | "migration"
+        )
+    })
+}
+
 pub fn query_loops(files: &[FileVersions], changed: &ChangedLines) -> Vec<QueryInLoop> {
     let mut out = Vec::new();
     for f in files {
-        let (Some(head), true) = (&f.head, is_source(&f.path) && !is_test_path(&f.path)) else {
+        let (Some(head), true) = (
+            &f.head,
+            is_source(&f.path) && !is_test_path(&f.path) && !batch_or_dev_path(&f.path),
+        ) else {
             continue;
         };
         let Some(touched) = changed.files.get(&f.path) else {
@@ -376,19 +418,19 @@ pub fn query_loops(files: &[FileVersions], changed: &ChangedLines) -> Vec<QueryI
         let lines: Vec<&str> = head.lines().collect();
         let hash = indented(&f.path);
         let mut seen = BTreeSet::new();
-        for (loop_line, body_start, body_end) in loop_bodies(&f.path, head) {
+        for (loop_line, body_start, body_end, col) in loop_bodies(&f.path, head) {
             for n in body_start..=body_end {
                 let Some(raw) = lines.get(n as usize - 1) else {
                     continue;
                 };
-                // The iterable of `for x in Model.objects.all():` runs once.
-                if n == loop_line && hash {
-                    continue;
-                }
                 if !touched.contains(&n) && !touched.contains(&loop_line) {
                     continue;
                 }
-                let code = code_only(raw, hash);
+                let mut code = code_only(raw, hash);
+                // The header (`foreach ($repo->getList() as $p)`) runs once.
+                if n == body_start && col > 0 {
+                    code = code.get(col..).unwrap_or("").to_owned();
+                }
                 let kind = if first_match(&DB_CALLS, &code) {
                     CallKind::Database
                 } else if first_match(&REMOTE_CALLS, &code) {
@@ -477,7 +519,7 @@ fn lazy_loads(
     let Some(iter) = iter else {
         return out;
     };
-    for (start, body_start, body_end) in loop_bodies(path, src) {
+    for (start, body_start, body_end, _) in loop_bodies(path, src) {
         let Some(header) = lines.get(start as usize - 1) else {
             continue;
         };
@@ -519,7 +561,8 @@ fn lazy_loads(
 
 static DEFINITIONS: LazyLock<Vec<(&'static [&'static str], Regex)>> = LazyLock::new(|| {
     let defs: &[(&[&str], &str)] = &[
-        (&["py"], r"^\s*(?:async\s+)?def\s+(\w+)\s*\("),
+        // `def f(`, and Python 3.12's generic `def f[T](`
+        (&["py"], r"^\s*(?:async\s+)?def\s+(\w+)\s*[\[(]"),
         (&["rb"], r"^\s*def\s+(?:self\.)?(\w+[?!]?)"),
         (&["go"], r"^func\s+(?:\([^)]*\)\s*)?(\w+)\s*[\[(]"),
         (&["rs"], r"\bfn\s+(\w+)\s*[<(]"),
@@ -654,6 +697,25 @@ pub fn removed_and_added_names(files: &[FileVersions]) -> (Vec<String>, Vec<Stri
     (removed.into_iter().collect(), added.into_iter().collect())
 }
 
+/// Names whose definition line the change added or edited.
+pub fn names_on_changed_lines(files: &[FileVersions]) -> Vec<String> {
+    let mut out = BTreeSet::new();
+    for f in files {
+        let Some(h) = &f.head else { continue };
+        let before: BTreeSet<&str> = f.base.as_deref().unwrap_or("").lines().collect();
+        let lines: Vec<&str> = h.lines().collect();
+        for (name, line) in defined(&f.path, h) {
+            let changed = lines
+                .get(line as usize - 1)
+                .is_some_and(|l| !before.contains(l));
+            if changed && !generic(&name) {
+                out.insert(name);
+            }
+        }
+    }
+    out.into_iter().take(500).collect()
+}
+
 /// Names defined in the head version of the changed files.
 pub fn defined_names(files: &[FileVersions]) -> Vec<String> {
     let mut out = BTreeSet::new();
@@ -681,11 +743,9 @@ pub fn broken_callers(
     files: &[FileVersions],
     head_sources: &[(String, String)],
 ) -> Vec<BrokenCaller> {
-    let mut defined_in_head: BTreeSet<String> = BTreeSet::new();
-    for (path, src) in head_sources {
-        defined_in_head.extend(defined(path, src).into_keys());
-    }
-    let mut out = Vec::new();
+    // Removed names first: most changes remove none, and then nothing else
+    // is read.
+    let mut missing: BTreeMap<String, String> = BTreeMap::new();
     for f in files {
         let Some(base) = &f.base else {
             continue;
@@ -693,48 +753,65 @@ pub fn broken_callers(
         if !checked_at_runtime(&f.path) || is_test_path(&f.path) {
             continue;
         }
-        let before = defined(&f.path, base);
         let after = f
             .head
             .as_deref()
             .map(|h| defined(&f.path, h))
             .unwrap_or_default();
-        for name in before.keys() {
-            if after.contains_key(name) || defined_in_head.contains(name) || generic(name) {
-                continue;
-            }
-            let Ok(call) = Regex::new(&format!(r"(^|[^\w$]){}\s*\(", regex::escape(name))) else {
-                continue;
-            };
-            let mut called_at = Vec::new();
-            for (path, src) in head_sources {
-                if !is_source(path) {
-                    continue;
-                }
-                let hash = indented(path);
-                let declared = defined(path, src);
-                for (i, line) in src.lines().enumerate() {
-                    // A declaration of the same name is not a call to it.
-                    if declared.get(name) == Some(&(i as u32 + 1)) {
-                        continue;
-                    }
-                    if call.is_match(&code_only(line, hash)) {
-                        called_at.push(format!("{path}:{}", i + 1));
-                    }
-                }
-            }
-            if !called_at.is_empty() {
-                called_at.truncate(10);
-                out.push(BrokenCaller {
-                    symbol: name.clone(),
-                    removed_from: f.path.clone(),
-                    called_at,
-                });
+        for name in defined(&f.path, base).into_keys() {
+            if !after.contains_key(&name) && !generic(&name) {
+                missing.entry(name).or_insert_with(|| f.path.clone());
             }
         }
     }
-    out
+    if missing.is_empty() {
+        return Vec::new();
+    }
+    let sources: Vec<(&String, &String, BTreeMap<String, u32>)> = head_sources
+        .iter()
+        .filter(|(p, _)| is_source(p))
+        .map(|(p, s)| (p, s, defined(p, s)))
+        .collect();
+    // Defined elsewhere, it still exists.
+    for (_, _, declared) in &sources {
+        missing.retain(|name, _| !declared.contains_key(name));
+    }
+    if missing.is_empty() {
+        return Vec::new();
+    }
+    let Some(call) = CALL.as_ref() else {
+        return Vec::new();
+    };
+    let mut called: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for (path, src, declared) in &sources {
+        let hash = indented(path);
+        for (i, line) in src.lines().enumerate() {
+            let code = code_only(line, hash);
+            for c in call.captures_iter(&code) {
+                let name = &c[1];
+                // A declaration of the same name is not a call to it.
+                if missing.contains_key(name) && declared.get(name) != Some(&(i as u32 + 1)) {
+                    let at = called.entry(name.to_owned()).or_default();
+                    if at.len() < 10 {
+                        at.push(format!("{path}:{}", i + 1));
+                    }
+                }
+            }
+        }
+    }
+    called
+        .into_iter()
+        .map(|(symbol, called_at)| BrokenCaller {
+            removed_from: missing.get(&symbol).cloned().unwrap_or_default(),
+            symbol,
+            called_at,
+        })
+        .collect()
 }
+
+/// A name followed by `(`, not after a word character.
+static CALL: LazyLock<Option<Regex>> =
+    LazyLock::new(|| Regex::new(r"(?:^|[^\w$])([A-Za-z_$][\w$]*[?!]?)\s*\(").ok());
 
 /// Words in a camelCase or snake_case name.
 fn words(name: &str) -> usize {
@@ -764,6 +841,16 @@ fn normalized(name: &str) -> String {
         .collect()
 }
 
+fn helper_definition(path: &str, line: &str) -> bool {
+    let top_level = !line.starts_with([' ', '\t']);
+    match ext(path) {
+        "java" | "cs" | "scala" | "dart" => line.contains(" static "),
+        "kt" | "kts" => top_level || line.contains("companion"),
+        "php" | "rb" => top_level,
+        _ => top_level || line.trim_start().starts_with("export "),
+    }
+}
+
 /// New functions named like one that already exists in another file:
 /// `format_currency` added while `utils/money.py` has `formatCurrency`.
 pub fn duplicates(files: &[FileVersions], head_sources: &[(String, String)]) -> Vec<Duplicate> {
@@ -773,7 +860,11 @@ pub fn duplicates(files: &[FileVersions], head_sources: &[(String, String)]) -> 
         if changed.contains(path.as_str()) || is_test_path(path) {
             continue;
         }
+        let lines: Vec<&str> = src.lines().collect();
         for (name, line) in defined(path, src) {
+            if !helper_definition(path, lines.get(line as usize - 1).copied().unwrap_or("")) {
+                continue;
+            }
             existing
                 .entry(normalized(&name))
                 .or_insert_with(|| format!("{path}:{line}"));
@@ -792,8 +883,14 @@ pub fn duplicates(files: &[FileVersions], head_sources: &[(String, String)]) -> 
             .as_deref()
             .map(|b| defined(&f.path, b))
             .unwrap_or_default();
+        let lines: Vec<&str> = head.lines().collect();
         for (name, line) in defined(&f.path, head) {
             if before.contains_key(&name) || generic(&name) || words(&name) < 2 {
+                continue;
+            }
+            // Methods share names across classes by design (interfaces,
+            // framework hooks); a helper is a top-level or static function.
+            if !helper_definition(&f.path, lines.get(line as usize - 1).copied().unwrap_or("")) {
                 continue;
             }
             let key = normalized(&name);
@@ -950,6 +1047,24 @@ mod tests {
                 CallKind::Database,
             ),
             (
+                "app/code/Acme/Report/Model/Totals.php",
+                "<?php\nclass Totals {\n  public function sum(array $ids) {\n    foreach ($ids as $id) {\n      $p = $this->productRepository->getById($id);\n    }\n  }\n}\n",
+                5,
+                CallKind::Database,
+            ),
+            (
+                "src/main/java/com/acme/OrderReport.java",
+                "class OrderReport {\n  void run(List<Long> ids) {\n    for (Long id : ids) {\n      Order o = orderDao.readOrderById(id);\n    }\n  }\n}\n",
+                4,
+                CallKind::Database,
+            ),
+            (
+                "app/code/Acme/Report/Model/Names.php",
+                "<?php\nclass Names {\n  public function all($criteria) {\n    foreach ($this->productRepository->getList($criteria)->getItems() as $p) {\n      $names[] = $p->getName();\n    }\n  }\n}\n",
+                0,
+                CallKind::Database,
+            ),
+            (
                 "src/sync.py",
                 "def sync(users):\n    for u in users:\n        requests.post(URL, json=u)\n",
                 3,
@@ -959,6 +1074,11 @@ mod tests {
         for (path, src, line, kind) in cases {
             let f = file(path, None, src);
             let found = query_loops(std::slice::from_ref(&f), &all_changed(&f));
+            // Line 0: a query in the loop's header runs once; nothing to find.
+            if line == 0 {
+                assert!(found.is_empty(), "{path}: {found:?}");
+                continue;
+            }
             assert_eq!(found.len(), 1, "{path}: {found:?}");
             assert_eq!((found[0].line, found[0].kind), (line, kind), "{path}");
         }
@@ -1055,6 +1175,54 @@ mod tests {
             "export function render() {}\n".to_owned(),
         )];
         assert!(duplicates(&files, &head).is_empty());
+    }
+
+    /// False alarms found on Saleor, Broadleaf and Magento history.
+    #[test]
+    fn ordinary_code_in_large_codebases_is_not_a_lead() {
+        // Class methods share names across classes by design.
+        let files = [file(
+            "app/code/Acme/Remote/Model/Config.php",
+            Some("<?php\nclass Config {\n}\n"),
+            "<?php\nclass Config {\n    public function getCacheConfig() { return []; }\n}\n",
+        )];
+        let head = vec![
+            (
+                "app/code/Acme/Remote/Model/Config.php".to_owned(),
+                files[0].head.clone().unwrap(),
+            ),
+            (
+                "lib/Framework/Helper/Context.php".to_owned(),
+                "<?php\nclass Context {\n    public function getCacheConfig() { return []; }\n}\n"
+                    .to_owned(),
+            ),
+        ];
+        assert!(duplicates(&files, &head).is_empty());
+        // Unwrapping the EntityManager is not a query.
+        let src = "class U {\n  void run(List<String> qs) {\n    for (String q : qs) {\n      em.unwrap(Session.class).setHibernateFlushMode(FlushMode.MANUAL);\n    }\n  }\n}\n";
+        let f = file("src/main/java/U.java", None, src);
+        assert!(query_loops(std::slice::from_ref(&f), &all_changed(&f)).is_empty());
+        // Seeding scripts query per item on purpose.
+        let src = "def seed(rows):\n    for r in rows:\n        Product.objects.update_or_create(pk=r.pk)\n";
+        let f = file("shop/core/development/random_data.py", None, src);
+        assert!(query_loops(std::slice::from_ref(&f), &all_changed(&f)).is_empty());
+        // Python 3.12 generics still define the function.
+        let files = [file(
+            "shop/mutations.py",
+            Some("def get_node(pk, model):\n    return model.get(pk)\n"),
+            "def get_node[T](pk, model: type[T]) -> T:\n    return model.get(pk)\n",
+        )];
+        let head = vec![
+            (
+                "shop/mutations.py".to_owned(),
+                files[0].head.clone().unwrap(),
+            ),
+            (
+                "shop/other.py".to_owned(),
+                "x = get_node(1, M)\n".to_owned(),
+            ),
+        ];
+        assert!(broken_callers(&files, &head).is_empty());
     }
 
     #[test]

@@ -241,6 +241,49 @@ fn changed_literals(files: &[FileVersions]) -> Vec<String> {
     out.into_iter().take(2000).collect()
 }
 
+/// Test files read as context for one change, nearest first.
+const MAX_TESTS: usize = 300;
+
+const GENERIC_STEMS: &[&str] = &[
+    "utils",
+    "util",
+    "helpers",
+    "helper",
+    "models",
+    "model",
+    "views",
+    "view",
+    "types",
+    "index",
+    "main",
+    "base",
+    "common",
+    "core",
+    "tasks",
+    "schema",
+    "mutations",
+    "queries",
+    "serializers",
+    "admin",
+    "apps",
+    "urls",
+    "constants",
+    "config",
+    "settings",
+    "__init__",
+    "tests",
+    "test",
+    "conftest",
+    "fixtures",
+    "factories",
+    "service",
+    "services",
+    "lib",
+    "mod",
+    "error",
+    "errors",
+];
+
 /// Head files the cheating detector reads for `files`: the changed files,
 /// the tests that mention the changed modules or their functions, and the
 /// files that contain a literal from the changed lines.
@@ -250,28 +293,51 @@ pub fn cheat_sources(
     files: &[FileVersions],
     max_bytes: usize,
 ) -> Vec<(String, String)> {
+    // How tests refer to the changed modules: by their last two path parts
+    // (`filters.product`, `filters/product`), which a bare `product` would
+    // not narrow down, and by the functions defined on changed lines.
     let mut names: BTreeSet<String> = BTreeSet::new();
     for f in files {
-        let stem = f.path.rsplit('/').next().unwrap_or(&f.path);
-        let stem = stem.split('.').next().unwrap_or(stem);
-        if stem.len() >= 3 {
-            names.insert(stem.to_owned());
+        let no_ext = f.path.rsplit_once('.').map_or(f.path.as_str(), |(p, _)| p);
+        let parts: Vec<&str> = no_ext.split('/').collect();
+        if let [.., dir, stem] = parts.as_slice() {
+            if !GENERIC_STEMS.contains(stem) {
+                names.insert(format!("{dir}.{stem}"));
+                names.insert(format!("{dir}/{stem}"));
+            }
+        } else if let Some(stem) = parts
+            .last()
+            .filter(|s| s.len() >= 4 && !GENERIC_STEMS.contains(*s))
+        {
+            names.insert((*stem).to_owned());
         }
     }
-    let (_, added) = crate::blindspots::removed_and_added_names(files);
-    names.extend(crate::blindspots::defined_names(files));
-    names.extend(added);
+    names.extend(crate::blindspots::names_on_changed_lines(files));
     let names: Vec<String> = names.into_iter().collect();
     let mut paths: BTreeSet<String> = files
         .iter()
         .filter(|f| f.head.is_some())
         .map(|f| f.path.clone())
         .collect();
-    paths.extend(
-        grep(repo, rev, &names, true, true, &[])
-            .into_iter()
-            .filter(|p| crate::cheating::is_test_file(p)),
-    );
+    // The nearest tests first, by the folder they share with a changed file.
+    let shared = |p: &str| -> usize {
+        files
+            .iter()
+            .map(|f| {
+                p.split('/')
+                    .zip(f.path.split('/'))
+                    .take_while(|(a, b)| a == b)
+                    .count()
+            })
+            .max()
+            .unwrap_or(0)
+    };
+    let mut tests: Vec<String> = grep(repo, rev, &names, true, false, &[])
+        .into_iter()
+        .filter(|p| crate::cheating::is_test_file(p))
+        .collect();
+    tests.sort_by_key(|p| std::cmp::Reverse(shared(p)));
+    paths.extend(tests.into_iter().take(MAX_TESTS));
     paths.extend(grep(repo, rev, &changed_literals(files), true, false, &[]));
     let paths: Vec<String> = paths
         .into_iter()

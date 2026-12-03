@@ -104,29 +104,50 @@ impl SymbolGraph {
             .filter(|(_, f)| f.len() > 2)
             .map(|(n, _)| n)
             .collect();
-        let names: BTreeSet<&String> = g
+        let names: std::collections::HashSet<&str> = g
             .defined_in
             .keys()
             .filter(|n| !g.ambiguous.contains(*n))
+            .map(String::as_str)
             .collect();
+        // Definitions by file, so a line is matched against its own file's only.
+        let mut by_file: BTreeMap<&str, Vec<(&str, u32, u32)>> = BTreeMap::new();
+        for (f, n, s, e) in &spans {
+            by_file
+                .entry(f.as_str())
+                .or_default()
+                .push((n.as_str(), *s, *e));
+        }
+        let Some(call) = CALL_TOKEN.as_ref() else {
+            return g;
+        };
         for (rel, _, src) in &files {
-            for (i, line) in src.lines().enumerate() {
-                let ln = i as u32 + 1;
-                // The innermost definition containing this line is the caller.
-                let Some(caller) = spans
-                    .iter()
-                    .filter(|(f, _, s, e)| f == rel && *s <= ln && ln <= *e)
-                    .min_by_key(|(_, _, s, e)| e - s)
-                    .map(|(_, n, _, _)| n.clone())
-                else {
+            let Some(defs) = by_file.get(rel.as_str()) else {
+                continue;
+            };
+            // The innermost definition containing each line is its caller.
+            let lines: Vec<&str> = src.lines().collect();
+            let mut owner: Vec<Option<(&str, u32)>> = vec![None; lines.len() + 1];
+            for (n, s, e) in defs {
+                let width = e.saturating_sub(*s);
+                let last = (*e as usize).min(lines.len());
+                for slot in owner.iter_mut().take(last + 1).skip(*s as usize) {
+                    if slot.is_none_or(|(_, w)| width < w) {
+                        *slot = Some((n, width));
+                    }
+                }
+            }
+            for (i, line) in lines.iter().enumerate() {
+                let Some((caller, _)) = owner[i + 1] else {
                     continue;
                 };
-                for callee in names.iter().filter(|n| line.contains(&format!("{n}("))) {
-                    if **callee != caller {
+                for c in call.captures_iter(line) {
+                    let callee = &c[1];
+                    if callee != caller && names.contains(callee) {
                         g.callers
-                            .entry((*callee).clone())
+                            .entry(callee.to_owned())
                             .or_default()
-                            .insert(caller.clone());
+                            .insert(caller.to_owned());
                     }
                 }
             }
@@ -185,6 +206,10 @@ static ROUTE: LazyLock<Option<Regex>> = LazyLock::new(|| {
 static CRYPTO: LazyLock<Option<Regex>> = LazyLock::new(|| {
     Regex::new(r#"(?m)^\s*(import|from)\s+(hashlib|hmac|secrets|cryptography|Crypto|jwt|bcrypt|passlib|nacl)\b|require\(["'](crypto|bcrypt|jsonwebtoken|node-forge)["']\)|from\s+["'](crypto|node:crypto|bcrypt|jsonwebtoken|jose)["']|use\s+(ring|openssl|rustls|aes|sha2|hmac|argon2|bcrypt|jsonwebtoken)::"#).ok()
 });
+
+/// A name directly followed by `(`.
+static CALL_TOKEN: LazyLock<Option<Regex>> =
+    LazyLock::new(|| Regex::new(r"([A-Za-z_$][\w$]*)\(").ok());
 
 fn globset(patterns: &[String]) -> GlobSet {
     let mut b = GlobSetBuilder::new();
@@ -260,29 +285,60 @@ pub fn owners_for(rules: &[(String, Vec<String>)], path: &str) -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// Share of commits touching `file` that look like bug fixes, and commits in the last 90 days.
-fn history(repo: &Path, head: &str, file: &str) -> (usize, usize, usize) {
-    let all = git(repo, &["log", "--format=%s", head, "--", file]).unwrap_or_default();
-    let subjects: Vec<&str> = all.lines().collect();
-    let fixes = subjects
-        .iter()
-        .filter(|s| {
-            let l = s.to_ascii_lowercase();
-            l.starts_with("fix")
-                || l.contains("bug")
-                || l.contains("hotfix")
-                || l.contains("regression")
-                || l.contains("inc-")
-                || l.contains("incident")
-        })
-        .count();
-    let recent = git(
+/// Commits, bug fixes among them and commits in the last 90 days that
+/// touched any of `files`, from one `git log` over the latest 5000 commits
+/// instead of a full-history log per file.
+fn history_all(repo: &Path, head: &str, files: &[String]) -> (usize, usize, usize) {
+    let wanted: BTreeSet<&str> = files.iter().map(String::as_str).collect();
+    let since = time_now_minus_days(90);
+    let log = git(
         repo,
-        &["log", "--format=%h", "--since=90.days", head, "--", file],
+        &[
+            "log",
+            "-n",
+            "5000",
+            "--format=%x00%ct %s",
+            "--name-only",
+            head,
+        ],
     )
-    .map(|s| s.lines().count())
-    .unwrap_or(0);
-    (subjects.len(), fixes, recent)
+    .unwrap_or_default();
+    let (mut commits, mut fixes, mut recent) = (0, 0, 0);
+    for entry in log.split('\0').filter(|e| !e.trim().is_empty()) {
+        let mut lines = entry.lines();
+        let header = lines.next().unwrap_or("");
+        let (when, subject) = header.split_once(' ').unwrap_or((header, ""));
+        let touched = lines.filter(|l| wanted.contains(l.trim())).count();
+        if touched == 0 {
+            continue;
+        }
+        commits += touched;
+        if is_fix(subject) {
+            fixes += touched;
+        }
+        if when.parse::<i64>().is_ok_and(|t| t >= since) {
+            recent += touched;
+        }
+    }
+    (commits, fixes, recent)
+}
+
+fn time_now_minus_days(days: i64) -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0)
+        - days * 86_400
+}
+
+fn is_fix(subject: &str) -> bool {
+    let l = subject.to_ascii_lowercase();
+    l.starts_with("fix")
+        || l.contains("bug")
+        || l.contains("hotfix")
+        || l.contains("regression")
+        || l.contains("inc-")
+        || l.contains("incident")
 }
 
 fn scaled(value: f64, full_at: f64, max: u32) -> u32 {
@@ -383,13 +439,7 @@ pub fn score(input: &RiskInput) -> RiskReport {
     });
 
     // History: bug-fix density and churn of the touched files.
-    let (mut commits, mut fixes, mut recent) = (0, 0, 0);
-    for f in input.changed_files {
-        let (c, x, r) = history(input.repo, input.head, f);
-        commits += c;
-        fixes += x;
-        recent += r;
-    }
+    let (commits, fixes, recent) = history_all(input.repo, input.head, input.changed_files);
     let density = if commits == 0 {
         0.0
     } else {
