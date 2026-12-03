@@ -15,6 +15,26 @@ people do.**
 
 > Status: 0.1.0, early. See [Limitations](#limitations-and-roadmap).
 
+## Why AttestMR
+
+Coding agents make code cheap; knowing whether it is right is now the hard
+part. AttestMR answers with things that run, not another model's opinion:
+
+- **Proof, not opinion.** A review comment blocks only with a test that
+  fails on the branch. Unproven claims become questions.
+- **An exam the agent cannot see.** Acceptance tests are written by a
+  different model from the approved spec, must fail before the change, and
+  are sealed away from the coding agent.
+- **Cheating is caught.** Deleted, skipped or weakened tests, special-cased
+  inputs and tampered CI are found by syntax-tree comparison, with no model.
+- **Your stack as it is.** Any agent, any models (hosted or local), four
+  forges, 14 languages, databases, Testcontainers and whole systems of
+  microservices, all in a sandbox.
+- **People merge.** There is no merge operation in the code, and every
+  decision is in an append-only log with signed attestations.
+
+More in [What makes AttestMR different](docs/src/why-attestmr.md).
+
 ## See it without an API key
 
 [`examples/demo-invoices`](examples/demo-invoices) has two branches that both
@@ -84,14 +104,14 @@ pipeline adds hidden acceptance tests and reviews with executable proofs.
 |---|---|---|---|
 | Python | functions, HTTP, CLI | ✓ | PyPI |
 | TypeScript, JavaScript | functions, HTTP, CLI | ✓ | npm |
-| Go | HTTP, CLI | ✓ | Go modules |
-| Java, Kotlin | HTTP, CLI | ✓ static methods, top-level functions | Maven |
-| C# | HTTP, CLI | ✓ public static methods | NuGet |
-| PHP | HTTP, CLI | ✓ | Packagist |
-| Rust | HTTP, CLI | ✓ public functions | crates.io |
-| Ruby | HTTP, CLI | ✓ with YARD or Sorbet types | RubyGems |
-| Swift | HTTP, CLI | ✓ public functions | – |
-| Dart | HTTP, CLI | ✓ pure Dart | pub.dev |
+| Go | functions (`go test`), HTTP, CLI | ✓ | Go modules |
+| Java, Kotlin | functions (JUnit), HTTP, CLI | ✓ static methods, top-level functions | Maven |
+| C# | functions (xUnit), HTTP, CLI | ✓ public static methods | NuGet |
+| PHP | functions (PHPUnit), HTTP, CLI | ✓ | Packagist |
+| Rust | functions (`cargo test`), HTTP, CLI | ✓ public functions | crates.io |
+| Ruby | functions (RSpec, Minitest), HTTP, CLI | ✓ with YARD or Sorbet types | RubyGems |
+| Swift | functions (XCTest), HTTP, CLI | ✓ public functions | – |
+| Dart | functions (`dart test`), HTTP, CLI | ✓ pure Dart | pub.dev |
 | C, C++ | HTTP, CLI | – | – |
 
 Builds, tests, coverage, mutation testing, cheating detection, security
@@ -99,11 +119,14 @@ scanners and the proof-based review run for all of them in the sandbox.
 Review proofs are tests in the project's own framework (JUnit, `go test`,
 xUnit, PHPUnit, RSpec, ...), built with its own toolchain; C and C++ use
 repro scripts. Databases, caches and brokers the code needs run next to the
-tests ([services](docs/src/services.md)). Monorepos with parts in
-different languages are checked part by part, each with its own toolchain
-([monorepos](docs/src/monorepos.md)).
-"Functions" means hidden tests call the code directly; "HTTP, CLI" means
-they test the running service or the program from outside.
+tests ([services](docs/src/services.md)), and tests that start their own
+containers (Testcontainers) get a filtered Docker API. Monorepos with parts
+in different languages are checked part by part, each with its own
+toolchain, and a system of services is started whole for black-box tests
+through its gateway ([monorepos](docs/src/monorepos.md)).
+"Functions" means hidden tests call the code directly, in pytest or vitest
+or in the project's own framework; "HTTP, CLI" means they test the running
+service or the program from outside.
 
 `attestmr init` detects the language, the build tool and the framework, and
 writes a working configuration: Django, FastAPI, Flask, Next.js, Nuxt,
@@ -114,6 +137,22 @@ Axum, Rocket, Vapor and Flutter. iOS apps and Android emulator tests cannot
 run in a Linux sandbox; `init` says so in the configuration. Details are in
 [Languages and frameworks](docs/src/languages.md).
 
+## Use cases
+
+| You want to | Start with |
+|---|---|
+| turn a requirements document into a reviewed merge request | `attestmr ingest docs/req.md` |
+| check branches from Copilot, Cursor or any agent, with no API key | `attestmr check --base main --head <branch>` |
+| make review comments provable, including other bots' | `attestmr prove-comments <run>` |
+| prove a refactor changes nothing, or catch a slowdown | `attestmr equivalence`, `attestmr perf` |
+| run new migrations up and down on a real database | `[policy.migrations] database = "postgres"` |
+| test a microservice system through its gateway | `entry_component`, `shared_localhost` (set by `init`) |
+| see what it would have caught on your history | `attestmr backtest --last 100` |
+| produce audit evidence and signed attestations | `attestmr evidence <run>`, `attestmr attest create <run>` |
+
+Each is explained, with its commands, in
+[Use cases and how to use them](docs/src/use-cases.md).
+
 ## How it works
 
 ![AttestMR pipeline](docs/assets/pipeline.svg)
@@ -121,6 +160,12 @@ run in a Linux sandbox; `init` says so in the configuration. Details are in
 Every step runs in a container with the network off, except dependency
 installation through an allow-listing proxy. Every decision is written to an
 append-only event log, and reports are built from that log.
+
+AttestMR is one Rust binary built from 15 crates: ingestion, specs and
+hidden tests, model providers, workers, the sandbox, quality and proofs,
+analysis, security, review, learning, forges, a webhook server and the CLI.
+The [architecture](docs/src/architecture.md) page shows how they fit, what
+the sandbox adds around each container, and where the trust boundaries are.
 
 ## Features
 
@@ -139,7 +184,8 @@ append-only event log, and reports are built from that log.
     for Python and TypeScript and in the project's own framework (JUnit,
     `go test`, xUnit, PHPUnit, RSpec, ...) for the other languages. A
     contract of only HTTP endpoints or CLI commands gets black-box tests
-    against the running service.
+    against the running service; in a system of services they go through
+    the gateway with the other services running behind it.
   - Each test must fail before the change (against a do-nothing stub, or on
     the base branch), otherwise it is useless.
   - The tests are encrypted and kept away from the coding agent.
@@ -191,8 +237,9 @@ append-only event log, and reports are built from that log.
     functions are called with generated inputs on the old and new code.
   - **Performance:** changed functions are timed on both versions; a
     slowdown is reported only at p < 0.01 and 20% or more.
-  - **Migrations:** new migrations run up and down on Postgres, MySQL or
-    SQLite with synthetic data, catching data loss and failed rollbacks.
+  - **Migrations:** new migrations run up and down on Postgres, MySQL,
+    SQLite or SQL Server with synthetic data, catching data loss and failed
+    rollbacks.
   - **Breaking API changes:** OpenAPI, GraphQL and exported functions are
     compared, and an old client's call shows the break on the running
     service.
@@ -273,6 +320,9 @@ write valid proofs, so it says nothing about review quality.
     network off, a read-only root filesystem, no capabilities, a non-root
     user, and CPU, memory and time limits.
   - Dependency installation goes through an allow-listing proxy.
+  - Databases and the other services of a system run on a private network
+    with no route out. Tests that start containers get a filtered Docker
+    API, never the real socket.
 - **No auto-merge.**
   - The forge clients have no merge operation, and a test checks that no
     merge endpoint appears in their code.
@@ -360,6 +410,9 @@ the coding agent, or review alongside it.
 ## Documentation
 
 The [book](docs/src/SUMMARY.md) covers:
+- [what makes AttestMR different](docs/src/why-attestmr.md);
+- [use cases and how to use them](docs/src/use-cases.md);
+- [architecture](docs/src/architecture.md);
 - configuration;
 - each pipeline step;
 - proof types;

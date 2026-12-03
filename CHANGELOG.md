@@ -37,6 +37,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Book pages on what makes AttestMR different, use cases with the commands
+  for each, and the architecture (crates, sandbox, trust boundaries).
 - `[project] shared_localhost`: the tests, services and components of a run
   share one network namespace, so settings that reach a database or config
   server on `localhost` work unchanged. `init` turns it on when the

@@ -2,9 +2,12 @@
 
 [Introduction](introduction.md)
 
+- [What makes AttestMR different](why-attestmr.md)
 - [Getting started](getting-started.md)
+  - [Use cases and how to use them](use-cases.md)
   - [Trying it out: backtest and shadow mode](trying-it-out.md)
 - [How it works](how-it-works.md)
+  - [Architecture](architecture.md)
   - [Pipeline steps](steps.md)
   - [Proofs](proofs.md)
   - [Cheating patterns](cheating.md)

@@ -11,16 +11,16 @@ while detecting.
 |---|---|---|---|---|---|
 | Python | pip, Poetry, uv | Django, FastAPI, Flask | yes | full | functions, HTTP, CLI |
 | TypeScript / JavaScript | npm, pnpm, Yarn | Next.js, Nuxt, Angular, SvelteKit, Remix, NestJS, Express, React, Vue, React Native | yes | full | functions, HTTP, CLI |
-| Rust | Cargo | Actix Web, Axum, Rocket | yes | full | HTTP |
-| Go | Go modules | Gin, Echo, Fiber, Chi | yes | text rules | HTTP |
-| Java | Maven, Gradle | Spring Boot, Quarkus, Micronaut | yes | text rules | HTTP |
-| Kotlin | Gradle | Spring Boot, Ktor, Android | yes (Android: JVM unit tests) | text rules | HTTP |
-| PHP | Composer | Laravel, Symfony | yes | text rules | HTTP |
-| C# | dotnet | ASP.NET Core, .NET MAUI | yes | text rules | HTTP |
-| Swift | SwiftPM | Vapor, Xcode apps (detected) | SwiftPM packages | text rules | HTTP |
-| Dart | dart, Flutter | Flutter | yes (`flutter test`) | text rules | HTTP |
-| Ruby | Bundler | Ruby on Rails, Sinatra | yes | text rules | HTTP |
-| C / C++ | CMake, Make | — | yes | text rules | — |
+| Rust | Cargo | Actix Web, Axum, Rocket | yes | full | functions (`cargo test`), HTTP, CLI |
+| Go | Go modules | Gin, Echo, Fiber, Chi | yes | text rules | functions (`go test`), HTTP, CLI |
+| Java | Maven, Gradle | Spring Boot, Quarkus, Micronaut | yes | text rules | functions (JUnit), HTTP, CLI |
+| Kotlin | Gradle | Spring Boot, Ktor, Android | yes (Android: JVM unit tests) | text rules | functions (JUnit), HTTP, CLI |
+| PHP | Composer | Laravel, Symfony | yes | text rules | functions (PHPUnit), HTTP, CLI |
+| C# | dotnet | ASP.NET Core, .NET MAUI | yes | text rules | functions (xUnit), HTTP, CLI |
+| Swift | SwiftPM | Vapor, Xcode apps (detected) | SwiftPM packages | text rules | functions (XCTest), HTTP, CLI |
+| Dart | dart, Flutter | Flutter | yes (`flutter test`) | text rules | functions (`dart test`), HTTP, CLI |
+| Ruby | Bundler | Ruby on Rails, Sinatra | yes | text rules | functions (RSpec, Minitest), HTTP, CLI |
+| C / C++ | CMake, Make | — | yes | text rules | HTTP, CLI |
 
 "Full" cheating detection reads the syntax tree: it pairs tests between
 versions, follows renames, and catches hard-coded outputs and special-cased

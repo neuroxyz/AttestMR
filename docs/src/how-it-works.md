@@ -14,4 +14,5 @@ A run is a state machine stored in SQLite (default) or Postgres.
 - **Reports.** They are rebuilt from the event log, so every number in them
   can be traced to the call or test run that produced it.
 
-The steps, in order, are described in [Pipeline steps](steps.md).
+The steps, in order, are described in [Pipeline steps](steps.md), and the
+components behind them in [Architecture](architecture.md).

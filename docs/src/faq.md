@@ -32,3 +32,21 @@ re-running anything. Recurring reasons can become repository conventions.
 
 **Is my code sent anywhere?** Only to the model providers you configure,
 and to package registries during dependency installation.
+
+**Do I need an API key to try it?** No. `attestmr check`, `risk`,
+`backtest`, `doctor`, `equivalence`, `perf` and the migration proofs call no
+model. See [Use cases](use-cases.md).
+
+**Does it work with microservices?** Yes. Each component is built and tested
+with its own toolchain, and black-box acceptance tests call the gateway with
+the other services running behind it, on shared localhost when they expect
+it. See [Monorepos](monorepos.md).
+
+**Can my tests use Testcontainers?** Yes. They get a filtered Docker API that
+allows only the images in `container_images` and confines what they start.
+They never get the real Docker socket. See [Services](services.md).
+
+**How is it different from an AI review bot?** A review bot gives opinions;
+here a comment blocks only with a failing test behind it, and the acceptance
+tests are hidden from the coding agent. See
+[What makes AttestMR different](why-attestmr.md).

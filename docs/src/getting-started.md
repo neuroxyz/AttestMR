@@ -29,9 +29,15 @@ databases, caches and brokers in a Compose file. `doctor` then runs
 installation, the build and the tests of every component in the sandbox,
 with those services, and names any command or test that fails. It calls no
 model and needs no API key: run it until it says `ready` before the first
-real run. Typical fixes are an environment variable that points the
-application at a service (`[project.env]`), or a test that needs Docker
-itself (see [services](services.md#testcontainers)).
+real run. Typical fixes:
+- an environment variable that points the application at a service
+  (`[project.env]`);
+- a test that starts its own containers: list its images in
+  `container_images` (see [services](services.md#tests-that-start-containers-testcontainers));
+- settings that expect services on `localhost`: `shared_localhost = true`
+  (see [services](services.md#shared-localhost));
+- in a system of services, one that needs real credentials to start:
+  `companion = false` on that component (see [monorepos](monorepos.md)).
 
 In `attestmr.toml`, give each role a provider:
 - `coder`;
@@ -86,3 +92,10 @@ run still waiting for approval is cancelled.
 With a `[forge]` section, the last step pushes the branch and opens a draft
 merge request instead. [CI](ci.md) runs the same commands from merge
 request labels and comments.
+
+## Other ways to use it
+
+Not every team starts from a document. [Use cases](use-cases.md) covers
+checking branches from any agent with no API key (`attestmr check`),
+proving other reviewers' comments, refactor, performance and migration
+proofs, microservices, a backtest on your history, and audit evidence.

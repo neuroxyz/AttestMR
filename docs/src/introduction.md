@@ -17,5 +17,13 @@ never does.
 
 ![AttestMR pipeline](assets/pipeline.svg)
 
-This book covers setup, each pipeline step, and the options in
-`attestmr.toml`.
+Where to start:
+- [What makes AttestMR different](why-attestmr.md): evidence instead of
+  opinions, and an exam the agent cannot see.
+- [Getting started](getting-started.md), then
+  [Use cases](use-cases.md) for the commands behind each way of using it.
+- [Architecture](architecture.md): the crates, the sandbox and the trust
+  boundaries.
+
+The rest of the book covers each pipeline step, setup for languages,
+services and forges, security, and every option in `attestmr.toml`.
