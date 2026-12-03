@@ -29,6 +29,7 @@ tokio.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
+attestmr-analysis.workspace = true
 async-trait.workspace = true
 attestmr-testkit.workspace = true
 serde_json.workspace = true

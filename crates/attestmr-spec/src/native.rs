@@ -381,7 +381,7 @@ impl NativeProofs {
                 if !out.success() {
                     return Err(format!(
                         "installing dependencies failed: {}",
-                        tail(&out.stderr)
+                        tail(&format!("{}\n{}", out.stdout, out.stderr))
                     ));
                 }
             }
@@ -396,7 +396,10 @@ impl NativeProofs {
                     .await
                     .map_err(|e| e.to_string())?;
                 if !out.success() {
-                    return Err(format!("the build failed: {}", tail(&out.stderr)));
+                    return Err(format!(
+                        "the build failed: {}",
+                        tail(&format!("{}\n{}", out.stdout, out.stderr))
+                    ));
                 }
             }
             if matches!(self.language, Language::Java | Language::Kotlin)
@@ -623,13 +626,66 @@ static FAILED: LazyLock<Vec<Regex>> = LazyLock::new(|| {
     .collect()
 });
 
+/// Errors that say a test used a name the code does not have: in
+/// languages checked at run time these arrive as failing tests, which they
+/// are not.
+static MISSING: LazyLock<Vec<Regex>> = LazyLock::new(|| {
+    [
+        // Ruby
+        r"undefined (?:local variable or )?method [`'](\w+[?!]?)'",
+        r"uninitialized constant (?:\w+::)*(\w+)",
+        // PHP
+        r"Call to undefined (?:method|function) (?:[\w\\]+::)?(\w+)\(\)",
+        r#"Class "?(?:[\w\\]*\\)?(\w+)"? not found"#,
+        // Dart
+        r"The (?:method|getter|function) '(\w+)' isn't defined",
+        r"Undefined name '(\w+)'",
+        // Kotlin
+        r"[Uu]nresolved reference:? '?(\w+)'?",
+        // C#
+        r"does not contain a definition for '(\w+)'",
+        r"The name '(\w+)' does not exist in the current context",
+        // Swift
+        r"cannot find '(\w+)' in scope",
+        r"has no member '(\w+)'",
+        // Rust
+        r"cannot find (?:function|value) `(\w+)`",
+        r"no function or associated item named `(\w+)`",
+        // Java, Go
+        r"symbol:\s+(?:method|variable|class) (\w+)",
+        r"undefined: (\w+)",
+    ]
+    .iter()
+    .filter_map(|p| Regex::new(p).ok())
+    .collect()
+});
+
+/// The names a failed run says do not exist.
+pub fn missing_names(text: &str) -> Vec<String> {
+    let mut out: Vec<String> = MISSING
+        .iter()
+        .flat_map(|r| r.captures_iter(text).map(|c| c[1].to_owned()))
+        .collect();
+    out.sort();
+    out.dedup();
+    out
+}
+
+/// Prefix of the message of a run that failed on missing names.
+pub const MISSING_PREFIX: &str = "missing names: ";
+
 /// The outcome of a proof run, from the test framework's report rather than
 /// the exit code alone: a build or runner failure must not pass for a
 /// failing test, or every broken setup would "prove" a defect.
 pub fn classify(_language: Language, out: &attestmr_sandbox::Output) -> RunOutcome {
     let text = format!("{}\n{}", out.stdout, out.stderr);
+    let missing = missing_names(&text);
     if out.success() {
         RunOutcome::NotReproduced
+    } else if !missing.is_empty() {
+        // Failing because a name does not exist is a broken test, not a
+        // defect shown; validation decides whether the name is the feature.
+        RunOutcome::SyntaxError(format!("{MISSING_PREFIX}{}", missing.join(", ")))
     } else if FAILED.iter().any(|r| r.is_match(&text)) {
         RunOutcome::Reproduced
     } else {
@@ -731,6 +787,40 @@ pub fn guidance(language: Language) -> Option<&'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_failure_on_a_missing_name_is_not_a_failing_test() {
+        for (text, name) in [
+            ("NoMethodError:\n  undefined method `rebate' for Calc:Class", "rebate"),
+            ("Error: Call to undefined method Calc\\Calc::rebate()", "rebate"),
+            ("test/calc_test.dart:5:10: Error: The method 'rebate' isn't defined for the type 'Calc'.", "rebate"),
+            ("e: CalcTest.kt: (6, 20): Unresolved reference: rebate", "rebate"),
+            ("error CS0117: 'Calc' does not contain a definition for 'Rebate'", "Rebate"),
+            ("error: cannot find 'rebate' in scope", "rebate"),
+            ("error[E0425]: cannot find function `rebate` in crate `calc`", "rebate"),
+        ] {
+            assert_eq!(missing_names(text), [name], "{text}");
+        }
+        let out = attestmr_sandbox::Output {
+            exit_code: Some(1),
+            stdout: "1 example, 1 failure\nNoMethodError: undefined method `rebate' for Calc:Class"
+                .into(),
+            stderr: String::new(),
+            stdout_truncated: false,
+            stderr_truncated: false,
+            duration: std::time::Duration::ZERO,
+            timed_out: false,
+        };
+        assert_eq!(
+            classify(Language::Ruby, &out),
+            RunOutcome::SyntaxError(format!("{MISSING_PREFIX}rebate"))
+        );
+        let failing = attestmr_sandbox::Output {
+            stdout: "1 example, 1 failure\nexpected: 180\n     got: 190".into(),
+            ..out
+        };
+        assert_eq!(classify(Language::Ruby, &failing), RunOutcome::Reproduced);
+    }
 
     #[test]
     fn commands_per_language() {

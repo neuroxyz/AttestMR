@@ -424,6 +424,21 @@ async fn check_native(
             .await;
         let problem = match outcome {
             RunOutcome::Reproduced => None,
+            // Every missing name must be one the contract promises.
+            RunOutcome::SyntaxError(m) if m.starts_with(crate::native::MISSING_PREFIX) => {
+                let missing: Vec<&str> = m[crate::native::MISSING_PREFIX.len()..].split(", ").collect();
+                let unknown: Vec<&str> = missing
+                    .iter()
+                    .filter(|x| !names.iter().any(|n| n == *x))
+                    .copied()
+                    .collect();
+                (!unknown.is_empty()).then(|| {
+                    format!(
+                        "fails on the base branch because it uses {}, which neither the code nor the contract has",
+                        unknown.join(", ")
+                    )
+                })
+            }
             RunOutcome::SyntaxError(m) if names.iter().any(|n| m.contains(n.as_str())) => None,
             RunOutcome::SyntaxError(m) => Some(format!(
                 "does not compile on the base branch for a reason other than the missing feature: {m}"
