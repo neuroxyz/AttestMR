@@ -189,6 +189,69 @@ impl Handler {
                 }
                 None => self.start(&forge, &project, mr, &base_ref).await,
             },
+            ForgeEvent::Updated {
+                forge,
+                project,
+                mr,
+                head_ref,
+                base_ref,
+                title,
+                description,
+                draft,
+            } => {
+                let policy = &self.ctx.config.policy.review;
+                if !policy.review_merge_requests || (draft && !policy.review_drafts) {
+                    return Ok(());
+                }
+                // AttestMR's own merge requests are checked by their run.
+                if let Some(run) = store.run_for_mr(&forge, &project, mr).await? {
+                    let own = store.load_run(run).await.is_ok_and(|r| {
+                        r.step(attestmr_core::StepKind::Code)
+                            .and_then(|s| s.output.as_ref())
+                            .is_some_and(|o| o["review_only"] != true)
+                    });
+                    if own {
+                        return Ok(());
+                    }
+                }
+                if head_ref.starts_with("attestmr/") {
+                    return Ok(());
+                }
+                // Review mode needs the change checked out: CI has it, the
+                // webhook server does not.
+                let Some(st) = &self.starter else {
+                    tracing::info!(%forge, %project, mr, "merge request updated; review mode runs from `attestmr ci-event` in CI");
+                    return Ok(());
+                };
+                let remote = format!("origin/{base_ref}");
+                let base = if std::process::Command::new("git")
+                    .current_dir(&st.repo)
+                    .args(["rev-parse", "--verify", "--quiet", &remote])
+                    .output()
+                    .is_ok_and(|o| o.status.success())
+                {
+                    remote
+                } else {
+                    base_ref
+                };
+                let mut out = Vec::new();
+                let result = commands::review(
+                    &self.ctx,
+                    commands::ReviewArgs {
+                        repo: st.repo.clone(),
+                        base,
+                        head: "HEAD".into(),
+                        title,
+                        description,
+                        mr: Some(mr),
+                        check: false,
+                    },
+                    &mut out,
+                )
+                .await;
+                tracing::info!(output = %String::from_utf8_lossy(&out).lines().next().unwrap_or(""), "reviewed");
+                result.map(|_| ())
+            }
             ForgeEvent::Closed {
                 forge,
                 project,
@@ -395,6 +458,21 @@ pub fn ci_event(env: &dyn Fn(&str) -> Option<String>) -> Result<Option<ForgeEven
             }));
         }
         let labels = env("CI_MERGE_REQUEST_LABELS").unwrap_or_default();
+        let labeled = labels
+            .split(',')
+            .any(|l| l.trim() == attestmr_server::events::RUN_LABEL);
+        if !labeled && env("CI_PIPELINE_SOURCE").as_deref() == Some("merge_request_event") {
+            return Ok(Some(ForgeEvent::Updated {
+                forge: "gitlab".into(),
+                project,
+                mr,
+                head_ref: env("CI_MERGE_REQUEST_SOURCE_BRANCH_NAME").unwrap_or_default(),
+                base_ref: env("CI_MERGE_REQUEST_TARGET_BRANCH_NAME").unwrap_or_default(),
+                title: env("CI_MERGE_REQUEST_TITLE").unwrap_or_default(),
+                description: env("CI_MERGE_REQUEST_DESCRIPTION").unwrap_or_default(),
+                draft: env("CI_MERGE_REQUEST_DRAFT").as_deref() == Some("true"),
+            }));
+        }
         if labels
             .split(',')
             .any(|l| l.trim() == attestmr_server::events::RUN_LABEL)
@@ -441,6 +519,35 @@ pub async fn run_ci_event(ctx: Context, starter: Starter) -> Result<()> {
 mod tests {
     use super::*;
     use std::collections::HashMap;
+
+    #[test]
+    fn a_gitlab_merge_request_pipeline_is_an_update() {
+        let vars: HashMap<&str, &str> = [
+            ("GITLAB_CI", "true"),
+            ("CI_PROJECT_PATH", "acme/shop"),
+            ("CI_MERGE_REQUEST_IID", "8"),
+            ("CI_PIPELINE_SOURCE", "merge_request_event"),
+            ("CI_MERGE_REQUEST_TITLE", "Order totals"),
+            ("CI_MERGE_REQUEST_DESCRIPTION", "Totals per order."),
+            ("CI_MERGE_REQUEST_SOURCE_BRANCH_NAME", "feature/totals"),
+            ("CI_MERGE_REQUEST_TARGET_BRANCH_NAME", "main"),
+        ]
+        .into();
+        let env = |k: &str| vars.get(k).map(|v| v.to_string());
+        assert_eq!(
+            ci_event(&env).unwrap(),
+            Some(ForgeEvent::Updated {
+                forge: "gitlab".into(),
+                project: "acme/shop".into(),
+                mr: 8,
+                head_ref: "feature/totals".into(),
+                base_ref: "main".into(),
+                title: "Order totals".into(),
+                description: "Totals per order.".into(),
+                draft: false,
+            })
+        );
+    }
 
     #[test]
     fn gitlab_ci_variables_become_events() {

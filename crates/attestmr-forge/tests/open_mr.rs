@@ -420,4 +420,58 @@ async fn review_mode_comments_on_someone_elses_merge_request_and_changes_nothing
         store.run_for_mr("fake", "", 42).await.unwrap(),
         Some(run.id)
     );
+
+    // A push, and a second review that no longer finds the defect: the same
+    // report comment is edited, the fix is listed and nothing is reposted.
+    forge.add_comment("someone", "<!-- attestmr:report --> quoted by a person");
+    let mine = forge.add_comment("attestmr-bot", body);
+    let config = Config::from_toml(
+        "[forge]\nkind = \"github\"\nproject = \"\"\nbot_username = \"attestmr-bot\"\n",
+    )
+    .unwrap();
+    let services = Arc::new(OpenMrServices {
+        config,
+        data_dir: data.path().to_path_buf(),
+        forge: forge.clone(),
+        providers: Providers::from_parts(BTreeMap::new(), BTreeMap::new()),
+        redactor: Redactor::new(),
+    });
+    let second = store
+        .create_run(NewRun {
+            repo: repo.path().display().to_string(),
+            base_ref: "main".into(),
+            plan: vec![StepKind::Code, StepKind::Review, StepKind::OpenMr],
+        })
+        .await
+        .unwrap();
+    let dir = SpecDir::new(data.path(), &second.id.to_string());
+    dir.write(&common::spec(&second.id.to_string())).unwrap();
+    attestmr_spec::approve(&dir, "review mode", &[], true).unwrap();
+    let mut reg = StepRegistry::new();
+    reg.register(
+        StepKind::Code,
+        Arc::new(Fixed(json!({"branch": "contributor/export", "review_only": true, "mr": 42, "not_delivered": []}))),
+    );
+    reg.register(
+        StepKind::Review,
+        Arc::new(Fixed(json!({"findings": [], "blocking": false}))),
+    );
+    reg.register(StepKind::OpenMr, Arc::new(OpenMrStep(services)));
+    let before = forge.calls().len();
+    Pipeline::new(store.clone(), reg, BudgetConfig::default())
+        .drive(second.id)
+        .await
+        .unwrap();
+    let calls: Vec<ForgeCall> = forge.calls().into_iter().skip(before).collect();
+    let Some(ForgeCall::UpdateComment { mr: 42, id, body }) = calls.first() else {
+        panic!("{calls:?}")
+    };
+    assert_eq!(*id, mine, "the bot's own comment, not the person's quote");
+    assert!(
+        body.contains("Resolved since the last review") && body.contains("NO PROVEN DEFECTS"),
+        "{body}"
+    );
+    assert!(!calls
+        .iter()
+        .any(|c| matches!(c, ForgeCall::Comment { .. } | ForgeCall::Inline { .. })));
 }

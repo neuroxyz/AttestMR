@@ -1052,10 +1052,13 @@
             "add_regression_tests": false,
             "canary_rate": 0.0,
             "context_budget_chars": 24000,
+            "ignore": [],
             "incremental": true,
             "max_diff_chars": 120000,
             "max_fix_loops": 2,
-            "proof_runs": 3
+            "proof_runs": 3,
+            "review_drafts": false,
+            "review_merge_requests": false
           }
         },
         "routing": {
@@ -1562,6 +1565,14 @@
           "minimum": 0,
           "type": "integer"
         },
+        "ignore": {
+          "default": [],
+          "description": "Files the reviewers skip, as globs, on top of lock files, vendored\nand build folders, minified bundles and files marked as generated.\nThey are still built, tested and scanned.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "incremental": {
           "default": true,
           "description": "After a push, review again only the files whose change differs from\nthe last review of the same branch; findings elsewhere carry over.",
@@ -1587,6 +1598,16 @@
           "format": "uint32",
           "minimum": 0,
           "type": "integer"
+        },
+        "review_drafts": {
+          "default": false,
+          "description": "Review draft merge requests too.",
+          "type": "boolean"
+        },
+        "review_merge_requests": {
+          "default": false,
+          "description": "Review every merge request AttestMR did not open, on opening and on\nevery push, when `attestmr ci-event` runs in its CI (review mode).",
+          "type": "boolean"
         }
       },
       "type": "object"
@@ -2106,10 +2127,13 @@
           "add_regression_tests": false,
           "canary_rate": 0.0,
           "context_budget_chars": 24000,
+          "ignore": [],
           "incremental": true,
           "max_diff_chars": 120000,
           "max_fix_loops": 2,
-          "proof_runs": 3
+          "proof_runs": 3,
+          "review_drafts": false,
+          "review_merge_requests": false
         },
         "routing": [
           {

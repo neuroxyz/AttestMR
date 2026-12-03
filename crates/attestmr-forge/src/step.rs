@@ -415,7 +415,25 @@ impl OpenMrStep {
             .as_ref()
             .map(|f| f.project.as_str())
             .unwrap_or("");
-        // `/attestmr dismiss` on this merge request then finds the run.
+        // Findings already posted on this merge request by an earlier
+        // review (an earlier push), by file and claim: line numbers move.
+        let key = |path: &str, claim: &str| format!("{path}\u{1f}{claim}");
+        let earlier_run = ctx
+            .store
+            .run_for_mr(forge.name(), project, number)
+            .await?
+            .filter(|r| *r != ctx.run.id);
+        let mut earlier: BTreeMap<String, (String, String)> = BTreeMap::new();
+        if let Some(prev) = earlier_run {
+            for e in ctx.store.events_of_kind(prev, INLINE_EVENT).await? {
+                if let (Some(path), Some(claim)) =
+                    (e.payload["path"].as_str(), e.payload["claim"].as_str())
+                {
+                    earlier.insert(key(path, claim), (path.to_owned(), claim.to_owned()));
+                }
+            }
+        }
+        // `/attestmr dismiss` on this merge request then finds this run.
         ctx.store
             .link_mr(forge.name(), project, number, ctx.run.id)
             .await?;
@@ -425,13 +443,53 @@ impl OpenMrStep {
             .filter(|e| e.kind == INLINE_EVENT)
             .filter_map(|e| e.payload["id"].as_str().map(String::from))
             .collect();
-        forge.comment(&mr, body).await.map_err(failed)?;
-        let mut inline_posted = 0;
-        for item in report
+        let current: BTreeSet<String> = report
             .inline
             .iter()
-            .filter(|i| !shadow && !posted.contains(&i.id))
-        {
+            .map(|i| key(&i.path, &i.claim))
+            .collect();
+        let resolved: Vec<&(String, String)> = earlier
+            .iter()
+            .filter(|(k, _)| !current.contains(*k))
+            .map(|(_, v)| v)
+            .collect();
+        let mut text = body.to_owned();
+        if !resolved.is_empty() {
+            text.push_str(
+                "\n### Resolved since the last review\n\nNo longer found on this push:\n\n",
+            );
+            for (path, claim) in &resolved {
+                text.push_str(&format!(
+                    "- {}: {}\n",
+                    crate::report::code(path),
+                    crate::report::esc(claim)
+                ));
+            }
+        }
+        // One review comment per merge request, updated on every push: found
+        // by its marker, and only if AttestMR's account wrote it.
+        let bot = s.config.forge.as_ref().and_then(|f| f.bot_username.clone());
+        let existing = forge.comments(&mr).await.ok().and_then(|all| {
+            all.into_iter()
+                .filter(|c| {
+                    c.body.contains(crate::report::MARKER)
+                        && bot
+                            .as_deref()
+                            .is_none_or(|b| c.author.eq_ignore_ascii_case(b))
+                })
+                .max_by_key(|c| c.id)
+        });
+        let updated = match &existing {
+            Some(c) => forge.update_comment(&mr, c.id, &text).await.is_ok(),
+            None => false,
+        };
+        if !updated {
+            forge.comment(&mr, &text).await.map_err(failed)?;
+        }
+        let mut inline_posted = 0;
+        for item in report.inline.iter().filter(|i| {
+            !shadow && !posted.contains(&i.id) && !earlier.contains_key(&key(&i.path, &i.claim))
+        }) {
             let text = s.redactor.redact_str(&item.body);
             let id = match forge
                 .inline_comment(&mr, &item.path, item.line, &text)
@@ -454,10 +512,26 @@ impl OpenMrStep {
                     ctx.run.id,
                     Some(StepKind::OpenMr),
                     INLINE_EVENT,
-                    &serde_json::json!({ "id": item.id, "comment_id": id }),
+                    &serde_json::json!({ "id": item.id, "comment_id": id, "path": item.path, "claim": item.claim }),
                 )
                 .await?;
             inline_posted += 1;
+        }
+        // Findings carried over from the earlier review stay known to the
+        // next one, though they were not posted again.
+        for item in report
+            .inline
+            .iter()
+            .filter(|i| earlier.contains_key(&key(&i.path, &i.claim)))
+        {
+            ctx.store
+                .append_event(
+                    ctx.run.id,
+                    Some(StepKind::OpenMr),
+                    INLINE_EVENT,
+                    &serde_json::json!({ "id": item.id, "comment_id": null, "path": item.path, "claim": item.claim, "carried": true }),
+                )
+                .await?;
         }
         let repo = PathBuf::from(&ctx.run.repo);
         let sha = head_sha(&repo, branch).await?;
@@ -483,6 +557,8 @@ impl OpenMrStep {
             "ready": report.ready(),
             "blocking": report.blocking,
             "inline_posted": inline_posted,
+            "report_comment": if updated { "updated" } else { "posted" },
+            "resolved": resolved.len(),
         })))
     }
 }

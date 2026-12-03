@@ -34,6 +34,17 @@ pub enum ForgeEvent {
         mr: u64,
         by: String,
     },
+    /// Opened, reopened, marked ready or pushed to: what review mode reviews.
+    Updated {
+        forge: String,
+        project: String,
+        mr: u64,
+        head_ref: String,
+        base_ref: String,
+        title: String,
+        description: String,
+        draft: bool,
+    },
     /// Closed or merged by a person; feeds the precision study.
     Closed {
         forge: String,
@@ -110,6 +121,18 @@ pub fn github(event: &str, payload: &Value) -> Option<ForgeEvent> {
                         mr,
                         head_ref: pr.pointer("/head/ref")?.as_str()?.to_owned(),
                         base_ref: pr.pointer("/base/ref")?.as_str()?.to_owned(),
+                    })
+                }
+                "opened" | "synchronize" | "reopened" | "ready_for_review" => {
+                    Some(ForgeEvent::Updated {
+                        forge: "github".into(),
+                        project,
+                        mr,
+                        head_ref: pr.pointer("/head/ref")?.as_str()?.to_owned(),
+                        base_ref: pr.pointer("/base/ref")?.as_str()?.to_owned(),
+                        title: pr["title"].as_str().unwrap_or("").to_owned(),
+                        description: pr["body"].as_str().unwrap_or("").to_owned(),
+                        draft: pr["draft"] == true,
                     })
                 }
                 "closed" => Some(ForgeEvent::Closed {
@@ -192,15 +215,42 @@ pub fn gitlab(event: &str, payload: &Value) -> Option<ForgeEvent> {
                         && !before.iter().any(|l| l == RUN_LABEL);
                     let opened_with_label =
                         attrs["action"] == "open" && now.iter().any(|l| l == RUN_LABEL);
-                    (added && (payload.pointer("/changes/labels").is_some() || opened_with_label))
-                        .then(|| ForgeEvent::Labeled {
+                    let head_ref = attrs["source_branch"].as_str().unwrap_or("").to_owned();
+                    let base_ref = attrs["target_branch"].as_str().unwrap_or("").to_owned();
+                    if added && (payload.pointer("/changes/labels").is_some() || opened_with_label)
+                    {
+                        return Some(ForgeEvent::Labeled {
                             forge: "gitlab".into(),
                             project,
                             mr,
-                            head_ref: attrs["source_branch"].as_str().unwrap_or("").to_owned(),
-                            base_ref: attrs["target_branch"].as_str().unwrap_or("").to_owned(),
-                        })
+                            head_ref,
+                            base_ref,
+                        });
+                    }
+                    // An update with `oldrev` is a push; other updates are edits.
+                    (attrs["action"] == "open" || attrs["oldrev"].is_string()).then(|| {
+                        ForgeEvent::Updated {
+                            forge: "gitlab".into(),
+                            project,
+                            mr,
+                            head_ref,
+                            base_ref,
+                            title: attrs["title"].as_str().unwrap_or("").to_owned(),
+                            description: attrs["description"].as_str().unwrap_or("").to_owned(),
+                            draft: attrs["draft"] == true || attrs["work_in_progress"] == true,
+                        }
+                    })
                 }
+                "reopen" => Some(ForgeEvent::Updated {
+                    forge: "gitlab".into(),
+                    project,
+                    mr,
+                    head_ref: attrs["source_branch"].as_str().unwrap_or("").to_owned(),
+                    base_ref: attrs["target_branch"].as_str().unwrap_or("").to_owned(),
+                    title: attrs["title"].as_str().unwrap_or("").to_owned(),
+                    description: attrs["description"].as_str().unwrap_or("").to_owned(),
+                    draft: attrs["draft"] == true,
+                }),
                 _ => None,
             }
         }

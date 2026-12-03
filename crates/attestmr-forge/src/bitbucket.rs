@@ -175,6 +175,16 @@ impl Forge for Bitbucket {
             .await
     }
 
+    async fn update_comment(&self, mr: &MrRef, id: u64, body: &str) -> Result<(), ForgeError> {
+        self.send(
+            self.http
+                .put(self.pr(mr, &format!("/comments/{id}")))
+                .json(&json!({ "content": { "raw": body } })),
+        )
+        .await?;
+        Ok(())
+    }
+
     async fn inline_comment(
         &self,
         mr: &MrRef,

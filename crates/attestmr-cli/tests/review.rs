@@ -206,3 +206,124 @@ async fn a_change_written_elsewhere_is_reviewed_without_touching_it() {
         String::from_utf8_lossy(&branches.stdout)
     );
 }
+
+/// With `review_merge_requests`, `attestmr ci-event` in a pull request's
+/// CI job reviews it and posts on it (GitHub's API mocked).
+#[tokio::test]
+async fn ci_reviews_an_opened_pull_request() {
+    let llm = MockServer::start().await;
+    Mock::given(method("POST"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "id": "x", "object": "chat.completion", "model": "mock-model",
+            "choices": [{"index": 0, "finish_reason": "stop",
+                "message": {"role": "assistant", "content": json!({"findings": []}).to_string()}}],
+            "usage": {"prompt_tokens": 10, "completion_tokens": 2}
+        })))
+        .mount(&llm)
+        .await;
+    let gh = MockServer::start().await;
+    Mock::given(method("GET"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!([])))
+        .mount(&gh)
+        .await;
+    Mock::given(method("POST"))
+        .respond_with(ResponseTemplate::new(201).set_body_json(json!({"id": 77})))
+        .mount(&gh)
+        .await;
+
+    let repo_dir = tempfile::tempdir().unwrap();
+    let data = tempfile::tempdir().unwrap();
+    let r = repo_dir.path();
+    git(r, &["init", "-q", "-b", "main"]);
+    write(
+        r,
+        "attestmr.toml",
+        &format!(
+            r#"
+            [providers.mock]
+            kind = "openai_compatible"
+            model = "mock-model"
+            base_url = "{}/v1"
+            roles = ["reviewer_a", "summary", "triage"]
+            api_key_env = "MOCK_KEY"
+            [security]
+            images = {{}}
+            [forge]
+            kind = "github"
+            base_url = "{}"
+            project = "acme/shop"
+            token_env = "GH_TEST_TOKEN"
+            [policy.review]
+            review_merge_requests = true
+            "#,
+            llm.uri(),
+            gh.uri()
+        ),
+    );
+    write(
+        r,
+        "shop/orders.py",
+        "def order_totals(ids):\n    return []\n",
+    );
+    git(r, &["add", "-A"]);
+    git(r, &["commit", "-qm", "base"]);
+    git(r, &["checkout", "-qb", "feature"]);
+    write(
+        r,
+        "shop/orders.py",
+        "def order_totals(ids):\n    return [Order.objects.get(id=i).total for i in ids]\n",
+    );
+    git(r, &["commit", "-qam", "totals"]);
+    let event = data.path().join("event.json");
+    std::fs::write(
+        &event,
+        json!({"action": "opened", "number": 9, "repository": {"full_name": "acme/shop"},
+            "pull_request": {"title": "Order totals", "body": "Totals per order.", "draft": false,
+                "head": {"ref": "feature"}, "base": {"ref": "main"}}})
+        .to_string(),
+    )
+    .unwrap();
+
+    let out = Command::new(env!("CARGO_BIN_EXE_attestmr"))
+        .current_dir(r)
+        .args(["ci-event", "--repo", "."])
+        .env("ATTESTMR_DATA_DIR", data.path().join("store"))
+        .env("MOCK_KEY", "mock-secret-key-123456")
+        .env("GH_TEST_TOKEN", "gh-test-token")
+        .env("GITHUB_ACTIONS", "true")
+        .env("GITHUB_EVENT_NAME", "pull_request")
+        .env("GITHUB_EVENT_PATH", &event)
+        .env_remove("ATTESTMR_DATABASE_URL")
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{}", text(&out));
+    let requests = gh.received_requests().await.unwrap();
+    let comment = requests
+        .iter()
+        .find(|q| {
+            q.method.as_str() == "POST" && q.url.path() == "/repos/acme/shop/issues/9/comments"
+        })
+        .unwrap_or_else(|| {
+            panic!(
+                "{:?}",
+                requests
+                    .iter()
+                    .map(|q| q.url.path().to_owned())
+                    .collect::<Vec<_>>()
+            )
+        });
+    let body: serde_json::Value = serde_json::from_slice(&comment.body).unwrap();
+    let body = body["body"].as_str().unwrap();
+    assert!(
+        body.contains("Review mode") && body.contains("shop/orders.py:2"),
+        "{body}"
+    );
+    assert!(requests
+        .iter()
+        .any(|q| q.method.as_str() == "POST"
+            && q.url.path().starts_with("/repos/acme/shop/statuses/")));
+    // Nothing was pushed or opened: no pull request was created.
+    assert!(!requests
+        .iter()
+        .any(|q| q.url.path() == "/repos/acme/shop/pulls" && q.method.as_str() == "POST"));
+}

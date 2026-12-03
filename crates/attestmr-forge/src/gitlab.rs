@@ -160,6 +160,16 @@ impl Forge for GitLab {
         Ok(v["id"].as_u64().unwrap_or(0))
     }
 
+    async fn update_comment(&self, mr: &MrRef, id: u64, body: &str) -> Result<(), ForgeError> {
+        self.send(
+            self.http
+                .put(self.mr(mr, &format!("/notes/{id}")))
+                .json(&json!({ "body": body })),
+        )
+        .await?;
+        Ok(())
+    }
+
     async fn inline_comment(
         &self,
         mr: &MrRef,

@@ -232,6 +232,22 @@ impl Forge for AzureDevOps {
         self.thread(mr, body, None).await
     }
 
+    async fn update_comment(&self, mr: &MrRef, id: u64, body: &str) -> Result<(), ForgeError> {
+        // The id packs the thread and the comment (see `comment_id`).
+        let (thread, comment) = if id >= 1 << 20 {
+            (id >> 20, id & ((1 << 20) - 1))
+        } else {
+            (id, 1)
+        };
+        self.send(
+            self.http
+                .patch(self.pr(mr, &format!("/threads/{thread}/comments/{comment}")))
+                .json(&json!({ "content": body })),
+        )
+        .await?;
+        Ok(())
+    }
+
     async fn inline_comment(
         &self,
         mr: &MrRef,

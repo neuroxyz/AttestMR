@@ -1356,6 +1356,18 @@ pub struct ReviewPolicy {
     /// per component or top-level folder, and the findings are merged.
     #[serde(default = "default_max_diff_chars")]
     pub max_diff_chars: usize,
+    /// Files the reviewers skip, as globs, on top of lock files, vendored
+    /// and build folders, minified bundles and files marked as generated.
+    /// They are still built, tested and scanned.
+    #[serde(default)]
+    pub ignore: Vec<String>,
+    /// Review every merge request AttestMR did not open, on opening and on
+    /// every push, when `attestmr ci-event` runs in its CI (review mode).
+    #[serde(default)]
+    pub review_merge_requests: bool,
+    /// Review draft merge requests too.
+    #[serde(default)]
+    pub review_drafts: bool,
 }
 
 fn default_max_diff_chars() -> usize {
@@ -1382,6 +1394,9 @@ impl Default for ReviewPolicy {
             canary_rate: 0.0,
             incremental: true,
             max_diff_chars: default_max_diff_chars(),
+            ignore: Vec::new(),
+            review_merge_requests: false,
+            review_drafts: false,
         }
     }
 }

@@ -187,6 +187,7 @@ impl StepHandler for ReviewStep {
         let mut diff_hashes = std::collections::BTreeMap::new();
         let mut reused_findings = 0usize;
         let mut parts_reviewed = 1usize;
+        let mut not_reviewed: std::collections::BTreeMap<String, String> = Default::default();
         for round in 0..=policy.max_fix_loops {
             let tmp = tempfile::tempdir().map_err(failed)?;
             let (base_dir, head_dir, _) = attestmr_security::scanners::checkouts(
@@ -232,6 +233,31 @@ impl StepHandler for ReviewStep {
             // any reviewer sees it; the cheat_check step reports the original.
             use attestmr_analysis::cheating::rules_manipulation::neutralize;
             let full = raw_diff(&repo, &ctx.run.base_ref, &branch).map_err(failed)?;
+            // Lock files, vendored and generated code take the reviewers'
+            // attention from the code people wrote.
+            let extra = attestmr_analysis::generated::globs(&policy.ignore).map_err(failed)?;
+            not_reviewed = changed
+                .files
+                .keys()
+                .chain(changed.deleted.iter())
+                .filter_map(|f| {
+                    let head = std::fs::read_to_string(head_dir.join(f)).ok();
+                    attestmr_analysis::generated::skipped(f, head.as_deref(), Some(&extra))
+                        .map(|why| (f.clone(), why.to_owned()))
+                })
+                .collect();
+            let full = if not_reviewed.is_empty() {
+                full
+            } else {
+                let keep: std::collections::BTreeSet<String> = changed
+                    .files
+                    .keys()
+                    .chain(changed.deleted.iter())
+                    .filter(|f| !not_reviewed.contains_key(*f))
+                    .cloned()
+                    .collect();
+                crate::incremental::only(&full, &keep)
+            };
             diff_hashes = crate::incremental::hashes(&full, &{
                 // The run id is part of the spec; only its content matters here.
                 let mut same = spec.clone();
@@ -479,6 +505,7 @@ impl StepHandler for ReviewStep {
             "diff_hashes": diff_hashes,
             "reused_findings": reused_findings,
             "parts_reviewed": parts_reviewed,
+            "not_reviewed": not_reviewed,
         })))
     }
 }

@@ -25,6 +25,11 @@ pub enum ForgeCall {
         mr: u64,
         body: String,
     },
+    UpdateComment {
+        mr: u64,
+        id: u64,
+        body: String,
+    },
     Inline {
         mr: u64,
         path: String,
@@ -147,6 +152,15 @@ impl Forge for FakeForge {
             body: body.to_owned(),
         });
         Ok(lock(&self.calls).len() as u64)
+    }
+
+    async fn update_comment(&self, mr: &MrRef, id: u64, body: &str) -> Result<(), ForgeError> {
+        self.record(ForgeCall::UpdateComment {
+            mr: mr.number,
+            id,
+            body: body.to_owned(),
+        });
+        Ok(())
     }
 
     async fn inline_comment(

@@ -252,6 +252,16 @@ impl Forge for GitHub {
         Ok(v["id"].as_u64().unwrap_or(0))
     }
 
+    async fn update_comment(&self, _mr: &MrRef, id: u64, body: &str) -> Result<(), ForgeError> {
+        self.send(
+            self.http
+                .patch(self.url(&format!("/issues/comments/{id}")))
+                .json(&json!({ "body": body })),
+        )
+        .await?;
+        Ok(())
+    }
+
     async fn inline_comment(
         &self,
         mr: &MrRef,

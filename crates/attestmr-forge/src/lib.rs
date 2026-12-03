@@ -79,6 +79,9 @@ pub trait Forge: Send + Sync {
     /// Moves a draft to ready for review; `title` is the undrafted title.
     async fn mark_ready(&self, mr: &MrRef, title: &str) -> Result<(), ForgeError>;
     async fn comment(&self, mr: &MrRef, body: &str) -> Result<u64, ForgeError>;
+    /// Replaces the text of a general comment AttestMR posted, so a review
+    /// stays one comment however often the merge request is pushed.
+    async fn update_comment(&self, mr: &MrRef, id: u64, body: &str) -> Result<(), ForgeError>;
     /// A comment on a line of the head version of `path`.
     async fn inline_comment(
         &self,

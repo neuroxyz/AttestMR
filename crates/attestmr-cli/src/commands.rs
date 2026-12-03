@@ -1581,7 +1581,10 @@ pub fn check(
         writeln!(
             out,
             "{} lead(s) reviews often miss (not blocking; worth a look)",
-            spots.query_loops.len() + spots.broken_callers.len() + spots.duplicates.len()
+            spots.query_loops.len()
+                + spots.unbounded_queries.len()
+                + spots.broken_callers.len()
+                + spots.duplicates.len()
         )?;
         for l in &spots.query_loops {
             let what = match l.kind {
@@ -1590,6 +1593,13 @@ pub fn check(
                 attestmr_analysis::blindspots::CallKind::LazyLoad => "lazy load in a loop (N+1)",
             };
             writeln!(out, "  {what:<26} {}:{}  {}", l.file, l.line, l.evidence)?;
+        }
+        for u in &spots.unbounded_queries {
+            writeln!(
+                out,
+                "  {:<26} {}:{}  {}",
+                "loads every row", u.file, u.line, u.evidence
+            )?;
         }
         for b in &spots.broken_callers {
             writeln!(

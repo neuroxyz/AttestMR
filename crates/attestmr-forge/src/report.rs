@@ -599,18 +599,29 @@ pub fn render(input: &ReportInput) -> Report {
         }
         md.push('\n');
     }
+    if let Some(skipped) = review["not_reviewed"].as_object().filter(|m| !m.is_empty()) {
+        let names: Vec<String> = skipped.keys().take(8).map(|k| code(k)).collect();
+        let _ = writeln!(
+            md,
+            "> {} file(s) were built, tested and scanned but not given to the reviewers (lock files, vendored or generated code): {}{}\n",
+            skipped.len(),
+            names.join(", "),
+            if skipped.len() > 8 { ", ..." } else { "" }
+        );
+    }
     let spots = input
         .steps
         .get(&StepKind::Risk)
         .map(|r| r["blind_spots"].clone())
         .unwrap_or_default();
     let list = |k: &str| spots[k].as_array().cloned().unwrap_or_default();
-    let (loops, broken, dupes) = (
+    let (loops, broken, dupes, unbounded) = (
         list("query_loops"),
         list("broken_callers"),
         list("duplicates"),
+        list("unbounded_queries"),
     );
-    if !loops.is_empty() || !broken.is_empty() || !dupes.is_empty() {
+    if !loops.is_empty() || !broken.is_empty() || !dupes.is_empty() || !unbounded.is_empty() {
         md.push_str("### Often missed in review
 
 Found by a static scan of the changed lines, without a model. Each was handed to the reviewers to prove; only a proven one blocks.
@@ -632,6 +643,18 @@ Found by a static scan of the changed lines, without a model. Each was handed to
                 )),
                 l["loop_line"],
                 code(l["evidence"].as_str().unwrap_or(""))
+            );
+        }
+        for u in &unbounded {
+            let _ = writeln!(
+                md,
+                "- {} loads every row (no filter, limit or page): {}",
+                code(&format!(
+                    "{}:{}",
+                    u["file"].as_str().unwrap_or(""),
+                    u["line"]
+                )),
+                code(u["evidence"].as_str().unwrap_or(""))
             );
         }
         for b in &broken {
