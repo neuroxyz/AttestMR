@@ -465,6 +465,9 @@ pub fn render(input: &ReportInput) -> Report {
         md.push('\n');
     }
 
+    if test["tests"] == "related" {
+        md.push_str("> Visible tests: only those that name the changed code (`[policy.quality] test_scope = \"related\"`).\n\n");
+    }
     md.push_str("### Requirements\n\n| Requirement | Hidden tests | Visible tests | Changed-line coverage |\n|---|---|---|---|\n");
     let visible = match test["passed"].as_bool() {
         Some(true) => "pass",
@@ -627,7 +630,15 @@ pub fn render(input: &ReportInput) -> Report {
 Found by a static scan of the changed lines, without a model. Each was handed to the reviewers to prove; only a proven one blocks.
 
 ");
+        // A file full of them (a batch job) gets three and a count.
+        let mut per_file: BTreeMap<String, usize> = BTreeMap::new();
         for l in &loops {
+            let file = l["file"].as_str().unwrap_or("").to_owned();
+            let seen = per_file.entry(file).or_default();
+            *seen += 1;
+            if *seen > 3 {
+                continue;
+            }
             let what = match l["kind"].as_str() {
                 Some("remote") => "a remote call per loop iteration",
                 Some("lazy_load") => "a related record loaded per row (N+1)",
@@ -647,6 +658,9 @@ Found by a static scan of the changed lines, without a model. Each was handed to
                 l["loop_line"],
                 code(l["evidence"].as_str().unwrap_or(""))
             );
+        }
+        for (file, n) in per_file.iter().filter(|(_, n)| **n > 3) {
+            let _ = writeln!(md, "- {} more in {}", n - 3, code(file));
         }
         for u in &unbounded {
             let _ = writeln!(

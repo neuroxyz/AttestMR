@@ -56,8 +56,30 @@ impl StepHandler for TestStep {
             // In a monorepo, each component the change touches is built and
             // tested with its own toolchain, from its own folder.
             let files: Vec<String> = changed.touched().keys().cloned().collect();
+            // On a large suite, only the tests that name the changed code.
+            let related = policy.test_scope == attestmr_core::config::MutationScope::Related;
+            let head = tempfile::tempdir().map_err(failed)?;
+            if related {
+                crate::visible::clone_branch(&repo, &branch, head.path())
+                    .await
+                    .map_err(failed)?;
+            }
+            let mut narrowed = false;
             let mut visible = VisibleRun::default();
-            for (name, project) in s.config.project.touched(&files) {
+            for (name, mut project) in s.config.project.touched(&files) {
+                if related {
+                    for c in &mut project.test_commands {
+                        if let Some(n) = crate::related_tests::narrow_command(
+                            c,
+                            head.path(),
+                            &files,
+                            &is_test_path,
+                        ) {
+                            *c = n;
+                            narrowed = true;
+                        }
+                    }
+                }
                 let part: VisibleRun = run_visible(
                     &repo,
                     &branch,
@@ -83,9 +105,9 @@ impl StepHandler for TestStep {
                 .coverage
                 .as_ref()
                 .map(|m| changed_coverage(m, &changed, is_test_path));
-            Ok::<_, StepError>((visible, coverage))
+            Ok::<_, StepError>((visible, coverage, narrowed))
         };
-        let (mut visible, mut coverage) = measure().await?;
+        let (mut visible, mut coverage, mut narrowed) = measure().await?;
         let mut added_tests = 0;
 
         while coverage
@@ -116,7 +138,7 @@ impl StepHandler for TestStep {
             if outcome.and_then(|o| o.commit).is_none() {
                 break;
             }
-            (visible, coverage) = measure().await?;
+            (visible, coverage, narrowed) = measure().await?;
         }
 
         // A spec that promises unchanged behaviour gets the promise checked:
@@ -242,6 +264,7 @@ impl StepHandler for TestStep {
             "changed_line_coverage": coverage.as_ref().map(|c| serde_json::json!({"ratio": c.ratio(), "covered": c.covered, "total": c.total, "uncovered": c.uncovered})),
             "coverage_error": visible.coverage_error,
             "add_tests_attempts": added_tests,
+            "tests": if narrowed { "related" } else { "all" },
         });
         ctx.store
             .append_event(

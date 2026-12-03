@@ -165,6 +165,7 @@ Timing changed functions on the old and new code.
 |---|---|---|---|
 | `add_tests_attempts` | integer | `1` | How many times the coder is asked to add missing tests. |
 | `min_changed_line_coverage` | number | `0.8` | Below this share of covered changed lines, the coder is asked to add tests. |
+| `test_scope` | one of `"related"`, `"all"` | `"all"` | `all` runs the whole test suite of each touched component; `related` runs only the tests that name the changed code (Maven, Gradle, `go test`, pytest, Jest, Vitest), for suites too slow to run on every push. Unrecognised runners run everything. |
 
 ## `[policy.review]`
 

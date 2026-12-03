@@ -1035,7 +1035,8 @@
           "$ref": "#/$defs/QualityPolicy",
           "default": {
             "add_tests_attempts": 1,
-            "min_changed_line_coverage": 0.8
+            "min_changed_line_coverage": 0.8,
+            "test_scope": "all"
           }
         },
         "required_approvers": {
@@ -1520,6 +1521,11 @@
           "description": "Below this share of covered changed lines, the coder is asked to add tests.",
           "format": "double",
           "type": "number"
+        },
+        "test_scope": {
+          "$ref": "#/$defs/MutationScope",
+          "default": "all",
+          "description": "`all` runs the whole test suite of each touched component; `related`\nruns only the tests that name the changed code (Maven, Gradle,\n`go test`, pytest, Jest, Vitest), for suites too slow to run on every\npush. Unrecognised runners run everything."
         }
       },
       "type": "object"
@@ -2120,7 +2126,8 @@
         },
         "quality": {
           "add_tests_attempts": 1,
-          "min_changed_line_coverage": 0.8
+          "min_changed_line_coverage": 0.8,
+          "test_scope": "all"
         },
         "required_approvers": [],
         "review": {

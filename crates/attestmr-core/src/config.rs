@@ -1492,6 +1492,16 @@ pub struct QualityPolicy {
     /// How many times the coder is asked to add missing tests.
     #[serde(default = "default_add_tests_attempts")]
     pub add_tests_attempts: u32,
+    /// `all` runs the whole test suite of each touched component; `related`
+    /// runs only the tests that name the changed code (Maven, Gradle,
+    /// `go test`, pytest, Jest, Vitest), for suites too slow to run on every
+    /// push. Unrecognised runners run everything.
+    #[serde(default = "default_test_scope")]
+    pub test_scope: MutationScope,
+}
+
+fn default_test_scope() -> MutationScope {
+    MutationScope::All
 }
 
 fn default_min_coverage() -> f64 {
@@ -1506,6 +1516,7 @@ impl Default for QualityPolicy {
         Self {
             min_changed_line_coverage: default_min_coverage(),
             add_tests_attempts: default_add_tests_attempts(),
+            test_scope: default_test_scope(),
         }
     }
 }
