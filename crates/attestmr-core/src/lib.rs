@@ -6,6 +6,7 @@ pub mod error;
 pub mod estimate;
 pub mod languages;
 pub mod ledger;
+pub mod models;
 pub mod money;
 pub mod paths;
 pub mod pipeline;

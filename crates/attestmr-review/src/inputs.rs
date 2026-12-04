@@ -40,17 +40,7 @@ pub struct ReviewInput {
 
 /// Model family: the model id's first word ("claude", "gpt", "qwen3", ...).
 pub fn model_family(model: &str) -> String {
-    let base = model.rsplit('/').next().unwrap_or(model);
-    let first = base
-        .split(['-', ':', '.', '_'])
-        .next()
-        .unwrap_or(base)
-        .to_ascii_lowercase();
-    // Claude Code takes these aliases for Claude models.
-    match first.as_str() {
-        "sonnet" | "opus" | "haiku" | "fable" | "opusplan" => "claude".into(),
-        _ => first,
-    }
+    attestmr_core::models::model_family(model)
 }
 
 /// Reviewers A and B must use different providers or model families, so

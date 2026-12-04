@@ -27,7 +27,9 @@ pub struct HiddenServices {
 }
 
 fn same_model(a: &ProviderConfig, b: &ProviderConfig) -> bool {
-    a.kind.vendor() == b.kind.vendor() && a.model == b.model && a.base_url == b.base_url
+    a.kind.vendor() == b.kind.vendor()
+        && attestmr_core::models::same_model(&a.model, &b.model)
+        && a.base_url == b.base_url
 }
 
 /// The test author must not be the coder's model: a model shares its own
@@ -43,11 +45,24 @@ pub fn check_model_independence(config: &Config, allow_same: bool) -> Result<(),
         .as_ref()
         .and_then(|n| config.workers.agents.get(n))
     {
-        if agent.model.as_deref() == Some(author.1.model.as_str()) && !allow_same {
+        let same = match agent.model.as_deref() {
+            Some(m) => attestmr_core::models::same_model(m, &author.1.model),
+            // With no model set the agent uses its CLI's default, which may
+            // be the author's model; the family is all that is known.
+            None => attestmr_core::models::default_agent_family(agent.kind)
+                .is_some_and(|f| f == attestmr_core::models::model_family(&author.1.model)),
+        };
+        if same && !allow_same {
             return Err(format!(
-                "test_author ({}: {}) is the same model as the coding agent; configure a different model, \
+                "test_author ({}: {}) is the same model as the coding agent{}; configure a different model, \
                  or pass --allow-same-model / set policy.hidden_tests.allow_same_model",
-                author.0, author.1.model
+                author.0,
+                author.1.model,
+                if agent.model.is_none() {
+                    " (or may be: set the agent's model)"
+                } else {
+                    ""
+                }
             ));
         }
     }
@@ -379,5 +394,22 @@ mod tests {
         assert!(check_model_independence(&c, false)
             .unwrap_err()
             .contains("coding agent"));
+        // Another name for the same model, and an agent on its default model.
+        c.workers.agents.get_mut("claude").unwrap().model = Some("sonnet".into());
+        let mut named = c.clone();
+        named.providers.get_mut("b").unwrap().model = "claude-sonnet-5-5".into();
+        assert!(check_model_independence(&named, false).is_err());
+        named.workers.agents.get_mut("claude").unwrap().model = None;
+        assert!(check_model_independence(&named, false)
+            .unwrap_err()
+            .contains("set the agent's model"));
+        named.providers.get_mut("b").unwrap().model = "qwen3-coder".into();
+        assert!(check_model_independence(&named, false).is_ok());
+    }
+
+    #[test]
+    fn an_alias_of_the_coder_model_is_the_same_model() {
+        assert!(check_model_independence(&config("claude-opus-5-5", "opus"), false).is_err());
+        assert!(check_model_independence(&config("claude-opus-5-5", "sonnet"), false).is_ok());
     }
 }
