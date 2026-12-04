@@ -23,7 +23,7 @@ bot_email = "attestmr@example.com"
 
 [workers.agents.claude]
 kind = "claude_code"
-image = "your-registry/agent-claude:latest"   # an image with the agent CLI
+image = "ghcr.io/neuroxyz/attestmr-agent-claude:0.1.0"   # docker/agents/claude.Dockerfile
 api_key_env = "ANTHROPIC_API_KEY"
 timeout_secs = 1800
 ```
@@ -42,7 +42,7 @@ subscription (Pro, Max, Ultra, Team or Enterprise) instead:
    [workers.agents.claude]
    kind = "claude_code"
    auth = "subscription"   # reads CLAUDE_CODE_OAUTH_TOKEN; set api_key_env to use another name
-   image = "your-registry/claude-code:latest"
+   image = "ghcr.io/neuroxyz/attestmr-agent-claude:0.1.0"
    endpoints = ["api.anthropic.com"]
    ```
 
@@ -69,9 +69,22 @@ It plants a hook, an MCP server, a CLAUDE.md, a subagent, a skill and a
 command in a scratch repository, and checks that none of them loads with
 the adapter's flags. It also checks that hooks, the MCP server and the
 subagent do load in a control run without those flags. With Claude Code
-2.1.333 it passes. In that version, CLAUDE.md is not loaded from an
+2.1.333 and 2.1.334 it passes. In those versions, CLAUDE.md is not loaded from an
 untrusted folder in either run; the adapter turns it off as well in case
 that changes.
+
+A second live test runs the agent the way a run does: the CLI in the
+agent image, inside the sandbox, on its own worktree, with the task in a
+read-only mount and network only to `api.anthropic.com` through the egress
+proxy. It then checks the change with a test the agent never saw, with
+network off, and checks that the token is not in the transcript and that a
+`CLAUDE.md` planted in the repository was not followed:
+
+```sh
+docker build -f docker/agents/claude.Dockerfile -t attestmr-agent-claude:dev .
+ATTESTMR_LIVE=1 CLAUDE_CODE_OAUTH_TOKEN=... \
+  cargo test -p attestmr-workers --features live --test live_claude_container
+```
 
 `ANTHROPIC_API_KEY` must not be passed to the same agent, because an API key
 always takes precedence in headless runs. The configuration is rejected if

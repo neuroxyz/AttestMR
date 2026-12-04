@@ -136,7 +136,24 @@ impl CoderWorker for ClaudeCode {
                 })
                 .unwrap_or_default();
             if detail.is_empty() {
-                subtype.to_owned()
+                // A failed login ends with subtype "success" and is_error set;
+                // the reason is only in the result text or the retries before it.
+                let text = result
+                    .get("result")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|t| !t.is_empty())
+                    .map(|t| t.chars().take(300).collect::<String>());
+                let retried = stdout
+                    .lines()
+                    .filter_map(|l| serde_json::from_str::<Value>(l.trim()).ok())
+                    .rfind(|v| v.get("subtype").and_then(Value::as_str) == Some("api_retry"))
+                    .and_then(|v| v.get("error").and_then(Value::as_str).map(String::from));
+                match text.or(retried) {
+                    Some(reason) if subtype == "success" => reason,
+                    Some(reason) => format!("{subtype}: {reason}"),
+                    None => subtype.to_owned(),
+                }
             } else {
                 format!("{subtype}: {}", detail.join("; "))
             }
@@ -208,6 +225,16 @@ mod tests {
         let failed = ClaudeCode.parse_output(r#"{"type":"result","subtype":"error_max_turns","is_error":true,"num_turns":80,"total_cost_usd":3.0,"errors":["turn limit"]}"#);
         assert_eq!(failed.error.as_deref(), Some("error_max_turns: turn limit"));
         assert!(ClaudeCode.parse_output("not json").error.is_some());
+        let login = ClaudeCode.parse_output(
+            r#"{"type":"system","subtype":"api_retry","error_status":401,"error":"authentication_failed"}
+{"type":"result","subtype":"success","is_error":true,"num_turns":1,"total_cost_usd":0,"result":"Invalid bearer token"}"#,
+        );
+        assert_eq!(login.error.as_deref(), Some("Invalid bearer token"));
+        let retried = ClaudeCode.parse_output(
+            r#"{"type":"system","subtype":"api_retry","error_status":401,"error":"authentication_failed"}
+{"type":"result","subtype":"success","is_error":true,"num_turns":1}"#,
+        );
+        assert_eq!(retried.error.as_deref(), Some("authentication_failed"));
     }
 
     #[test]

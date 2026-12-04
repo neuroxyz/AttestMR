@@ -33,6 +33,8 @@ jobs:
             file: docker/sandbox/php.Dockerfile
           - name: attestmr-agent-gemini
             file: docker/agents/gemini.Dockerfile
+          - name: attestmr-agent-claude
+            file: docker/agents/claude.Dockerfile
     steps:
       - uses: actions/checkout@v7
       - uses: docker/setup-qemu-action@v4

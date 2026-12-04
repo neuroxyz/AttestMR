@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Agent image for the `claude_code` worker
+  (`docker/agents/claude.Dockerfile`, published as `attestmr-agent-claude`),
+  and a live test that runs the worker end to end in the sandbox.
 - Missing-value and missing-authorization leads: removed null checks,
   lookups that may find nothing used directly (`.get(k).attr`,
   `re.match(...).group()`, `arr.find(...).x`, `findById(id).get()`,
@@ -70,6 +73,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A failed Claude Code login is reported with its reason (for example
+  an invalid token) instead of as the error `success`.
 - The sandbox's `/tmp` allows native libraries to load and `/home` is
   writable, so build and test steps no longer set `JAVA_TOOL_OPTIONS`, whose
   notice every JVM printed and broke tests comparing a child JVM's output
