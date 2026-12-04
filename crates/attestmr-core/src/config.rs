@@ -460,6 +460,8 @@ pub struct ProviderConfig {
     pub anthropic: Option<AnthropicOptions>,
     #[serde(default)]
     pub openai: Option<OpenAiOptions>,
+    #[serde(default)]
+    pub claude_code: Option<ClaudeCodeOptions>,
 }
 
 fn default_max_output_tokens() -> u32 {
@@ -561,6 +563,20 @@ impl ProviderConfig {
     }
 
     pub fn effective_api_key_env(&self) -> Option<String> {
+        if self.kind == ProviderKind::ClaudeCode && self.api_key_env.is_none() {
+            let auth = self
+                .claude_code
+                .as_ref()
+                .map(|c| c.auth)
+                .unwrap_or_default();
+            return Some(
+                match auth {
+                    AgentAuth::ApiKey => "ANTHROPIC_API_KEY",
+                    AgentAuth::Subscription => "CLAUDE_CODE_OAUTH_TOKEN",
+                }
+                .to_owned(),
+            );
+        }
         self.api_key_env
             .clone()
             .or_else(|| self.preset.and_then(|p| p.api_key_env().map(String::from)))
@@ -595,6 +611,33 @@ pub enum ProviderKind {
     Anthropic,
     /// Any server speaking the OpenAI chat completions API (OpenAI, vLLM, Ollama, LM Studio, OpenRouter).
     OpenaiCompatible,
+    /// The Claude Code CLI, run headless in the sandbox with no tools, so
+    /// review roles can use a Claude subscription. Options in `[providers.<name>.claude_code]`.
+    ClaudeCode,
+}
+
+impl ProviderKind {
+    /// Who serves the model: the Claude Code CLI calls the same API as
+    /// `anthropic`, so the two count as one provider in independence checks.
+    pub fn vendor(self) -> ProviderKind {
+        match self {
+            ProviderKind::ClaudeCode => ProviderKind::Anthropic,
+            k => k,
+        }
+    }
+}
+
+/// How a `kind = "claude_code"` provider runs.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ClaudeCodeOptions {
+    /// `api_key` (default, reads ANTHROPIC_API_KEY) or `subscription` (reads
+    /// CLAUDE_CODE_OAUTH_TOKEN from `claude setup-token`; for your own use only).
+    #[serde(default)]
+    pub auth: AgentAuth,
+    /// Image with the CLI; defaults to the published `attestmr-agent-claude` image.
+    #[serde(default)]
+    pub image: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -1745,6 +1788,11 @@ impl Config {
             if provider.model.trim().is_empty() {
                 return Err(CoreError::Config(format!(
                     "provider {name}: model is empty"
+                )));
+            }
+            if provider.claude_code.is_some() && provider.kind != ProviderKind::ClaudeCode {
+                return Err(CoreError::Config(format!(
+                    "provider {name}: [claude_code] options are for kind = \"claude_code\""
                 )));
             }
             if provider.preset.is_some() && provider.kind != ProviderKind::OpenaiCompatible {

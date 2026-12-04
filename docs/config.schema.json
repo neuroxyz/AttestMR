@@ -249,6 +249,26 @@
       },
       "type": "object"
     },
+    "ClaudeCodeOptions": {
+      "additionalProperties": false,
+      "description": "How a `kind = \"claude_code\"` provider runs.",
+      "properties": {
+        "auth": {
+          "$ref": "#/$defs/AgentAuth",
+          "default": "api_key",
+          "description": "`api_key` (default, reads ANTHROPIC_API_KEY) or `subscription` (reads\nCLAUDE_CODE_OAUTH_TOKEN from `claude setup-token`; for your own use only)."
+        },
+        "image": {
+          "default": null,
+          "description": "Image with the CLI; defaults to the published `attestmr-agent-claude` image.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
     "ComponentConfig": {
       "additionalProperties": false,
       "description": "One part of a monorepo: a service, a library or a frontend.",
@@ -1386,6 +1406,17 @@
             "null"
           ]
         },
+        "claude_code": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ClaudeCodeOptions"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "kind": {
           "$ref": "#/$defs/ProviderKind"
         },
@@ -1463,6 +1494,11 @@
         {
           "const": "openai_compatible",
           "description": "Any server speaking the OpenAI chat completions API (OpenAI, vLLM, Ollama, LM Studio, OpenRouter).",
+          "type": "string"
+        },
+        {
+          "const": "claude_code",
+          "description": "The Claude Code CLI, run headless in the sandbox with no tools, so\nreview roles can use a Claude subscription. Options in `[providers.<name>.claude_code]`.",
           "type": "string"
         }
       ]

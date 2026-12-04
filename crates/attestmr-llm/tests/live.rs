@@ -1,12 +1,19 @@
 //! Calls real provider APIs. Run with:
 //! `ATTESTMR_LIVE=1 ANTHROPIC_API_KEY=... cargo test -p attestmr-llm --features live --test live`
-//! Optional: ATTESTMR_LIVE_ANTHROPIC_MODEL, OPENAI_API_KEY with ATTESTMR_LIVE_OPENAI_MODEL.
+//! Optional: ATTESTMR_LIVE_ANTHROPIC_MODEL, OPENAI_API_KEY with ATTESTMR_LIVE_OPENAI_MODEL,
+//! CLAUDE_CODE_OAUTH_TOKEN for the claude_code provider (in the sandbox, with the
+//! agent image from docker/agents/claude.Dockerfile; ATTESTMR_CLAUDE_IMAGE and
+//! ATTESTMR_PROXY_IMAGE pick other tags).
 #![cfg(feature = "live")]
 #![allow(clippy::unwrap_used, clippy::expect_used)] // Panicking is how a test fails.
 
-use attestmr_core::config::{ProviderConfig, ProviderKind};
+use attestmr_core::config::{
+    AgentAuth, ClaudeCodeOptions, ProviderConfig, ProviderKind, SandboxConfig,
+};
+use attestmr_core::Redactor;
 use attestmr_core::Role;
 use attestmr_llm::anthropic::AnthropicProvider;
+use attestmr_llm::claude_code::ClaudeCodeProvider;
 use attestmr_llm::openai::OpenAiCompatibleProvider;
 use attestmr_llm::{complete_structured, CompletionRequest};
 use schemars::JsonSchema;
@@ -28,6 +35,7 @@ fn enabled(key_var: &str) -> Option<String> {
 fn cfg(kind: ProviderKind, model: String) -> ProviderConfig {
     ProviderConfig {
         kind,
+        preset: None,
         model,
         roles: vec![Role::Triage],
         base_url: None,
@@ -38,6 +46,7 @@ fn cfg(kind: ProviderKind, model: String) -> ProviderConfig {
         native_structured_output: false,
         anthropic: None,
         openai: None,
+        claude_code: None,
     }
 }
 
@@ -80,4 +89,34 @@ async fn openai_structured() {
         .await
         .unwrap();
     assert_eq!(out.value.total, 5);
+}
+
+#[tokio::test]
+async fn claude_code_structured_in_the_sandbox() {
+    let Some(token) = enabled("CLAUDE_CODE_OAUTH_TOKEN") else {
+        return;
+    };
+    let mut pc = cfg(ProviderKind::ClaudeCode, "sonnet".into());
+    pc.timeout_secs = 300;
+    pc.claude_code = Some(ClaudeCodeOptions {
+        auth: AgentAuth::Subscription,
+        image: Some(
+            std::env::var("ATTESTMR_CLAUDE_IMAGE")
+                .unwrap_or_else(|_| "attestmr-agent-claude:dev".into()),
+        ),
+    });
+    let sandbox = SandboxConfig {
+        egress_proxy_image: Some(
+            std::env::var("ATTESTMR_PROXY_IMAGE").unwrap_or_else(|_| "attestmr:dev".into()),
+        ),
+        ..SandboxConfig::default()
+    };
+    let redactor = Redactor::new();
+    redactor.register(token.clone());
+    let provider = ClaudeCodeProvider::from_config("live", &pc, token, &sandbox, &redactor);
+    let out = complete_structured::<Sum>(&provider, request())
+        .await
+        .unwrap();
+    assert_eq!(out.value.total, 5);
+    assert!(out.responses[0].usage.output_tokens > 0);
 }

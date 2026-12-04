@@ -133,7 +133,9 @@ pub fn public_hosts(config: &Config) -> Vec<(String, String)> {
     for (name, p) in &config.providers {
         let url = match (p.kind, p.effective_base_url()) {
             (_, Some(u)) => u,
-            (ProviderKind::Anthropic, None) => "https://api.anthropic.com".into(),
+            (ProviderKind::Anthropic | ProviderKind::ClaudeCode, None) => {
+                "https://api.anthropic.com".into()
+            }
             (ProviderKind::OpenaiCompatible, None) => "https://api.openai.com/v1".into(),
         };
         check(format!("providers.{name}"), &url);

@@ -29,6 +29,7 @@ fn config(kind: ProviderKind, base_url: &str) -> ProviderConfig {
         native_structured_output: false,
         anthropic: None,
         openai: None,
+        claude_code: None,
     }
 }
 

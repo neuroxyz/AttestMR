@@ -241,7 +241,7 @@ Named LLM providers. The key is a free-form name used in reports.
 |---|---|---|---|
 | `api_key_env` | string |  | Name of the environment variable holding the API key. Keys never live in this file. |
 | `base_url` | string |  | Overrides the provider's default endpoint, e.g. for a proxy or a local server. |
-| `kind` | one of `"anthropic"`, `"openai_compatible"` |  |  |
+| `kind` | one of `"anthropic"`, `"openai_compatible"`, `"claude_code"` |  |  |
 | `max_output_tokens` | integer | `8192` |  |
 | `max_retries` | integer | `2` | Retries for transient HTTP failures (rate limits, overload), not for bad output. |
 | `model` | string |  |  |
@@ -256,6 +256,15 @@ Named LLM providers. The key is a free-form name used in reports.
 |---|---|---|---|
 | `api_version` | string |  | Value of the `anthropic-version` header. |
 | `workspace_id` | string |  | Required for organization-scoped keys. |
+
+## `[providers.<name>.claude_code]`
+
+How a `kind = "claude_code"` provider runs.
+
+| Key | Type | Default | Description |
+|---|---|---|---|
+| `auth` | one of `"api_key"`, `"subscription"` | `"api_key"` | `api_key` (default, reads ANTHROPIC_API_KEY) or `subscription` (reads CLAUDE_CODE_OAUTH_TOKEN from `claude setup-token`; for your own use only). |
+| `image` | string |  | Image with the CLI; defaults to the published `attestmr-agent-claude` image. |
 
 ## `[providers.<name>.openai]`
 

@@ -412,6 +412,7 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "attestmr-core",
+ "attestmr-sandbox",
  "attestmr-testkit",
  "hex",
  "jsonschema",

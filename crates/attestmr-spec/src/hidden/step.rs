@@ -27,7 +27,7 @@ pub struct HiddenServices {
 }
 
 fn same_model(a: &ProviderConfig, b: &ProviderConfig) -> bool {
-    a.kind == b.kind && a.model == b.model && a.base_url == b.base_url
+    a.kind.vendor() == b.kind.vendor() && a.model == b.model && a.base_url == b.base_url
 }
 
 /// The test author must not be the coder's model: a model shares its own

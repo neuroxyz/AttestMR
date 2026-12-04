@@ -41,10 +41,16 @@ pub struct ReviewInput {
 /// Model family: the model id's first word ("claude", "gpt", "qwen3", ...).
 pub fn model_family(model: &str) -> String {
     let base = model.rsplit('/').next().unwrap_or(model);
-    base.split(['-', ':', '.', '_'])
+    let first = base
+        .split(['-', ':', '.', '_'])
         .next()
         .unwrap_or(base)
-        .to_ascii_lowercase()
+        .to_ascii_lowercase();
+    // Claude Code takes these aliases for Claude models.
+    match first.as_str() {
+        "sonnet" | "opus" | "haiku" | "fable" | "opusplan" => "claude".into(),
+        _ => first,
+    }
 }
 
 /// Reviewers A and B must use different providers or model families, so
@@ -56,7 +62,7 @@ pub fn check_reviewer_independence(config: &Config) -> Result<(), String> {
     let Some(b) = config.provider_for(Role::ReviewerB) else {
         return Ok(());
     };
-    let same_provider = a.1.kind == b.1.kind && a.1.base_url == b.1.base_url;
+    let same_provider = a.1.kind.vendor() == b.1.kind.vendor() && a.1.base_url == b.1.base_url;
     if same_provider && model_family(&a.1.model) == model_family(&b.1.model) {
         return Err(format!(
             "reviewer_a ({}) and reviewer_b ({}) are the same provider and model family; use a different provider or family",
@@ -328,6 +334,8 @@ mod tests {
     #[test]
     fn families() {
         assert_eq!(model_family("claude-opus-5-5"), "claude");
+        assert_eq!(model_family("sonnet"), "claude");
+        assert_eq!(model_family("opus"), "claude");
         assert_eq!(model_family("openrouter/qwen3-coder:32b"), "qwen3");
         assert_eq!(model_family("gpt-5.5"), "gpt");
     }
@@ -349,6 +357,17 @@ mod tests {
         .is_err());
         assert!(check_reviewer_independence(&config(
             ("anthropic", "claude-opus-5-5"),
+            ("openai_compatible", "qwen3-coder")
+        ))
+        .is_ok());
+        // The CLI serves the same models as the API, under short aliases.
+        assert!(check_reviewer_independence(&config(
+            ("claude_code", "opus"),
+            ("anthropic", "claude-sonnet-5-5")
+        ))
+        .is_err());
+        assert!(check_reviewer_independence(&config(
+            ("claude_code", "sonnet"),
             ("openai_compatible", "qwen3-coder")
         ))
         .is_ok());

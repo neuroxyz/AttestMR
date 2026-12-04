@@ -2,6 +2,7 @@
 //! hygiene and cost tracking.
 
 pub mod anthropic;
+pub mod claude_code;
 pub mod cost;
 pub mod embed;
 pub mod error;

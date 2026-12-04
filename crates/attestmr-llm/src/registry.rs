@@ -7,6 +7,7 @@ use attestmr_core::config::{Config, ModelPricing, ProviderKind};
 use attestmr_core::{Redactor, Role};
 
 use crate::anthropic::AnthropicProvider;
+use crate::claude_code::ClaudeCodeProvider;
 use crate::error::LlmError;
 use crate::openai::OpenAiCompatibleProvider;
 use crate::provider::LlmProvider;
@@ -53,6 +54,18 @@ impl Providers {
                 }
                 ProviderKind::OpenaiCompatible => {
                     Arc::new(OpenAiCompatibleProvider::from_config(name, pc, key)?)
+                }
+                ProviderKind::ClaudeCode => {
+                    let key = key.ok_or_else(|| {
+                        LlmError::MissingApiKey(format!("[providers.{name}] api_key_env"))
+                    })?;
+                    Arc::new(ClaudeCodeProvider::from_config(
+                        name,
+                        pc,
+                        key,
+                        &config.sandbox,
+                        redactor,
+                    ))
                 }
             };
             for role in &pc.roles {
@@ -129,5 +142,46 @@ mod tests {
             .err()
             .unwrap();
         assert!(err.to_string().contains("KEY_A"), "{err}");
+    }
+
+    #[test]
+    fn a_claude_code_provider_reads_the_token_its_auth_needs() {
+        // The example from docs/src/workers.md.
+        let config = Config::from_toml(
+            r#"
+            [providers.claude]
+            kind = "claude_code"
+            model = "sonnet"
+            roles = ["reviewer_a", "judge", "triage", "summary"]
+            claude_code = { auth = "subscription" }
+
+            [providers.local]
+            preset = "ollama"
+            kind = "openai_compatible"
+            model = "qwen3-coder:32b"
+            roles = ["reviewer_b", "test_author"]
+            "#,
+        )
+        .unwrap();
+        config.validate().unwrap();
+        let redactor = Redactor::new();
+        let providers = Providers::from_config_with_env(&config, &redactor, |v| {
+            (v == "CLAUDE_CODE_OAUTH_TOKEN").then(|| "oauth-token-aaaaaaaa".into())
+        })
+        .unwrap();
+        let judge = providers.for_role(Role::Judge).unwrap();
+        assert_eq!((judge.name(), judge.model()), ("claude", "sonnet"));
+        assert!(judge.native_structured_output());
+        assert_eq!(redactor.redact_str("oauth-token-aaaaaaaa"), "[REDACTED]");
+
+        let mut key = config.clone();
+        key.providers.get_mut("claude").unwrap().claude_code = None;
+        let missing = Providers::from_config_with_env(&key, &redactor, |_| None)
+            .err()
+            .unwrap();
+        assert!(
+            missing.to_string().contains("ANTHROPIC_API_KEY"),
+            "{missing}"
+        );
     }
 }
