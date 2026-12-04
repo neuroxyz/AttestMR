@@ -93,10 +93,10 @@ Required approvers: `@acme/payments`
 
 <details><summary>Cost $0.1550</summary>
 
-| Role | Model | Input tokens | Output tokens | Cost |
-|---|---|---|---|---|
-| reviewer\_a | model-a | 2000 | 400 | $0.1500 |
-| summary | model-s | 1000 | 200 | $0.0050 |
+| Role | Model | Input tokens | Of which cached | Output tokens | Cost |
+|---|---|---|---|---|---|
+| reviewer\_a | model-a | 2000 | 0 | 400 | $0.1500 |
+| summary | model-s | 1000 | 0 | 200 | $0.0050 |
 
 
 </details>

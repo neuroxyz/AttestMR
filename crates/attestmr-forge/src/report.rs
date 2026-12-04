@@ -1077,24 +1077,28 @@ pub fn render(input: &ReportInput) -> Report {
     }
 
     if !input.usage.is_empty() {
-        let mut per: BTreeMap<(String, String), (Usd, u64, u64)> = BTreeMap::new();
+        // Input counts what the model read, cached or not: with prompt
+        // caching nearly all of a prompt can be cache reads and writes.
+        let mut per: BTreeMap<(String, String), (Usd, u64, u64, u64)> = BTreeMap::new();
         let mut total = Usd::ZERO;
         for u in &input.usage {
             let e = per
                 .entry((u.role.clone(), u.model.clone()))
-                .or_insert((Usd::ZERO, 0, 0));
+                .or_insert((Usd::ZERO, 0, 0, 0));
+            let cached = u.cache_read_tokens + u.cache_write_tokens;
             e.0 += u.cost;
-            e.1 += u.input_tokens;
-            e.2 += u.output_tokens;
+            e.1 += u.input_tokens + cached;
+            e.2 += cached;
+            e.3 += u.output_tokens;
             total += u.cost;
         }
         let mut body = String::from(
-            "| Role | Model | Input tokens | Output tokens | Cost |\n|---|---|---|---|---|\n",
+            "| Role | Model | Input tokens | Of which cached | Output tokens | Cost |\n|---|---|---|---|---|---|\n",
         );
-        for ((role, model), (cost, i, o)) in &per {
+        for ((role, model), (cost, i, c, o)) in &per {
             let _ = writeln!(
                 body,
-                "| {} | {} | {i} | {o} | {cost} |",
+                "| {} | {} | {i} | {c} | {o} | {cost} |",
                 esc(role),
                 esc(model)
             );
@@ -1321,7 +1325,12 @@ fn rule_list(md: &mut String, checked_by_tests: Option<Value>, spots: &Value) {
     let Some(changes) = changes.as_array().filter(|c| !c.is_empty()) else {
         return;
     };
-    let unpinned = changes.iter().filter(|c| c["pinned"] == false).count();
+    // An effect that moved into a new helper is expected to pass with the
+    // old one put back: the write still happens, now in the helper.
+    let unpinned = changes
+        .iter()
+        .filter(|c| c["pinned"] == false && c["moved_to"].is_null())
+        .count();
     let checked = changes.iter().filter(|c| c["pinned"].is_boolean()).count();
     md.push_str("### Business rules this change alters\n\n");
     if let Some(r) = &checked_by_tests {
@@ -1353,12 +1362,20 @@ fn rule_list(md: &mut String, checked_by_tests: Option<Value>, spots: &Value) {
         let kind = c["kind"].as_str().unwrap_or("").replace('_', " ");
         let before = c["before"].as_str().unwrap_or("");
         let after = c["after"].as_str().unwrap_or("");
-        let what = if after.is_empty() {
-            format!("{} removed", code(before))
-        } else {
-            format!("{} → {}", code(before), code(after))
+        let moved = c["moved_to"].as_str();
+        let what = match (after.is_empty(), moved) {
+            (true, Some(helper)) => format!(
+                "{} removed; the change adds {}, which does this write",
+                code(before),
+                code(&format!("{helper}()"))
+            ),
+            (true, None) => format!("{} removed", code(before)),
+            _ => format!("{} → {}", code(before), code(after)),
         };
         let pin = match (c["pinned"].as_bool(), c["status"].as_str()) {
+            (Some(false), _) if moved.is_some() => {
+                " — no test tells the old write from the new one; check the new one covers every case"
+            }
             (Some(true), _) => " — a test notices",
             (Some(false), _) => " — **no test notices**",
             (None, Some("timed_out")) => " — not checked: the tests timed out with the old rule",
@@ -1438,6 +1455,29 @@ pub fn progress(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_effect_moved_into_a_new_helper_is_not_counted_as_unprotected() {
+        let rules = serde_json::json!({"tests": "related", "changes": [
+            {"file": "a.py", "line": 3, "function": "sync", "kind": "effect_removed",
+             "before": "user.save()", "after": "", "pinned": false, "status": "not_pinned",
+             "moved_to": "update_is_staff"},
+            {"file": "a.py", "line": 9, "function": "sync", "kind": "effect_removed",
+             "before": "audit(user)", "after": "", "pinned": false, "status": "not_pinned"}
+        ]});
+        let mut md = String::new();
+        rule_list(&mut md, Some(rules), &serde_json::json!({}));
+        assert!(md.contains("**1 still passes every test"), "{md}");
+        assert!(md.contains("the change adds `update_is_staff()`"), "{md}");
+        assert!(
+            md.contains("no test tells the old write from the new one"),
+            "{md}"
+        );
+        assert!(
+            md.contains("`audit(user)` removed — **no test notices**"),
+            "{md}"
+        );
+    }
 
     #[test]
     fn untrusted_text_cannot_ping_inject_html_or_pose_as_a_command() {
