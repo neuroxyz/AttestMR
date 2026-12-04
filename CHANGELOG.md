@@ -102,7 +102,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   gelf, fluentd, cloud drivers); only `json-file`, `local` and `none` are
   kept.
 - A null check rewritten (`id != null` to `getId() != null`) or narrowed
-  (`!$path || $path === '/'` to `!$path`) is no longer reported as removed.
+  (`!$path || $path === '/'` to `!$path`) on the lines the change edits is no
+  longer reported as removed; an older check elsewhere in the function does
+  not count.
 - The model independence checks match a model's other names (`sonnet` and
   `claude-sonnet-5-5`, router prefixes, `[1m]`), and a coding agent with no
   model set counts as its CLI's default family.

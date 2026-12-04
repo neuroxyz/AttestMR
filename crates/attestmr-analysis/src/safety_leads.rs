@@ -258,30 +258,37 @@ fn null_subjects(cond: &str) -> BTreeSet<String> {
         .collect()
 }
 
-/// Whether the function still checks the same value for missing after the
-/// change: a condition rewritten (`getId() != null`) or narrowed
-/// (`!$path || $path === '/'` to `!$path`) is not a removed check.
-fn still_checked(files: &[FileVersions], c: &RuleChange, nullish: &Regex) -> bool {
+/// Whether the change checks the same value for missing in the same
+/// function, on a line it added or edited: a condition rewritten
+/// (`getId() != null`) or narrowed (`!$path || $path === '/'` to `!$path`)
+/// is not a removed check. An older check elsewhere in the function, left
+/// as it was, guards another path and does not count.
+fn still_checked(
+    files: &[FileVersions],
+    changed: &ChangedLines,
+    c: &RuleChange,
+    nullish: &Regex,
+) -> bool {
     let subjects = null_subjects(condition(&c.before));
     if subjects.is_empty() {
         return false;
     }
-    let Some(head) = files
-        .iter()
-        .find(|f| f.path == c.file)
-        .and_then(|f| f.head.as_deref())
-    else {
+    let (Some(head), Some(touched)) = (
+        files
+            .iter()
+            .find(|f| f.path == c.file)
+            .and_then(|f| f.head.as_deref()),
+        changed.files.get(&c.file),
+    ) else {
         return false;
     };
     let lines: Vec<&str> = head.lines().collect();
     function_spans(&c.file, head)
         .iter()
         .filter(|(name, _, _)| *name == c.function)
-        .flat_map(|&(_, start, end)| {
-            lines
-                .get(start.saturating_sub(1) as usize..(end as usize).min(lines.len()))
-                .unwrap_or_default()
-        })
+        .flat_map(|&(_, start, end)| start..=end)
+        .filter(|n| touched.contains(n))
+        .filter_map(|n| lines.get(n.saturating_sub(1) as usize))
         .filter(|l| nullish.is_match(l))
         .any(|l| {
             let l = l.to_ascii_lowercase();
@@ -300,7 +307,9 @@ pub fn safety_leads(
             // A removed check, or a removed condition whose branch went with it.
             let removed = c.kind == RuleChangeKind::GuardRemoved
                 || (c.kind == RuleChangeKind::ConditionChanged && c.after.is_empty());
-            removed && nullish.is_match(condition(&c.before)) && !still_checked(files, c, nullish)
+            removed
+                && nullish.is_match(condition(&c.before))
+                && !still_checked(files, changed, c, nullish)
         }) {
             out.push(SafetyLead {
                 file: c.file.clone(),
@@ -492,6 +501,31 @@ mod tests {
         let base = "<?php\nclass S3 {\n    public function isDirectory($path): bool\n    {\n        $path = $this->normalize($path);\n        if (!$path || $path === '/') {\n            return true;\n        }\n        return $this->has($path);\n    }\n}\n";
         let head = base.replace("if (!$path || $path === '/') {", "if (!$path) {");
         assert!(run("Driver/S3.php", Some(base), &head).is_empty());
+        // itsdangerous: an older check of the same value on another path,
+        // left unchanged, does not stand in for the removed one.
+        let base = "def unsign(value, ts, sig_error):\n    if sig_error is not None:\n        if ts is not None:\n            log(ts)\n        raise BadSignature()\n    if ts is None:\n        raise BadSignature('malformed')\n    return age(ts)\n";
+        let head = base.replace(
+            "    if ts is None:\n        raise BadSignature('malformed')\n",
+            "",
+        );
+        let f = FileVersions {
+            path: "sig/timed.py".into(),
+            base: Some(base.into()),
+            head: Some(head.clone()),
+        };
+        let changed = crate::diff::ChangedLines {
+            files: [("sig/timed.py".to_owned(), [5, 6].into())].into(),
+            ..Default::default()
+        };
+        let rules = crate::rules::rule_changes(std::slice::from_ref(&f), &changed);
+        assert_eq!(
+            safety_leads(&[f], &changed, &rules)
+                .into_iter()
+                .map(|l| l.kind)
+                .collect::<Vec<_>>(),
+            [SafetyLeadKind::NullGuardRemoved],
+            "{rules:?}"
+        );
         // A check of another value does not stand in for the removed one.
         let base = "def ship(order, user):\n    if user is None:\n        return\n    if order is None:\n        return\n    order.send(user.address)\n";
         let head = base.replace("    if user is None:\n        return\n", "");
