@@ -172,7 +172,10 @@ from 0/9 to 9/9, missing null check from 0/9 to 8/9, the catch rate to 67%
 (59–74) at 92% precision, and false positives per clean MR stayed at 0.37.
 On the last 40 merged commits of Saleor, Broadleaf Commerce and Magento 2
 the new leads fired twice, both on a removed null check: Broadleaf's
-`SkuImpl.equals` and Magento's `AwsS3` driver.
+`SkuImpl.equals` and Magento's `AwsS3` driver. The Broadleaf one was a check
+rewritten through a getter, not removed; leads now skip a check the change
+rewrites on the lines it edits, and on the same commits fire once, on
+Magento's removed empty-path fallback in `normalizeAbsolutePath`.
 
 ## Misses observed
 

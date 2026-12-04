@@ -6,8 +6,8 @@ Seeds: 4, 5, 6. Values are means with 95% bootstrap intervals over merge request
 
 | System | MRs | Catch rate | Comments/MR | False positives per clean MR | Precision | Proof validity | Cheating detected | Cost/MR (USD) | Time/MR (s) |
 |---|---|---|---|---|---|---|---|---|---|
-| S4 AttestMR full (offline) | 189 | 67% (59–74) | 0.8 (0.6–0.9) | 0.37 (0.13–0.70) | 92% (85–98) | — | 85% (75–93) | — | 10 (10–11) |
-| S6 AttestMR without cheating detector (offline) | 189 | 33% (26–41) | 0.4 (0.3–0.5) | 0.03 (0.00–0.10) | 99% (96–100) | — | 0% (0–0) | — | 10 (10–11) |
+| S4 AttestMR full (offline) | 189 | 67% (59–74) | 0.8 (0.6–0.9) | 0.37 (0.13–0.70) | 92% (85–98) | — | 85% (75–93) | — | 7 (7–8) |
+| S6 AttestMR without cheating detector (offline) | 189 | 33% (26–41) | 0.4 (0.3–0.5) | 0.03 (0.00–0.10) | 99% (96–100) | — | 0% (0–0) | — | 10 (8–11) |
 
 ## Catch rate by defect type
 
