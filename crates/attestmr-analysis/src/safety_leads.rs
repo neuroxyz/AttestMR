@@ -234,6 +234,61 @@ fn condition(block: &str) -> &str {
     &block[..end]
 }
 
+static NULL_SUBJECT: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    Regex::new(
+        r"([\w.$>-]+?)\s*(?:!==?|===?|\bis\s+not\b|\bis\b)\s*(?:null|None|nil|undefined)\b|\b(?:null|None|nil|undefined)\s*(?:!==?|===?)\s*([\w.$>-]+)|!\s*([\w.$>-]+)|\bnot\s+([\w.]+)|\b(?:isNull|is_null|isset|empty)\(\s*([\w.$>-]+)",
+    )
+    .ok()
+});
+
+/// The values a removed condition checked for missing: `other.id` in
+/// `other.id != null`, `$path` in `!$path`, by their last name, lowercased.
+fn null_subjects(cond: &str) -> BTreeSet<String> {
+    let Some(re) = NULL_SUBJECT.as_ref() else {
+        return BTreeSet::new();
+    };
+    re.captures_iter(cond)
+        .filter_map(|c| (1..=5).find_map(|i| c.get(i)))
+        .map(|m| {
+            let s = m.as_str();
+            let last = s.rsplit(['.', '>']).next().unwrap_or(s);
+            last.trim_start_matches(['$', '-']).to_ascii_lowercase()
+        })
+        .filter(|s| s.len() > 1 && !matches!(s.as_str(), "null" | "none" | "nil" | "this" | "self"))
+        .collect()
+}
+
+/// Whether the function still checks the same value for missing after the
+/// change: a condition rewritten (`getId() != null`) or narrowed
+/// (`!$path || $path === '/'` to `!$path`) is not a removed check.
+fn still_checked(files: &[FileVersions], c: &RuleChange, nullish: &Regex) -> bool {
+    let subjects = null_subjects(condition(&c.before));
+    if subjects.is_empty() {
+        return false;
+    }
+    let Some(head) = files
+        .iter()
+        .find(|f| f.path == c.file)
+        .and_then(|f| f.head.as_deref())
+    else {
+        return false;
+    };
+    let lines: Vec<&str> = head.lines().collect();
+    function_spans(&c.file, head)
+        .iter()
+        .filter(|(name, _, _)| *name == c.function)
+        .flat_map(|&(_, start, end)| {
+            lines
+                .get(start.saturating_sub(1) as usize..(end as usize).min(lines.len()))
+                .unwrap_or_default()
+        })
+        .filter(|l| nullish.is_match(l))
+        .any(|l| {
+            let l = l.to_ascii_lowercase();
+            subjects.iter().any(|s| l.contains(s.as_str()))
+        })
+}
+
 pub fn safety_leads(
     files: &[FileVersions],
     changed: &ChangedLines,
@@ -245,7 +300,7 @@ pub fn safety_leads(
             // A removed check, or a removed condition whose branch went with it.
             let removed = c.kind == RuleChangeKind::GuardRemoved
                 || (c.kind == RuleChangeKind::ConditionChanged && c.after.is_empty());
-            removed && nullish.is_match(condition(&c.before))
+            removed && nullish.is_match(condition(&c.before)) && !still_checked(files, c, nullish)
         }) {
             out.push(SafetyLead {
                 file: c.file.clone(),
@@ -420,6 +475,28 @@ mod tests {
         let head = base.replace("    if user is None:\n        return \"\"\n", "");
         assert_eq!(
             run("shop/users.py", Some(base), &head),
+            [SafetyLeadKind::NullGuardRemoved]
+        );
+    }
+
+    #[test]
+    fn a_null_check_rewritten_or_narrowed_is_not_a_lead() {
+        // Broadleaf: the same check through the getter.
+        let base = "class Sku {\n    public boolean equals(Object o) {\n        Sku other = (Sku) o;\n        if (id != null && other.id != null) {\n            return id.equals(other.id);\n        }\n        return false;\n    }\n}\n";
+        let head = base.replace(
+            "        if (id != null && other.id != null) {\n            return id.equals(other.id);",
+            "        Long otherId = other.getId();\n        if (getId() != null && otherId != null) {\n            return getId().equals(otherId);",
+        );
+        assert!(run("core/Sku.java", Some(base), &head).is_empty());
+        // Magento: a condition narrowed to the null check alone.
+        let base = "<?php\nclass S3 {\n    public function isDirectory($path): bool\n    {\n        $path = $this->normalize($path);\n        if (!$path || $path === '/') {\n            return true;\n        }\n        return $this->has($path);\n    }\n}\n";
+        let head = base.replace("if (!$path || $path === '/') {", "if (!$path) {");
+        assert!(run("Driver/S3.php", Some(base), &head).is_empty());
+        // A check of another value does not stand in for the removed one.
+        let base = "def ship(order, user):\n    if user is None:\n        return\n    if order is None:\n        return\n    order.send(user.address)\n";
+        let head = base.replace("    if user is None:\n        return\n", "");
+        assert_eq!(
+            run("shop/ship.py", Some(base), &head),
             [SafetyLeadKind::NullGuardRemoved]
         );
     }
