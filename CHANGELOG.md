@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- A removed effect whose work moved into a function the same change adds
+  is marked as moved in `check` output and in the report, and is not
+  counted among the rules no test protects.
 - A call's cost as the provider reports it (the Claude Code CLI does) counts
   toward budgets and cost reports when `[pricing]` has no entry for its
   model; a configured price still wins.
@@ -87,6 +90,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The report's cost table counts cache reads and writes as input tokens, in
+  their own column too; with prompt caching, input tokens alone read as
+  almost zero.
 - The egress proxy refuses internal IPv4 addresses reached through IPv6
   translation (NAT64 `64:ff9b::/96` and `64:ff9b:1::/48`, 6to4, IPv4-compatible
   addresses), site-local IPv6, and reserved IPv4 ranges (192.0.0.0/24,

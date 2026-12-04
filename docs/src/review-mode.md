@@ -226,6 +226,12 @@ would catch it. Confirm each against the requirements, or add a test.
 - shop/pricing.py:15 in shipping, boundary changed: if total >= FREE_SHIPPING_FROM: → if total > FREE_SHIPPING_FROM: — no test notices
 ```
 
+A removed effect whose work moved into a function the same change adds
+(`user.save()` replaced by a call to a new `update_is_staff(user, ...)` that
+writes `is_staff`) is marked as moved, and does not count among the rules no
+test protects: putting the old write back next to the new one is expected
+to pass.
+
 A changed rule is not a defect; it may be the point of the change. The
 reviewers get the list with each verdict and compare it with the
 requirements or the description: a change nobody asked for that alters what
@@ -257,8 +263,14 @@ conditions around it are each pinned by a test. Each rule ran only the tests
 that reach its function, about seven to eleven minutes a check on Saleor's
 suite, and the report names the rules the time budget did not reach. With
 removed effects checked first, all three `user.save(...)` removals in that
-commit got a verdict within the time box: two pass every test with the old
-rule, one is caught.
+commit got a verdict within the time box. All three moved into the new
+`update_is_staff()` helper, which writes only when the value changes, and
+the report says so instead of listing them as unprotected.
+
+With Claude Code (Sonnet, through a subscription) as reviewer A, the same
+review finished its model step in 11 seconds with no findings, which is
+right for that commit: the change does what its description says. The one
+review call cost $0.17 at API prices.
 
 ## Who depends on the change
 
