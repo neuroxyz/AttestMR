@@ -48,10 +48,17 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+      # The workspace's test binaries with full debug info outgrow the Linux
+      # runner's free disk, and the linker then dies with a bus error.
+      - name: Free disk space
+        if: runner.os == 'Linux'
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - run: cargo test --workspace --locked
         env:
+          CARGO_PROFILE_DEV_DEBUG: line-tables-only
+          CARGO_INCREMENTAL: "0"
           # Linux runners have Docker and internet, so the sandbox egress test can run there.
           ATTESTMR_TEST_NETWORK: ${{ matrix.os == 'ubuntu-latest' && '1' || '' }}
 
