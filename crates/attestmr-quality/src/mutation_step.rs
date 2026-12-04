@@ -514,6 +514,7 @@ async fn rule_pins(
         serde_json::json!({
             "file": c.file, "line": c.line, "function": c.function, "kind": c.kind,
             "before": c.before, "after": c.after, "pinned": verdict.0, "status": verdict.1,
+            "moved_to": c.moved_to,
         })
     };
     // When the time box cannot fit every rule, the ones whose silent loss

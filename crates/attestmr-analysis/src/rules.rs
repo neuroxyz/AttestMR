@@ -53,6 +53,11 @@ pub struct RuleChange {
     /// run against the old rule. None when it cannot be put back by itself.
     #[serde(skip)]
     pub reverted: Option<String>,
+    /// For a removed effect: a function this change added, called where the
+    /// effect was, that writes the same thing (`user.save()` replaced by
+    /// `update_is_staff(user, ...)`). The effect moved rather than vanished.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub moved_to: Option<String>,
 }
 
 /// Most changes reported per file and in total; past that, the change is a
@@ -490,6 +495,7 @@ fn function_changes(
         before: before.to_owned(),
         after: after.to_owned(),
         reverted,
+        moved_to: None,
     };
     for h in &hs_list {
         let mut used_added: BTreeSet<usize> = BTreeSet::new();
@@ -716,7 +722,9 @@ pub fn summary(c: &RuleChange) -> String {
             s.to_owned()
         }
     };
-    if c.after.is_empty() {
+    if let (true, Some(helper)) = (c.after.is_empty(), &c.moved_to) {
+        format!("{} (moved into new {helper}())", short(&c.before))
+    } else if c.after.is_empty() {
         format!("{} (removed)", short(&c.before))
     } else {
         format!("{} -> {}", short(&c.before), short(&c.after))
@@ -788,7 +796,105 @@ pub fn rule_changes(files: &[FileVersions], changed: &ChangedLines) -> Vec<RuleC
             break;
         }
     }
+    mark_moved_effects(files, &mut out);
     out
+}
+
+static WRITES: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    Regex::new(
+        r"(?i)\b(?:save|update|insert|delete|remove|create|persist|merge|flush|commit|write|send|publish|emit|put|post|execute|exec)\w*\s*\(",
+    )
+    .ok()
+});
+
+static CALLED: LazyLock<Option<Regex>> =
+    LazyLock::new(|| Regex::new(r"\b([A-Za-z_][A-Za-z0-9_]*)\s*\(").ok());
+
+/// Marks removed effects whose work a function added by the same change now
+/// does: called in the function that lost the effect, writing, and naming
+/// what the effect named (`is_staff` in `user.save(update_fields=["is_staff"])`).
+fn mark_moved_effects(files: &[FileVersions], changes: &mut [RuleChange]) {
+    let (Some(writes), Some(called)) = (WRITES.as_ref(), CALLED.as_ref()) else {
+        return;
+    };
+    // Functions the change added, anywhere in it, with their bodies.
+    let mut added: Vec<(String, String)> = Vec::new();
+    for f in files {
+        let Some(head) = &f.head else {
+            continue;
+        };
+        let before: BTreeSet<String> = f
+            .base
+            .as_deref()
+            .map(|b| {
+                function_spans(&f.path, b)
+                    .into_iter()
+                    .map(|d| d.0)
+                    .collect()
+            })
+            .unwrap_or_default();
+        let lines: Vec<&str> = head.lines().collect();
+        for (name, s, e) in function_spans(&f.path, head) {
+            if before.contains(&name) {
+                continue;
+            }
+            let body = lines
+                .get(s.saturating_sub(1) as usize..(e as usize).min(lines.len()))
+                .unwrap_or_default()
+                .join("\n");
+            added.push((name, body));
+        }
+    }
+    if added.is_empty() {
+        return;
+    }
+    let words = |s: &str| -> BTreeSet<String> {
+        s.split(|c: char| !c.is_alphanumeric() && c != '_')
+            .filter(|w| w.len() >= 3 && !w.chars().all(|c| c.is_ascii_digit()))
+            .map(str::to_ascii_lowercase)
+            .collect()
+    };
+    for c in changes
+        .iter_mut()
+        .filter(|c| c.kind == RuleChangeKind::EffectRemoved)
+    {
+        let Some(head) = files
+            .iter()
+            .find(|f| f.path == c.file)
+            .and_then(|f| f.head.as_deref())
+        else {
+            continue;
+        };
+        let lines: Vec<&str> = head.lines().collect();
+        let body: String = function_spans(&c.file, head)
+            .iter()
+            .filter(|d| d.0 == c.function)
+            .flat_map(|&(_, s, e)| {
+                lines
+                    .get(s.saturating_sub(1) as usize..(e as usize).min(lines.len()))
+                    .unwrap_or_default()
+                    .to_vec()
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        let calls: BTreeSet<&str> = called
+            .captures_iter(&body)
+            .filter_map(|m| m.get(1).map(|g| g.as_str()))
+            .collect();
+        let named: BTreeSet<String> = words(&c.before)
+            .into_iter()
+            .filter(|w| !writes.is_match(&format!("{w}(")))
+            .collect();
+        c.moved_to = added
+            .iter()
+            .find(|(name, helper)| {
+                *name != c.function
+                    && calls.contains(name.as_str())
+                    && writes.is_match(helper)
+                    && words(helper).iter().any(|w| named.contains(w))
+            })
+            .map(|(name, _)| name.clone());
+    }
 }
 
 #[cfg(test)]
@@ -893,6 +999,28 @@ mod tests {
         let c = run("shop/pricing.py", BASE, &head);
         assert_eq!(kinds(&c), [RuleChangeKind::EffectRemoved], "{c:?}");
         assert_eq!(c[0].reverted.as_deref(), Some(BASE));
+    }
+
+    #[test]
+    fn an_effect_moved_into_a_new_helper_is_marked_as_moved() {
+        // Saleor: the save moved into a helper that writes only on a change.
+        let base = "def sync_staff(user, is_staff):\n    if user.is_staff != is_staff:\n        user.is_staff = is_staff\n        user.save(update_fields=[\"is_staff\"])\n    return user\n";
+        let head = "def sync_staff(user, is_staff):\n    if update_is_staff(user, is_staff):\n        pass\n    return user\n\n\ndef update_is_staff(user, is_staff):\n    user.is_staff = is_staff\n    return User.objects.filter(pk=user.pk).exclude(is_staff=is_staff).update(is_staff=is_staff)\n";
+        let c = run("accounts/staff.py", base, head);
+        let effect = c
+            .iter()
+            .find(|c| c.kind == RuleChangeKind::EffectRemoved)
+            .unwrap_or_else(|| panic!("{c:?}"));
+        assert_eq!(effect.moved_to.as_deref(), Some("update_is_staff"));
+
+        // A new helper that writes something else does not count.
+        let head = "def sync_staff(user, is_staff):\n    if user.is_staff != is_staff:\n        user.is_staff = is_staff\n        notify_admins()\n    return user\n\n\ndef notify_admins():\n    mailer.send(\"admins\", \"changed\")\n";
+        let c = run("accounts/staff.py", base, head);
+        let effect = c
+            .iter()
+            .find(|c| c.kind == RuleChangeKind::EffectRemoved)
+            .unwrap_or_else(|| panic!("{c:?}"));
+        assert_eq!(effect.moved_to, None);
     }
 
     #[test]
