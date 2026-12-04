@@ -48,13 +48,19 @@ Agents, tests, scanners and proofs run in Docker or Podman with:
 - limits on CPU, memory, process count and time.
 
 Dependency installation reaches only allow-listed registries, through an
-egress proxy. The coding agent cannot see the data directory where hidden
+egress proxy. The proxy accepts only `CONNECT` to allow-listed names on
+port 443, resolves each name itself and connects to the address it checked.
+It refuses any address that is internal: private, loopback, link-local
+(cloud metadata), carrier-grade NAT, reserved, and internal IPv4 reached
+through IPv6 translation (NAT64, 6to4, IPv4-compatible). The coding agent cannot see the data directory where hidden
 tests are sealed.
 
 No sandboxed command gets the container runtime's socket. Test commands in
 a project that lists `container_images` get a filtered Docker API instead.
 It allows only those images, confines what they start and hides every other
-container (see [Services](services.md#tests-that-start-containers-testcontainers)).
+container. Started containers keep their logs on this machine: log drivers
+that send output elsewhere (syslog, gelf, fluentd, cloud drivers) are
+dropped, since the daemon, not the sandbox, would send it (see [Services](services.md#tests-that-start-containers-testcontainers)).
 Pulling an allowed image goes through the host's runtime, so the images
 listed are the ones trusted to run. The API does not describe the host:
 engine information reports the test's limits instead of the machine's, and

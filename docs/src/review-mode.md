@@ -238,12 +238,27 @@ the tests timed out with it, the old version did not build, it cannot be
 put back on its own (a condition removed with its branch), the time ran
 out, or it was over the limit.
 
+To fit large suites in the time box:
+- each rule runs only the tests that reach its function;
+- with `[policy.mutation] parallel` above 1, rules are checked side by
+  side, each in its own copy of the checkout with its own services. Use it
+  for suites that run on one core: on Saleor, whose tests already use every
+  core, two at a time made each check twice as slow;
+- removed checks and removed effects go first, then changed errors,
+  boundaries, conditions, values and defaults, so the time box spends
+  itself on the rules whose silent loss costs most;
+- a rule's own tests are run on the unchanged code only when they fail with
+  the old rule, the one case where that tells something.
+
 On a real Saleor commit that changed how OpenID login updates staff
 status, the check found that removing one `user.save(update_fields=["is_staff"])`
 call passes every related test with the old rule, while the changed
 conditions around it are each pinned by a test. Each rule ran only the tests
-that reach its function, about seven and a half minutes a check on Saleor's
-suite, and the report names the rules the time budget did not reach.
+that reach its function, about seven to eleven minutes a check on Saleor's
+suite, and the report names the rules the time budget did not reach. With
+removed effects checked first, all three `user.save(...)` removals in that
+commit got a verdict within the time box: two pass every test with the old
+rule, one is caught.
 
 ## Who depends on the change
 

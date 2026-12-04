@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `[policy.mutation] parallel` (default 1): mutants and business rules can
+  be tested side by side, each in its own copy of the checkout with its own
+  services, for suites that run on one core. Rules are checked most costly first (removed checks and
+  effects before changed values), and a rule's own tests run on the
+  unchanged code only when they fail with the old rule.
 - `kind = "claude_code"` providers: reviewers, judge, test author, triage
   and summary can run through the Claude Code CLI, on an API key or a
   Claude subscription. Each call runs in the sandbox with no tools, network
@@ -79,6 +84,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The egress proxy refuses internal IPv4 addresses reached through IPv6
+  translation (NAT64 `64:ff9b::/96` and `64:ff9b:1::/48`, 6to4, IPv4-compatible
+  addresses), site-local IPv6, and reserved IPv4 ranges (192.0.0.0/24,
+  198.18.0.0/15, 240.0.0.0/4).
+- Containers that tests start through the filtered Docker API can no longer
+  choose a log driver that ships their output off the machine (syslog,
+  gelf, fluentd, cloud drivers); only `json-file`, `local` and `none` are
+  kept.
+- A null check rewritten (`id != null` to `getId() != null`) or narrowed
+  (`!$path || $path === '/'` to `!$path`) is no longer reported as removed.
+- The model independence checks match a model's other names (`sonnet` and
+  `claude-sonnet-5-5`, router prefixes, `[1m]`), and a coding agent with no
+  model set counts as its CLI's default family.
 - A failed Claude Code login is reported with its reason (for example
   an invalid token) instead of as the error `success`.
 - The sandbox's `/tmp` allows native libraries to load and `/home` is

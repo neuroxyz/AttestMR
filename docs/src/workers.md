@@ -86,6 +86,10 @@ ATTESTMR_LIVE=1 CLAUDE_CODE_OAUTH_TOKEN=... \
   cargo test -p attestmr-workers --features live --test live_claude_container
 ```
 
+With Claude Code 2.1.334 on a subscription it passes: the agent implemented
+the task in 7 turns, the unseen check passed, and the planted `CLAUDE.md`
+was not followed.
+
 `ANTHROPIC_API_KEY` must not be passed to the same agent, because an API key
 always takes precedence in headless runs. The configuration is rejected if
 it is.
@@ -148,6 +152,8 @@ A live test runs one structured request through the sandbox:
 ATTESTMR_LIVE=1 CLAUDE_CODE_OAUTH_TOKEN=... \
   cargo test -p attestmr-llm --features live --test live claude_code
 ```
+
+With Claude Code 2.1.334 on a subscription it passes in a few seconds.
 
 ## Other agents and local models
 
