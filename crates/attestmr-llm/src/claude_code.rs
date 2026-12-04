@@ -285,6 +285,7 @@ impl ClaudeCodeProvider {
             },
             model,
             stop,
+            reported_cost_usd: result.get("total_cost_usd").and_then(Value::as_f64),
         })
     }
 }
@@ -434,12 +435,13 @@ mod tests {
         let p = provider(AgentAuth::Subscription);
         let ok = p
             .parse(
-                r#"{"type":"result","subtype":"success","is_error":false,"result":"{\"findings\":[]}","structured_output":{"findings":[{"title":"x"}]},"stop_reason":"end_turn","usage":{"input_tokens":2,"output_tokens":61,"cache_read_input_tokens":5,"cache_creation_input_tokens":1148},"modelUsage":{"claude-sonnet-5-5":{}}}"#,
+                r#"{"type":"result","subtype":"success","is_error":false,"result":"{\"findings\":[]}","structured_output":{"findings":[{"title":"x"}]},"stop_reason":"end_turn","total_cost_usd":0.0052,"usage":{"input_tokens":2,"output_tokens":61,"cache_read_input_tokens":5,"cache_creation_input_tokens":1148},"modelUsage":{"claude-sonnet-5-5":{}}}"#,
                 "",
             )
             .unwrap();
         assert_eq!(ok.text, r#"{"findings":[{"title":"x"}]}"#);
         assert_eq!(ok.model, "claude-sonnet-5-5");
+        assert_eq!(ok.reported_cost_usd, Some(0.0052));
         assert_eq!(
             (
                 ok.usage.input_tokens,

@@ -27,6 +27,7 @@ pub struct FakeLlm {
     name: String,
     model: String,
     native: bool,
+    reported_cost_usd: Option<f64>,
     exact: Mutex<BTreeMap<(Role, String), VecDeque<Scripted>>>,
     by_role: Mutex<BTreeMap<Role, VecDeque<Scripted>>>,
     calls: Mutex<Vec<CompletionRequest>>,
@@ -39,6 +40,12 @@ impl FakeLlm {
             model: model.to_owned(),
             ..Self::default()
         }
+    }
+
+    /// Each answer carries this cost, as a provider that reports its own would.
+    pub fn with_reported_cost(mut self, usd: f64) -> Self {
+        self.reported_cost_usd = Some(usd);
+        self
     }
 
     pub fn with_native_structured_output(mut self) -> Self {
@@ -169,6 +176,7 @@ impl LlmProvider for FakeLlm {
             text,
             model: self.model.clone(),
             stop,
+            reported_cost_usd: self.reported_cost_usd,
         })
     }
 }

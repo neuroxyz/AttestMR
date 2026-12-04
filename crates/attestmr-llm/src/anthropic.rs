@@ -210,6 +210,7 @@ impl LlmProvider for AnthropicProvider {
             },
             model: api.model,
             stop,
+            reported_cost_usd: None,
         })
     }
 }

@@ -261,6 +261,7 @@ impl LlmProvider for OpenAiCompatibleProvider {
             usage,
             model: api.model.unwrap_or_else(|| self.model.clone()),
             stop,
+            reported_cost_usd: None,
         })
     }
 }

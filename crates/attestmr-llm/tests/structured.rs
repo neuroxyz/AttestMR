@@ -157,3 +157,20 @@ async fn metered_provider_records_usage_and_enforces_budget() {
     assert_eq!(usage[0].payload["role"], "triage");
     assert_eq!(store.load_run(run.id).await.unwrap().cost.total, spent);
 }
+
+#[tokio::test]
+async fn a_provider_reported_cost_counts_when_no_price_is_configured() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::open_in(dir.path(), Redactor::new()).await.unwrap();
+    let run = store.create_run(NewRun::new("/r", "main")).await.unwrap();
+    let ledger = CostLedger::load(store.clone(), run.id, BudgetConfig::default())
+        .await
+        .unwrap();
+    let llm = FakeLlm::new("sonnet").with_reported_cost(0.25);
+    llm.on_role(Role::Triage, "x");
+    let metered = MeteredProvider::new(&llm, None, ledger.clone(), StepKind::Ingest);
+    attestmr_llm::LlmProvider::complete(&metered, &request())
+        .await
+        .unwrap();
+    assert_eq!(ledger.spent().total, Usd::from_dollars(0.25));
+}

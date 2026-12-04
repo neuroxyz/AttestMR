@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- A call's cost as the provider reports it (the Claude Code CLI does) counts
+  toward budgets and cost reports when `[pricing]` has no entry for its
+  model; a configured price still wins.
 - `[policy.mutation] parallel` (default 1): mutants and business rules can
   be tested side by side, each in its own copy of the checkout with its own
   services, for suites that run on one core. Rules are checked most costly first (removed checks and

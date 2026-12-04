@@ -104,4 +104,7 @@ pub struct CompletionResponse {
     /// The model that actually answered, as reported by the provider.
     pub model: String,
     pub stop: StopReason,
+    /// What the provider itself says the call cost, when it says so (the
+    /// Claude Code CLI does). Used when `[pricing]` has no entry for the model.
+    pub reported_cost_usd: Option<f64>,
 }

@@ -96,10 +96,11 @@ impl LlmProvider for MeteredProvider<'_> {
         self.ledger.check(self.step, estimate)?;
 
         let resp = self.inner.complete(req).await?;
-        let cost = self
-            .pricing
-            .as_ref()
-            .map_or(Usd::ZERO, |p| cost_of(p, &resp.usage));
+        let cost = match (&self.pricing, resp.reported_cost_usd) {
+            (Some(p), _) => cost_of(p, &resp.usage),
+            (None, Some(usd)) if usd.is_finite() && usd > 0.0 => Usd::from_dollars(usd),
+            (None, _) => Usd::ZERO,
+        };
         let record = UsageRecord {
             provider: self.inner.name().to_owned(),
             model: resp.model.clone(),
