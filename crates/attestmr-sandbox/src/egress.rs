@@ -58,17 +58,45 @@ pub fn is_internal(ip: IpAddr) -> bool {
                 || v4.is_multicast()
                 || o[0] == 0
                 || (o[0] == 100 && (o[1] & 0xC0) == 64)
+                // IETF protocol assignments, benchmarking, reserved (240/4).
+                || (o[0] == 192 && o[1] == 0 && o[2] == 0)
+                || (o[0] == 198 && (o[1] & 0xFE) == 18)
+                || o[0] >= 240
         }
         IpAddr::V6(v6) => {
             if let Some(v4) = v6.to_ipv4_mapped() {
                 return is_internal(IpAddr::V4(v4));
             }
             let seg = v6.segments();
+            // Addresses that carry an IPv4 address reach it through a
+            // translator: NAT64 (64:ff9b::/96 and the local-use
+            // 64:ff9b:1::/48), 6to4 (2002::/16) and IPv4-compatible (::/96).
+            let embedded = |hi: u16, lo: u16| {
+                IpAddr::V4(std::net::Ipv4Addr::new(
+                    (hi >> 8) as u8,
+                    hi as u8,
+                    (lo >> 8) as u8,
+                    lo as u8,
+                ))
+            };
+            let nat64 = (seg[0] == 0x64 && seg[1] == 0xff9b && seg[2..6] == [0, 0, 0, 0])
+                || (seg[0] == 0x64 && seg[1] == 0xff9b && seg[2] == 1);
+            if nat64 && is_internal(embedded(seg[6], seg[7])) {
+                return true;
+            }
+            if seg[0] == 0x2002 && is_internal(embedded(seg[1], seg[2])) {
+                return true;
+            }
+            if seg[..6] == [0, 0, 0, 0, 0, 0] && !v6.is_loopback() && !v6.is_unspecified() {
+                return true;
+            }
             v6.is_loopback()
                 || v6.is_unspecified()
                 || v6.is_multicast()
                 || (seg[0] & 0xFE00) == 0xFC00
                 || (seg[0] & 0xFFC0) == 0xFE80
+                // Deprecated site-local, still routed on some networks.
+                || (seg[0] & 0xFFC0) == 0xFEC0
         }
     }
 }
@@ -203,10 +231,26 @@ mod tests {
             "fd00::1",
             "fe80::1",
             "::ffff:127.0.0.1",
+            // Internal IPv4 reached through IPv6 translation.
+            "64:ff9b::a9fe:a9fe",
+            "64:ff9b::10.0.0.1",
+            "64:ff9b:1::a00:1",
+            "2002:a9fe:a9fe::1",
+            "2002:c0a8:0101::",
+            "::10.0.0.1",
+            "fec0::1",
+            "198.18.0.1",
+            "240.0.0.1",
+            "192.0.0.8",
         ] {
             assert!(is_internal(ip.parse().unwrap()), "{ip}");
         }
-        for ip in ["151.101.0.223", "2a04:4e42::223"] {
+        for ip in [
+            "151.101.0.223",
+            "2a04:4e42::223",
+            "64:ff9b::9765:df",
+            "2002:9765:df::1",
+        ] {
             assert!(!is_internal(ip.parse().unwrap()), "{ip}");
         }
     }

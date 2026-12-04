@@ -229,10 +229,17 @@ pub fn confine(
         "AutoRemove",
         "RestartPolicy",
         "ExtraHosts",
-        "LogConfig",
     ] {
         if !host[k].is_null() {
             confined[k] = host[k].clone();
+        }
+    }
+    // Only drivers that keep logs on this machine: syslog, gelf, fluentd and
+    // the cloud drivers make the Docker daemon itself send the container's
+    // output to an address of the test's choosing, past the sandbox network.
+    if let Some(kind) = host["LogConfig"]["Type"].as_str() {
+        if matches!(kind, "json-file" | "local" | "none") {
+            confined["LogConfig"] = json!({ "Type": kind });
         }
     }
     body["HostConfig"] = confined;
@@ -831,7 +838,8 @@ mod tests {
             "HostConfig": {
                 "Binds": ["/:/host"], "Privileged": true, "CapAdd": ["SYS_ADMIN", "CHOWN"],
                 "PortBindings": {"5432/tcp": [{"HostPort": "15432"}]}, "PidMode": "host",
-                "NetworkMode": "host", "Devices": [{"PathOnHost": "/dev/sda"}], "Tmpfs": {"/var/lib/postgresql/data": "rw"}
+                "NetworkMode": "host", "Devices": [{"PathOnHost": "/dev/sda"}], "Tmpfs": {"/var/lib/postgresql/data": "rw"},
+                "LogConfig": {"Type": "syslog", "Config": {"syslog-address": "tcp://203.0.113.9:514"}}
             }
         });
         let (out, ports) = confine(body, "pg-test-1", &limits(), "run-1");
@@ -844,6 +852,10 @@ mod tests {
                 && h.get("PortBindings").is_none()
         );
         assert_eq!(h["Privileged"], false);
+        assert!(
+            h.get("LogConfig").is_none(),
+            "a log driver that ships logs elsewhere is dropped"
+        );
         assert!(!h["CapAdd"].to_string().contains("SYS_ADMIN"));
         assert_eq!(h["CapDrop"], json!(["ALL"]));
         assert_eq!(h["Memory"], 1024 * 1024 * 1024);
