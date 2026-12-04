@@ -83,8 +83,8 @@ pipeline adds hidden acceptance tests and reviews with executable proofs.
    Set the providers for each role in `attestmr.toml`. The coder, the
    hidden-test author and the two reviewers should not all be the same
    model. Presets cover OpenAI, Gemini, DeepSeek, Kimi, OpenRouter and
-   local servers (Ollama, vLLM, LM Studio). The coding agent can also run
-   on your own Claude subscription.
+   local servers (Ollama, vLLM, LM Studio). The coding agent and the review
+   roles can also run through Claude Code on your own Claude subscription.
 
 3. **Add CI.** Use the [GitHub Action](docs/src/ci.md#github-actions) or the
    [GitLab component](docs/src/ci.md#gitlab-ci). On GitLab you can also run

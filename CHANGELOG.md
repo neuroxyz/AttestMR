@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `kind = "claude_code"` providers: reviewers, judge, test author, triage
+  and summary can run through the Claude Code CLI, on an API key or a
+  Claude subscription. Each call runs in the sandbox with no tools, network
+  only to the model endpoint, and Claude Code's own configuration turned
+  off. Claude Code and the Anthropic API count as one provider in the
+  reviewer and test-author independence checks.
 - Agent image for the `claude_code` worker
   (`docker/agents/claude.Dockerfile`, published as `attestmr-agent-claude`),
   and a live test that runs the worker end to end in the sandbox.

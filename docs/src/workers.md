@@ -98,9 +98,56 @@ other people's requests through subscription credentials. A shared or
 hosted AttestMR should use API keys. Subscription usage limits assume
 ordinary individual use, so long runs may hit them.
 
+## Review roles through Claude Code
+
 The other model roles (reviewers, judge, test author, triage, summary) call
-model APIs directly. They need API keys or a local model; a subscription
-does not cover them.
+model APIs directly by default. A provider with `kind = "claude_code"` sends
+them through the Claude Code CLI instead, so they can use the same
+subscription as the coding agent, or an Anthropic API key:
+
+```toml
+[providers.claude]
+kind = "claude_code"
+model = "sonnet"            # or "opus", or a full model id
+roles = ["reviewer_a", "judge", "triage", "summary"]
+claude_code = { auth = "subscription" }   # reads CLAUDE_CODE_OAUTH_TOKEN
+
+[providers.local]
+preset = "ollama"
+kind = "openai_compatible"
+model = "qwen3-coder:32b"
+roles = ["reviewer_b", "test_author"]
+```
+
+Each call runs `claude -p` in the agent image
+(`ghcr.io/neuroxyz/attestmr-agent-claude`, or `claude_code.image`):
+- inside the sandbox, with network only to the model endpoint through the
+  egress proxy;
+- with no tools at all, so text in a reviewed change cannot make it read,
+  write or run anything;
+- in an empty working directory that holds only the prompt;
+- with the role's own system prompt in place of Claude Code's;
+- with hooks, MCP servers, commands, CLAUDE.md and memory turned off, the
+  same way as for the coding agent.
+
+Structured answers use the CLI's `--json-schema`, and AttestMR still
+validates every answer itself. Token counts come from the CLI's report.
+
+`claude_code` and `anthropic` count as the same provider in the
+independence checks, and `sonnet`, `opus` and `haiku` count as the Claude
+family. Reviewer A and reviewer B still need different families, so pair a
+Claude Code reviewer with a model from another family. The hidden-test
+author still needs a different model from the coding agent.
+
+The terms above apply here too: a subscription is for your own runs, and a
+shared or hosted AttestMR should use API keys.
+
+A live test runs one structured request through the sandbox:
+
+```sh
+ATTESTMR_LIVE=1 CLAUDE_CODE_OAUTH_TOKEN=... \
+  cargo test -p attestmr-llm --features live --test live claude_code
+```
 
 ## Other agents and local models
 

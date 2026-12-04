@@ -61,8 +61,8 @@ file.
 A provider with `preset = "gemini"`, `"deepseek"`, `"kimi"`, `"openai"`,
 `"openrouter"`, `"ollama"`, `"vllm"` or `"lmstudio"` needs only a model id.
 The preset fills in the endpoint, the key variable and the JSON mode. The
-coding agent can use your own Claude subscription; see
-[Worker adapters](workers.md).
+coding agent and the review roles can use your own Claude subscription
+through Claude Code; see [Worker adapters](workers.md).
 
 ## A first run
 

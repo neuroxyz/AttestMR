@@ -5,6 +5,8 @@ when nothing blocks. A person merges.
 
 **Which models can I use?**
 - Anthropic, or any OpenAI-compatible API.
+- Claude Code itself, for any role: `kind = "claude_code"` runs the CLI in
+  the sandbox with no tools, on an API key or your own Claude subscription.
 - Presets cover OpenAI, Google Gemini, DeepSeek, Moonshot Kimi and
   OpenRouter. They also cover local servers: Ollama, vLLM and LM Studio.
 - The coding agent can be Claude Code (with an API key or your own Claude
