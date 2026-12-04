@@ -51,6 +51,14 @@ roles = ["test_author", "reviewer_b"]
 # model = "qwen3-coder:32b"
 # roles = ["judge"]
 # base_url = "http://gpu-box:11434/v1"   # a server on another machine
+#
+# Any role can also run through Claude Code, on an API key or your own
+# subscription (CLAUDE_CODE_OAUTH_TOKEN), in the sandbox with no tools:
+# [providers.claude]
+# kind = "claude_code"
+# model = "sonnet"
+# roles = ["judge"]
+# claude_code = { auth = "subscription" }
 
 # USD per million tokens, used for cost tracking and budgets. Copy the current
 # numbers from your provider's pricing page; a model with no entry costs 0.
@@ -96,7 +104,7 @@ bot_email = "attestmr@localhost"
 
 [workers.agents.claude]
 kind = "claude_code"
-image = "your-registry/claude-code:latest"
+image = "ghcr.io/neuroxyz/attestmr-agent-claude:0.1.0"   # docker/agents/claude.Dockerfile
 model = "claude-opus-5-5"
 api_key_env = "ANTHROPIC_API_KEY"
 endpoints = ["api.anthropic.com"]

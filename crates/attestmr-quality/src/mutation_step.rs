@@ -152,7 +152,7 @@ async fn builtin(
     timeout_secs: u64,
     given: Option<Vec<crate::builtin_mutation::Candidate>>,
 ) -> Result<serde_json::Value, StepError> {
-    use crate::builtin_mutation::{candidates, mutant, status, MAX_MUTANTS};
+    use crate::builtin_mutation::{candidates, mutant, MAX_MUTANTS};
     if project.test_commands.is_empty() {
         return Ok(
             serde_json::json!({"tool": MutationTool::Builtin, "error": "no test_commands configured"}),
@@ -256,52 +256,70 @@ async fn builtin(
             chosen
         }
     };
-    let started = std::time::Instant::now();
-    let mut mutants = Vec::new();
-    let mut seconds: Vec<u64> = Vec::new();
-    let mut timed_out = false;
-    // A candidate's own test command must pass on the unchanged code first,
-    // or a failure under the change would mean nothing; checked once each.
-    let mut own_ok: BTreeMap<String, bool> = BTreeMap::new();
-    for c in &chosen {
-        let one = std::time::Instant::now();
-        let mut command = tests.clone();
-        if let Some(own) = c.tests.as_ref().filter(|t| **t != tests) {
-            if !own_ok.contains_key(own) {
-                let ok = run(
-                    own.clone(),
-                    crate::visible::test_network(services, project.shared_localhost),
-                )
-                .await
-                .map_err(failed)?
-                .success();
-                own_ok.insert(own.clone(), ok);
-            }
-            if own_ok.get(own) == Some(&true) {
-                command = own.clone();
-            }
-        }
-        if started.elapsed().as_secs() > timeout_secs {
-            timed_out = true;
-            break;
-        }
-        let path = work.join(&c.file);
-        let original = std::fs::read_to_string(&path).map_err(failed)?;
-        std::fs::write(&path, &c.mutated).map_err(failed)?;
-        let out = run(
-            command,
-            crate::visible::test_network(services, project.shared_localhost),
-        )
-        .await;
-        std::fs::write(&path, original).map_err(failed)?;
-        let out = out.map_err(failed)?;
-        seconds.push(one.elapsed().as_secs());
-        let text = format!("{}\n{}", out.stdout, out.stderr);
-        mutants.push(mutant(
-            c,
-            status(language, out.success(), out.timed_out, &text),
-        ));
+    let test_net = crate::visible::test_network(services, project.shared_localhost);
+    let runner = Arc::new(Runner {
+        sandbox: s.sandbox.clone(),
+        image: image.to_owned(),
+        env: env.clone(),
+        docker: crate::visible::test_docker(project, &test_net),
+        network: test_net,
+        limits: Limits::from_config(&s.config.sandbox),
+        output_limit: s.config.sandbox.output_limit_bytes,
+    });
+    let parallel = s
+        .config
+        .policy
+        .mutation
+        .parallel
+        .clamp(1, chosen.len().max(1));
+    let copies = copies_of(work, parallel - 1).await;
+    let dirs: Vec<PathBuf> = std::iter::once(work.to_path_buf())
+        .chain(copies.iter().cloned())
+        .collect();
+    let shared = Arc::new(Shared {
+        queue: std::sync::Mutex::new((0..chosen.len()).collect()),
+        own_ok: tokio::sync::Mutex::new(BTreeMap::new()),
+        started: std::time::Instant::now(),
+        timeout_secs,
+        tests: tests.clone(),
+        language,
+        chosen: chosen.clone(),
+    });
+    let mut set = tokio::task::JoinSet::new();
+    for dir in dirs {
+        let (runner, shared) = (runner.clone(), shared.clone());
+        set.spawn(async move { check_mutants(&runner, &shared, &dir).await });
     }
+    let mut done: BTreeMap<usize, (MutantStatus, u64)> = BTreeMap::new();
+    let mut timed_out = false;
+    let mut first_error = None;
+    while let Some(joined) = set.join_next().await {
+        match joined {
+            Ok(Ok((results, stopped))) => {
+                done.extend(results);
+                timed_out |= stopped;
+            }
+            Ok(Err(e)) => first_error = first_error.or(Some(e)),
+            Err(e) => first_error = first_error.or(Some(e.to_string())),
+        }
+    }
+    for c in &copies {
+        let _ = std::fs::remove_dir_all(c);
+    }
+    if let Some(e) = first_error {
+        return Err(failed(e));
+    }
+    let mutants: Vec<Mutant> = done
+        .iter()
+        .map(|(&i, (status, _))| mutant(&chosen[i], *status))
+        .collect();
+    let seconds: Vec<Option<u64>> = (0..chosen.len())
+        .map(|i| done.get(&i).map(|d| d.1))
+        .collect();
+    // Aligned with the candidates; null for one the time box did not reach.
+    let statuses: Vec<Option<MutantStatus>> = (0..chosen.len())
+        .map(|i| done.get(&i).map(|d| d.0))
+        .collect();
     let report = MutationReport {
         tool: MutationTool::Builtin,
         mutants,
@@ -312,9 +330,159 @@ async fn builtin(
     // Survivors mean "the related tests missed it" when the suite was narrowed.
     out["tests"] = serde_json::json!(if narrowed { "related" } else { "all" });
     out["seconds"] = serde_json::json!(seconds);
-    out["statuses"] =
-        serde_json::json!(report.mutants.iter().map(|m| m.status).collect::<Vec<_>>());
+    out["statuses"] = serde_json::json!(statuses);
+    out["parallel"] = serde_json::json!(parallel.min(copies.len() + 1));
     Ok(out)
+}
+
+/// What every parallel check needs to run a test command in its own checkout.
+struct Runner {
+    sandbox: Arc<dyn attestmr_sandbox::Sandbox>,
+    image: String,
+    env: BTreeMap<String, String>,
+    docker: Option<attestmr_sandbox::docker_proxy::DockerAccess>,
+    network: Network,
+    limits: Limits,
+    output_limit: usize,
+}
+
+impl Runner {
+    async fn run(
+        &self,
+        dir: &Path,
+        cmd: &str,
+    ) -> Result<attestmr_sandbox::Output, attestmr_sandbox::SandboxError> {
+        self.sandbox
+            .run(&SandboxSpec {
+                image: self.image.clone(),
+                command: vec!["sh".into(), "-c".into(), cmd.to_owned()],
+                workdir: dir.to_path_buf(),
+                env: self.env.clone(),
+                docker: self.docker.clone(),
+                network: self.network.clone(),
+                limits: self.limits.clone(),
+                output_limit: self.output_limit,
+                mounts: vec![],
+            })
+            .await
+    }
+}
+
+/// The work list the parallel checks take candidates from.
+struct Shared {
+    queue: std::sync::Mutex<std::collections::VecDeque<usize>>,
+    /// Whether a candidate's own test command passes on the unchanged code.
+    own_ok: tokio::sync::Mutex<BTreeMap<String, bool>>,
+    started: std::time::Instant,
+    timeout_secs: u64,
+    tests: String,
+    language: Language,
+    chosen: Vec<crate::builtin_mutation::Candidate>,
+}
+
+/// Copies of the checkout, installed dependencies included, so mutants can
+/// be tested at once without seeing each other's edits. Fewer when a copy
+/// fails (a full disk, unreadable files); the checks then share fewer copies.
+async fn copies_of(work: &Path, n: usize) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    for i in 1..=n {
+        let name = format!(
+            "{}-p{i}",
+            work.file_name()
+                .map_or("work".into(), |f| f.to_string_lossy())
+        );
+        let dst = work.with_file_name(name);
+        let ok = tokio::process::Command::new("cp")
+            .arg("-a")
+            .arg(work)
+            .arg(&dst)
+            .status()
+            .await
+            .is_ok_and(|s| s.success());
+        if !ok {
+            let _ = std::fs::remove_dir_all(&dst);
+            break;
+        }
+        out.push(dst);
+    }
+    out
+}
+
+/// Takes candidates until none is left or the time box is spent. Returns
+/// each candidate's status and seconds, and whether the time box stopped it.
+async fn check_mutants(
+    runner: &Runner,
+    shared: &Shared,
+    dir: &Path,
+) -> Result<(Vec<(usize, (MutantStatus, u64))>, bool), String> {
+    let mut results = Vec::new();
+    loop {
+        let next = shared
+            .queue
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .pop_front();
+        let Some(i) = next else {
+            return Ok((results, false));
+        };
+        if shared.started.elapsed().as_secs() > shared.timeout_secs {
+            return Ok((results, true));
+        }
+        let c = &shared.chosen[i];
+        let one = std::time::Instant::now();
+        let own = c.tests.as_ref().filter(|t| **t != shared.tests);
+        let path = dir.join(&c.file);
+        let original = std::fs::read_to_string(&path).map_err(|e| e.to_string())?;
+        let try_with = |cmd: String| {
+            let (path, original) = (path.clone(), original.clone());
+            async move {
+                std::fs::write(&path, &c.mutated).map_err(|e| e.to_string())?;
+                let out = runner.run(dir, &cmd).await;
+                std::fs::write(&path, &original).map_err(|e| e.to_string())?;
+                out.map_err(|e| e.to_string())
+            }
+        };
+        let mut out = try_with(own.cloned().unwrap_or_else(|| shared.tests.clone())).await?;
+        // A failure of the candidate's own tests only counts when they pass
+        // on the unchanged code; checked once per command, and only when
+        // needed, since a pass needs no such check.
+        if let Some(own) = own.filter(|_| !out.success() && !out.timed_out) {
+            let mut cache = shared.own_ok.lock().await;
+            let ok = match cache.get(own) {
+                Some(&ok) => ok,
+                None => {
+                    let ok = runner
+                        .run(dir, own)
+                        .await
+                        .map_err(|e| e.to_string())?
+                        .success();
+                    cache.insert(own.clone(), ok);
+                    ok
+                }
+            };
+            drop(cache);
+            if !ok {
+                out = try_with(shared.tests.clone()).await?;
+            }
+        }
+        let text = format!("{}\n{}", out.stdout, out.stderr);
+        let status =
+            crate::builtin_mutation::status(shared.language, out.success(), out.timed_out, &text);
+        results.push((i, (status, one.elapsed().as_secs())));
+    }
+}
+
+fn rule_priority(kind: attestmr_analysis::rules::RuleChangeKind) -> u8 {
+    use attestmr_analysis::rules::RuleChangeKind as K;
+    match kind {
+        K::GuardRemoved => 0,
+        K::EffectRemoved => 1,
+        K::ErrorChanged => 2,
+        K::BoundaryChanged => 3,
+        K::ConditionChanged => 4,
+        K::ValueChanged => 5,
+        K::DefaultChanged => 6,
+    }
 }
 
 /// Most changed rules put back per run; each is one run of the related tests.
@@ -348,13 +516,16 @@ async fn rule_pins(
             "before": c.before, "after": c.after, "pinned": verdict.0, "status": verdict.1,
         })
     };
-    let checkable: Vec<usize> = changes
+    // When the time box cannot fit every rule, the ones whose silent loss
+    // costs most go first: a removed check or effect before a changed value.
+    let mut checkable: Vec<usize> = changes
         .iter()
         .enumerate()
         .filter(|(_, c)| c.reverted.is_some())
         .map(|(i, _)| i)
-        .take(MAX_RULES)
         .collect();
+    checkable.sort_by_key(|&i| (rule_priority(changes[i].kind), i));
+    checkable.truncate(MAX_RULES);
     // The tests that reach each changed function, so each rule runs only
     // those instead of everything related to the whole change.
     let map = attestmr_analysis::codemap::build(repo, base, branch, all);
@@ -420,12 +591,14 @@ async fn rule_pins(
         }
         result["tests"] = r["tests"].clone();
         result["seconds"] = r["seconds"].clone();
+        result["parallel"] = r["parallel"].clone();
         for (k, status) in r["statuses"].as_array().into_iter().flatten().enumerate() {
             let v = match status.as_str() {
+                None => continue,
                 Some("killed") => (serde_json::Value::Bool(true), "pinned"),
                 Some("survived") => (serde_json::Value::Bool(false), "not_pinned"),
                 Some("timeout") => (serde_json::Value::Null, "timed_out"),
-                _ => (serde_json::Value::Null, "did_not_build"),
+                Some(_) => (serde_json::Value::Null, "did_not_build"),
             };
             if let Some(&i) = checkable.get(k) {
                 pinned.insert(i, v);

@@ -860,6 +860,13 @@
           "minimum": 0,
           "type": "integer"
         },
+        "parallel": {
+          "default": 1,
+          "description": "Mutants and rules tested at once, each in its own copy of the\ncheckout with its own services. Raise it only when the tests use one\ncore and the machine has spare ones: a suite that already uses every\ncore (pytest-xdist, Maven forks) runs slower side by side.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
         "rules": {
           "default": true,
           "description": "Put back each business rule the change alters (a threshold, a\nboundary, a check, an effect) one at a time and run the related\ntests, to show which changed rules no test notices. Runs even when\nmutation testing is off; needs `test_commands`.",
@@ -1044,6 +1051,7 @@
           "default": {
             "enabled": false,
             "max_changed_lines": 300,
+            "parallel": 1,
             "rules": true,
             "scope": "related",
             "timeout_secs": 1800
@@ -2163,6 +2171,7 @@
         "mutation": {
           "enabled": false,
           "max_changed_lines": 300,
+          "parallel": 1,
           "rules": true,
           "scope": "related",
           "timeout_secs": 1800

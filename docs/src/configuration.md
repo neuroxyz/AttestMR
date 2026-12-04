@@ -146,6 +146,7 @@ Database migrations: static rules always; with `database` set, new SQL migration
 |---|---|---|---|
 | `enabled` | boolean | `false` | Run mutation testing on every run. Risk routing can also require it. |
 | `max_changed_lines` | integer | `300` | Above this many changed lines, a deterministic sample is mutated and the report says so. |
+| `parallel` | integer | `1` | Mutants and rules tested at once, each in its own copy of the checkout with its own services. Raise it only when the tests use one core and the machine has spare ones: a suite that already uses every core (pytest-xdist, Maven forks) runs slower side by side. |
 | `rules` | boolean | `true` | Put back each business rule the change alters (a threshold, a boundary, a check, an effect) one at a time and run the related tests, to show which changed rules no test notices. Runs even when mutation testing is off; needs `test_commands`. |
 | `scope` | one of `"related"`, `"all"` | `"related"` | Which tests run against each mutant: the ones related to the changed code (test classes or files that name it, the changed Go packages, Jest's and Vitest's related tests), or the whole suite. A large suite run once per mutant takes hours; related tests are the ones that should catch it. |
 | `timeout_secs` | integer | `1800` | Time box for each mutation run (visible and hidden tests run separately). |

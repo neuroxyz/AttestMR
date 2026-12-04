@@ -1478,6 +1478,12 @@ pub struct MutationPolicy {
     /// mutation testing is off; needs `test_commands`.
     #[serde(default = "default_true")]
     pub rules: bool,
+    /// Mutants and rules tested at once, each in its own copy of the
+    /// checkout with its own services. Raise it only when the tests use one
+    /// core and the machine has spare ones: a suite that already uses every
+    /// core (pytest-xdist, Maven forks) runs slower side by side.
+    #[serde(default = "default_mutation_parallel")]
+    pub parallel: usize,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -1494,6 +1500,9 @@ fn default_mutation_timeout() -> u64 {
 fn default_mutation_lines() -> usize {
     300
 }
+fn default_mutation_parallel() -> usize {
+    1
+}
 
 impl Default for MutationPolicy {
     fn default() -> Self {
@@ -1503,6 +1512,7 @@ impl Default for MutationPolicy {
             max_changed_lines: default_mutation_lines(),
             scope: MutationScope::default(),
             rules: true,
+            parallel: default_mutation_parallel(),
         }
     }
 }
